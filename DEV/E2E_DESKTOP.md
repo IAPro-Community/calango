@@ -36,6 +36,7 @@ Cada teste recebe um ambiente novo, criado pela fixture `apps/desktop/e2e/app.ts
 | cancelamento | execução lenta parada pelo botão; status `stopped` e sem resposta |
 | aprovação | escrita pelo conector deixa a execução em `waiting_approval`; o item Aprovações do menu passa a descrever 1 pendente sem mudar o nome acessível; aprovação pela conversa conclui a execução com o resultado da ferramenta; fila e contador vazios depois; arquivo de efeitos comprova uma única escrita e segunda decisão retorna 409 |
 | recusa | conector não grava antes da decisão nem depois da negativa; resultado `denied/not_run`, tentativa de aprovar depois retorna 409 |
+| decisões concorrentes | duas chamadas simultâneas para aprovar o mesmo snapshot; somente uma aceita, outra retorna 409 e o conector grava uma única vez |
 | tema | tema claro escolhido em Configurações aplica na hora e continua depois de recarregar; "seguir o sistema" acompanha o `prefers-color-scheme` |
 | terminal | sessão PTY aberta pela tela, comando executado no shell com a saída na tela, sessão encerrada |
 | rotinas | rotina por intervalo criada, pausada e retomada |
