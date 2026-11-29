@@ -34,7 +34,8 @@ Cada teste recebe um ambiente novo, criado pela fixture `apps/desktop/e2e/app.ts
 | onboarding | conta Codex e agente criados pela interface; ponte `window.calango` só com os seis métodos esperados; sem `require`, `process` ou `ipcRenderer` no renderer; IPC rejeita argumento inválido; `window.open` e navegação para fora de `app://calango` são bloqueados |
 | chat e uso | mensagem enviada, resposta do provider fake exibida, execução `done` e linha de uso com tokens |
 | cancelamento | execução lenta parada pelo botão; status `stopped` e sem resposta |
-| aprovação | escrita pelo conector deixa a execução em `waiting_approval`; o item Aprovações do menu passa a descrever 1 pendente sem mudar o nome acessível; aprovação pela conversa conclui a execução com o resultado da ferramenta; fila e contador vazios depois |
+| aprovação | escrita pelo conector deixa a execução em `waiting_approval`; o item Aprovações do menu passa a descrever 1 pendente sem mudar o nome acessível; aprovação pela conversa conclui a execução com o resultado da ferramenta; fila e contador vazios depois; arquivo de efeitos comprova uma única escrita e segunda decisão retorna 409 |
+| recusa | conector não grava antes da decisão nem depois da negativa; resultado `denied/not_run`, tentativa de aprovar depois retorna 409 |
 | tema | tema claro escolhido em Configurações aplica na hora e continua depois de recarregar; "seguir o sistema" acompanha o `prefers-color-scheme` |
 | terminal | sessão PTY aberta pela tela, comando executado no shell com a saída na tela, sessão encerrada |
 | rotinas | rotina por intervalo criada, pausada e retomada |
