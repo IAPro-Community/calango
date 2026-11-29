@@ -153,7 +153,10 @@ test('recusar ação externa não executa o conector e impede segunda decisão',
   const [pending] = await api<{ id: string }[]>('GET', '/v1/approvals?status=pending');
   expect(pending).toBeDefined();
   expect(existsSync(effects)).toBe(false);
-  await page.locator('li.approval').getByRole('button', { name: t('actionDeny'), exact: true }).click();
+  await page
+    .locator('li.approval')
+    .getByRole('button', { name: t('actionDeny'), exact: true })
+    .click();
 
   await expect(page.locator('.message').filter({ hasText: 'The person denied this action.' })).toBeVisible();
   await expect(page.locator('.run')).toContainText(t('runDone'));
