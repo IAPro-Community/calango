@@ -166,6 +166,44 @@ test('recusar ação externa não executa o conector e impede segunda decisão',
   expect(existsSync(effects)).toBe(false);
 });
 
+test('decisões concorrentes de aprovação produzem um único efeito', async ({ desktop }, testInfo) => {
+  const { page, api } = desktop;
+  const effects = testInfo.outputPath('connector-effects.txt');
+  mkdirSync(path.dirname(effects), { recursive: true });
+  await onboard(page);
+
+  const [agent] = await api<{ id: string }[]>('GET', '/v1/agents');
+  const connector = await api<{ id: string }>('POST', '/v1/connectors', {
+    name: 'notas',
+    transport: 'stdio',
+    command: process.execPath,
+    args: [path.join(fixturesDir, 'fake-mcp.mjs'), effects],
+  });
+  await api('PUT', `/v1/agents/${agent.id}/tools/${connector.id}`, { access: 'write' });
+
+  await startConversation(page, 'Decisões concorrentes');
+  await send(page, 'Salve uma nota [e2e:tool]');
+  await expect(page.locator('.run')).toContainText(t('runWaitingApproval'));
+
+  const [pending] = await api<{ id: string }[]>('GET', '/v1/approvals?status=pending');
+  expect(pending).toBeDefined();
+  expect(existsSync(effects)).toBe(false);
+
+  const decide = () => api('POST', `/v1/approvals/${pending.id}/decide`, { decision: 'approve' });
+  const decisions = await Promise.allSettled([decide(), decide()]);
+  expect(decisions.map((decision) => decision.status).sort()).toEqual(['fulfilled', 'rejected']);
+  for (const decision of decisions) {
+    if (decision.status === 'rejected') {
+      expect(String(decision.reason)).toMatch(/409/);
+    }
+  }
+
+  await expect(page.locator('.run')).toContainText(t('runDone'));
+  const [approved] = await api<{ id: string; outcome: string }[]>('GET', '/v1/approvals?status=approved');
+  expect(approved).toMatchObject({ id: pending.id, outcome: 'completed' });
+  expect(readFileSync(effects, 'utf8')).toBe('nota do teste E2E\n');
+});
+
 test('tema escolhido nas configurações vale na hora e depois de recarregar', async ({ desktop }) => {
   const { page } = desktop;
   const html = page.locator('html');
