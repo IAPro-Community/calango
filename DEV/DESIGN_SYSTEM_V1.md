@@ -17,7 +17,7 @@ Mapeadas com `scopes` explícitos e `codeSyntax` `WEB` apontando para as variáv
 
 - **`Primitives`** (34 tokens): cores de marca (`postit`, `postit-light`, `postit-deep`, `lime`, `leaf`, `moss`, `btn-primary`, `tangerine`, `sand`, `clay`, `clay-deep`, `bark`, `danger`), neutros Light/Dark e alphas.
 - **`Color` (Dark)** e **`Color Light` (Light Solar)** (25 tokens semânticos cada, aliando para `Primitives`): `bg/canvas`, `bg/surface`, `bg/elevated`, `bg/ade`, `bg/ide`, `bg/brand-postit`, `bg/brand-primary`, `bg/status-ok`, `bg/status-warn`, `bg/status-danger`, `bg/accent-soft`, `text/*`, `border/*`, `dot/*`.
-  - *Nota do plano Starter:* no Figma Starter cada coleção suporta 1 modo; por isso Dark (`Color`) e Light (`Color Light`) foram separados em duas coleções aliadas aos mesmos primitivos, prontas para unificação em modos quando o time migrar para Professional.
+  - Dark e Light usam coleções distintas que referenciam os mesmos primitivos.
 - **`Scale`** (13 tokens): espaçamentos (`spacing/2xs` a `spacing/3xl`) e raios (`radius/xs` a `radius/full`).
 
 ### Tipografia e Sombras
@@ -88,11 +88,13 @@ flowchart LR
     subgraph client ["Client Apps (No Local Agent Logic)"]
         desktopApp["Desktop (Electron + React)"]
         mobileApp["Mobile (Flutter iOS/Android)"]
-        webApp["Web Client"]
+        webApp["Web (MVP planejado, #187/#204–206)"]
     end
 
-    subgraph gateway ["Private Transport & API"]
-        apiGateway["Calango API (Tailscale HTTP/WS)"]
+    subgraph gateway ["Transport & API"]
+        localGateway["Local API (loopback 127.0.0.1)"]
+        remoteGateway["Remote API (private transport, phase 2)"]
+        webGateway["Web HTTPS (planned, same origin)"]
     end
 
     subgraph service ["Calango Core Go Binary (PC or VPS)"]
@@ -117,11 +119,13 @@ flowchart LR
         calangoCloud["Calango Cloud (License, Billing, Push Relay)"]
     end
 
-    desktopApp -->|"REST + Token"| apiGateway
-    desktopApp <-->|"WS /v1/events"| apiGateway
-    mobileApp -->|"REST via Tailscale"| apiGateway
-    webApp -->|"HTTPS"| apiGateway
-    apiGateway -->|"Routes /v1/*"| coreDaemon
+    desktopApp -->|"REST + Token"| localGateway
+    desktopApp <-->|"WS /v1/events"| localGateway
+    mobileApp -.->|"Private transport (ADR 0005 pending)"| remoteGateway
+    webApp -.->|"HTTPS + individual session"| webGateway
+    localGateway -->|"Routes /v1/*"| coreDaemon
+    remoteGateway -.-> coreDaemon
+    webGateway -.-> coreDaemon
     coreDaemon -->|"Checks Budget"| modelGateway
     coreDaemon -->|"Runs Scoped Tools"| mcpGateway
     coreDaemon -->|"Reads/Writes"| sqliteDb
@@ -170,7 +174,7 @@ flowchart LR
     quietCheck{"Janela silenciosa ativa?"}
     postpone["Adia para fim da janela"]
     targetCheck{"Destino run_on?"}
-    pcCheck{"PC online (heartbeat < 2m)?"}
+    pcCheck{"Estado do PC?"}
     runPc["Executa no PC local"]
     failover["Evento ownership.transferred"]
     runVps["Executa na VPS 24/7 (Docker)"]
@@ -184,6 +188,8 @@ flowchart LR
 
     subgraph failoverZone ["Failover Hibrido PC para VPS"]
         pcCheck -->|"Offline > 2m"| failover --> runVps
+        pcCheck -->|"Offline ate 2m"| waitAuto["Aguarda, sem transferir ownership"]
+        waitAuto --> pcCheck
     end
 
     routineStart --> quietCheck
@@ -205,9 +211,11 @@ flowchart LR
 
 ---
 
+Heartbeat a cada 15 s; nó offline após 45 s sem resposta; failover de rotinas `auto` somente após mais de 2 min offline, conforme [nodes-sync.md](SPECS/modules/nodes-sync.md). O failover planejado oferece entrega at-least-once, não exactly-once distribuído.
+
 ## 5. Próxima iteração planejada no Figma
 
-Devido ao limite mensal de chamadas MCP do plano Figma Starter atingido em 2026-11-26, ficaram mapeados para a próxima janela (ou após upgrade de plano):
+Pendências de modelagem (não representam funcionalidades implementadas):
 - Ajuste fino de `CROP` da logo PNG no Cover (`19:5`) e remoção do fundo do grid de *Motion* (`19:14`);
 - Substituição das logos nos sidebars Desktop (`02 · Desktop`) pela PNG oficial;
 - Novas telas solicitadas: `X1 · Projetos & Repositórios`, `X2 · Agentes Trabalhando Ao Vivo`, `X3 · Agentes nos Canais Conectados`, `X4 · Tarefas (Board Kanban)`, `X5 · Configurações Desktop` e `W1 · Landing Page` (`site/index.html`) + conexões clicáveis de protótipo.
