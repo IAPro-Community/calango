@@ -206,10 +206,10 @@ test('segredos não chegam ao renderer nem aos logs', async ({ desktop }) => {
   await page.getByRole('button', { name: t('navAgents'), exact: true }).click();
   const accountForm = page.locator('form').filter({ has: page.getByLabel(t('accountKind')) });
   await accountForm.getByLabel(t('accountKind')).selectOption('anthropic');
-  await accountForm.getByLabel(t('accountAnthropicKey')).fill(providerKey);
+  await accountForm.getByLabel(t('accountApiKey')).fill(providerKey);
   await accountForm.getByRole('button', { name: t('accountCreate') }).click();
   await expect(page.locator('.list li').filter({ hasText: 'anthropic/default' })).toBeVisible();
-  await expect(accountForm.getByLabel(t('accountAnthropicKey'))).toHaveValue('');
+  await expect(accountForm.getByLabel(t('accountApiKey'))).toHaveValue('');
 
   // The API lists the vault item by name only.
   const items = await api<unknown[]>('GET', '/v1/vault');
