@@ -31,15 +31,32 @@ Em um nó de teste, registrar a versão, o ambiente e o orçamento aprovado. Pel
 
 A primeira experiência atende pessoas sem perfil técnico. A promessa é receber um plano com prioridades e próximos passos a partir das pendências informadas, na hora ou no horário escolhido. A equipe prepara o provedor e entrega um link individual para um ambiente isolado por participante no nó de referência. A experiência em português brasileiro inclui estados de execução, falha e custo.
 
-Após o aceite de #31 e #175, detalhar três sub-issues no [épico #187](https://github.com/IAPro-Community/calango/issues/187), nesta ordem:
+As três sub-issues já estão abertas no [épico #187](https://github.com/IAPro-Community/calango/issues/187): #204, #205 e #206. Preparação isolada pode ocorrer antes dos gates #31 e #175, sem habilitar execução para participantes nem declarar aceite. Integrar nesta ordem:
 
 | Entrega | Demonstração |
 | --- | --- |
-| Acesso individual e interface Web | Abrir o link no navegador em uma sessão nova e chegar à tela inicial sem terminal ou configuração de API. Conferir isolamento entre participantes e proteção de credenciais. Reusar o SDK TypeScript, tokens e componentes compatíveis do renderer. |
-| Criação e primeira execução | Digitar pendências, gerar um plano na hora e consultar prioridades, próximos passos, estado e custo. Conferir a apresentação de uma falha de execução. |
-| Agendamento, histórico e recuperação | Escolher o horário, acompanhar uma execução agendada e reabrir o último plano após reconexão. Simular uma falha, consultar o diagnóstico e recuperar a rotina. |
+| #204 · Acesso individual e interface Web | Abrir o link no navegador em uma sessão nova e chegar à tela inicial sem terminal ou configuração de API. Conferir isolamento entre participantes e proteção de credenciais. Reusar o SDK TypeScript, tokens e componentes compatíveis do renderer. |
+| #205 · Criação e primeira execução | Digitar pendências, gerar um plano na hora e consultar prioridades, próximos passos, estado e custo. Conferir a apresentação de uma falha de execução. |
+| #206 · Agendamento, histórico e recuperação | Escolher o horário, acompanhar uma execução agendada e reabrir o último plano após reconexão. Simular uma falha, consultar o diagnóstico e recuperar a rotina. |
 
 O [gate #188](https://github.com/IAPro-Community/calango/issues/188) reúne as evidências de versão, ambiente, CI e aceite humano. A equipe demonstra aprovação externa em destino de teste controlado, em uma execução separada do planejamento diário. Calendário, e-mail, ADE, colaboração, billing e apps nativos seguem no backlog das ondas correspondentes.
+
+### Preflight técnico do piloto Web (reconciliação de 29/11/2026)
+
+- O daemon atual usa `localOwnerID = "owner"` em `cmd/calango/main.go`; `api.Config.OwnerID` é fixo por instância. Não é um servidor multitenant. Para o piloto, preferir uma instância isolada por participante (dados SQLite, workspace, cofre, contas do provider e sessão independentes); é uma proposta de implantação para #204, não aceite nem mudança do modelo de Cloud. Não mapear usuários diferentes para o mesmo owner e banco.
+- Browser: mesma origem HTTPS para assets e API mediada. Não entregar ao JavaScript o token administrativo, chave de cofre ou credenciais do provider. O cliente não deve usar o token full do desktop; restringir rotas administrativas (incluindo rotação de token, cofre, terminal, conectores e configurações de contas) no servidor. Sessão revogável, origin/CSRF em mutações e WebSocket, política CSP e testes negativos para acesso entre participantes.
+- O desktop continua pelo loopback/bridge Electron e não deve ganhar permissões Web implicitamente. Reusar contratos OpenAPI, SDK TS e componentes, mantendo transportes separados e sem uma segunda engine de execução.
+- Validar o fluxo com provider fake e ambiente descartável antes de habilitar um provider real autorizado. Não publicar um nó de teste externamente sem evidências de isolamento, autorização e orçamento.
+
+### Ordem de integração e aceite do núcleo
+
+Snapshot da `develop`: `6d83e329537eef93a6ae798007462bbce900b926` (29/11/2026). A CI dos PRs não substitui aprovação humana nem validação do commit integrado.
+
+1. Resolver a decisão do Go mínimo no #193/#196; revisar a atualização isolada do Vite no #203. Após os dois deltas integrados, conferir se #189 ficou redundante; não fechar por mera intenção de substituição.
+2. Integrar IAPro-SDK#12 antes de #202. Reconciliar `go.mod` e `go.sum` com #196 e a suite E2E com #209; verificar pin e CI no novo HEAD. Não habilitar capacity routing experimental nem fechar #201 sem aceite real.
+3. Revisar #176 (styleguide), #200 (CI nativa), #208 (guia) e #209 (efeito único/negativa MCP). Reconciliar alterações concorrentes em `DEV/INDEX.md` e `docs/guia/primeiros-passos.md` com os PRs pertinentes. Cada merge requer aprovação independente e CI do HEAD final.
+4. #53, #54, #57, #59, #60, #113 e #117: registrar evidências por critério na issue e demonstrar o núcleo #31. Não confundir teste fake com execução real, nem afirmar isolamento completo de processos sem prova.
+5. A reconciliação fechou as entregas #45, #50, #66, #88, #91, #116, #118, #119, #162, #180, #194 e #195. Os gates de Windows, mobile, segurança, licenças de produção e Web continuam independentes.
 
 ### Piloto de sete dias
 
