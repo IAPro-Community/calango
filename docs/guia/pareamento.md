@@ -4,7 +4,7 @@ Parear é dar a outro dispositivo um token próprio para falar com o seu nó Cal
 
 ## Disponível hoje
 
-O pareamento já existe na API do nó. Ainda **não** há tela de pareamento no app desktop nem app de celular. Hoje ele serve para testes e integrações.
+O pareamento já existe na API do nó e o desktop tem uma tela de dispositivos: lista/revogação e geração de QR Code com código de uso único e expiração. O PR #185 integra essa fundação; o aplicativo móvel, armazenamento do token no keychain móvel e transporte remoto ainda dependem de homologação.
 
 ### Como funciona
 
@@ -64,8 +64,7 @@ Depois de revogado, o dispositivo recebe `401` na próxima chamada. Um código j
 
 ## Fases futuras
 
-- Pareamento por QR Code e app de celular para iOS e Android (fase 2, v0.3.0).
-- Tela de dispositivos no app desktop.
+- Consumo do QR Code e app de celular para iOS e Android (fase 2).
 - Transporte remoto entre dispositivos sem abrir porta pública (fase 2; decisão de transporte pendente).
 - Senha de administrador no primeiro acesso ao nó do VPS (fases 2 e 3).
 
