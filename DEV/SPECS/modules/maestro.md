@@ -58,7 +58,7 @@ Probed in a temp directory with `--home-path` and a temp `HOME`. Not wired into 
 ## Current implementation status (F1-T16, partial)
 
 - `internal/maestro` installs verified V1 packages under per-version directories, exposes status/install/update/rollback/settings APIs, links agents, audits switches, checks for updates daily and defaults automatic updates on. Tests use fake npm/registry/Codex executables; no real Codex session was run.
-- Current `CodexHome` is `<calango-home>/maestro/versions/<version>/home/.codex`. This differs from ADR 0014's stable `<calango-home>/maestro/.codex`; each release has a separate login, so auto-update can switch to a signed-out profile. No real user login is copied. Resolve the path/design gap before calling F1-T16 complete.
+- Current `CodexHome` is the stable `<calango-home>/maestro/.codex` (ADR 0014), as implemented by `Manager.codexHome`; version-specific homes are staging homes. No real user login is copied. A real authorized Codex session and migration policy for older profiles remain pending in #59; do not treat this as full F1-T16 acceptance.
 - The settings screen states the per-version profile behavior and requires separate sign-in; rollback is offered only when a previous verified version exists.
 
 ## VPS validation (F3-T08, issue #79, 2026-11-25)
