@@ -161,6 +161,27 @@ func (s *Service) Revoke(ctx context.Context, ownerID, actorID, deviceID string)
 	return s.repo.RevokeDevice(ctx, ownerID, deviceID, at, ev)
 }
 
+// RevokePlatform revokes every active device of ownerID paired from platform and returns
+// how many it revoked. The daemon calls it at startup for "web": browser sessions live in
+// memory, so after a restart no web device has a session left to use its token.
+func (s *Service) RevokePlatform(ctx context.Context, ownerID, actorID, platform string) (int, error) {
+	list, err := s.repo.ListDevices(ctx, ownerID)
+	if err != nil {
+		return 0, err
+	}
+	revoked := 0
+	for _, d := range list {
+		if d.Platform != platform || !d.Active() {
+			continue
+		}
+		if err := s.Revoke(ctx, ownerID, actorID, d.ID); err != nil {
+			return revoked, err
+		}
+		revoked++
+	}
+	return revoked, nil
+}
+
 func (s *Service) audit(at time.Time, actorID, action, subject string, facts map[string]any) (core.AuditEvent, error) {
 	id, err := s.newID(at)
 	if err != nil {

@@ -124,6 +124,20 @@ type webSessionStore struct {
 	// reserved counts slots taken by logins that are still pairing, so the limit is
 	// race-free: a slot is never given to two logins.
 	reserved int
+	// onEnd revokes the paired device of a session that ended by logout, expiry or
+	// idleness, so no web device keeps a valid token without a session. It runs
+	// outside the lock.
+	onEnd func(deviceID string)
+}
+
+// notify revokes the devices of ended sessions. The caller must not hold the lock.
+func (s *webSessionStore) notify(deviceIDs []string) {
+	if s.onEnd == nil {
+		return
+	}
+	for _, id := range deviceIDs {
+		s.onEnd(id)
+	}
 }
 
 func newWebSessionStore(now func() time.Time) *webSessionStore {
@@ -156,9 +170,10 @@ func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceS
 		lastSeen: now,
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pruneLocked(now)
+	ended := s.pruneLocked(now)
 	if len(s.sessions) >= s.limit {
+		s.mu.Unlock()
+		s.notify(ended)
 		// The reservation is not consumed here: the caller releases it.
 		return "", nil, errors.New("api: too many web sessions; pair again after signing out")
 	}
@@ -166,6 +181,8 @@ func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceS
 	if s.reserved > 0 {
 		s.reserved--
 	}
+	s.mu.Unlock()
+	s.notify(ended)
 	return sid, sess, nil
 }
 
@@ -175,13 +192,14 @@ func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceS
 // releases it when the pairing fails.
 func (s *webSessionStore) reserve() bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pruneLocked(s.now())
-	if len(s.sessions)+s.reserved >= s.limit {
-		return false
+	ended := s.pruneLocked(s.now())
+	ok := len(s.sessions)+s.reserved < s.limit
+	if ok {
+		s.reserved++
 	}
-	s.reserved++
-	return true
+	s.mu.Unlock()
+	s.notify(ended)
+	return ok
 }
 
 // releaseReservation gives a reserved slot back when the login did not complete.
@@ -197,9 +215,11 @@ func (s *webSessionStore) releaseReservation() {
 // full store never leaves an orphan device behind.
 func (s *webSessionStore) hasRoom() bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pruneLocked(s.now())
-	return len(s.sessions)+s.reserved < s.limit
+	ended := s.pruneLocked(s.now())
+	ok := len(s.sessions)+s.reserved < s.limit
+	s.mu.Unlock()
+	s.notify(ended)
+	return ok
 }
 
 // lookup resolves a session id and slides its expiry. An expired or idle session is dropped.
@@ -210,44 +230,61 @@ func (s *webSessionStore) lookup(sid string) (*webSession, bool) {
 	now := s.now()
 	key := digestSecret(sid)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	sess, ok := s.sessions[key]
 	if !ok {
+		s.mu.Unlock()
 		return nil, false
 	}
 	if now.After(sess.expiresAt) || now.Sub(sess.lastSeen) > s.idle {
 		delete(s.sessions, key)
+		s.mu.Unlock()
+		s.notify([]string{sess.deviceID})
 		return nil, false
 	}
 	sess.lastSeen = now
+	s.mu.Unlock()
 	return sess, true
 }
 
-// remove ends one session.
+// remove ends one session by logout and revokes its device.
 func (s *webSessionStore) remove(sid string) {
 	if sid == "" {
 		return
 	}
-	key := digestSecret(sid)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.sessions, key)
+	s.end(digestSecret(sid))
 }
 
-// removeByKey ends the session the request presented, without needing the raw id again.
+// end drops the session with this digest and revokes its device: the session was
+// closed by its user, so the device token has no further use.
+func (s *webSessionStore) end(digest string) {
+	s.mu.Lock()
+	sess, ok := s.sessions[digest]
+	delete(s.sessions, digest)
+	s.mu.Unlock()
+	if ok {
+		s.notify([]string{sess.deviceID})
+	}
+}
+
+// removeByKey drops the session without touching its device. It is for a session
+// whose device was already revoked elsewhere.
 func (s *webSessionStore) removeByKey(digest string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.sessions, digest)
 }
 
-// pruneLocked drops expired sessions. The caller holds the lock.
-func (s *webSessionStore) pruneLocked(now time.Time) {
+// pruneLocked drops expired sessions and returns their devices, which the caller
+// revokes with notify after releasing the lock.
+func (s *webSessionStore) pruneLocked(now time.Time) []string {
+	var ended []string
 	for key, sess := range s.sessions {
 		if now.After(sess.expiresAt) || now.Sub(sess.lastSeen) > s.idle {
 			delete(s.sessions, key)
+			ended = append(ended, sess.deviceID)
 		}
 	}
+	return ended
 }
 
 // count is used by tests and reports.
@@ -378,12 +415,22 @@ func (h *handler) deleteWebSession(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, codeForbidden, "missing or invalid CSRF token")
 			return
 		}
-		h.webSessions.removeByKey(sess.digest)
+		h.webSessions.end(sess.digest)
 	} else if cookie, err := r.Cookie(webSessionCookie); err == nil {
 		h.webSessions.remove(cookie.Value)
 	}
 	h.clearSessionCookie(w, r)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// revokeWebDevice revokes the device behind an ended web session. The node itself is
+// the actor: the session is gone, so there is no device left to attribute it to.
+func (h *handler) revokeWebDevice(deviceID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.devices.Revoke(ctx, h.ownerID, h.ownerID, deviceID); err != nil {
+		log.Printf("api: could not revoke the device of an ended web session %s: %v", deviceID, err)
+	}
 }
 
 func (h *handler) sessionResponse(sess *webSession, scope core.DeviceScope) webSessionResponse {
