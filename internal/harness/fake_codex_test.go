@@ -116,11 +116,23 @@ func fakeCodex(t *testing.T) (bin, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir = t.TempDir()
+	// TempDir would fail the whole test when Windows cannot unlink the binary it just
+	// executed: an image that is still mapped stays locked for a moment. The directory
+	// lives in the system temp root and the cleanup is best effort.
+	dir, err = os.MkdirTemp("", "calango-fake-codex-")
+	if err != nil {
+		t.Fatalf("temp dir for the fake CLI: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	bin = filepath.Join(dir, "codex")
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
+	// On Windows the copy is what breaks TempDir cleanup: an image that is still
+	// mapped stays locked for a moment and the unlink fails with "Access is denied",
+	// which fails the whole test in the t.Cleanup of TempDir. A link does not have the
+	// problem, but only inside one filesystem; across devices the copy is the only
+	// option, and the test falls back to it.
 	if err := os.Link(self, bin); err == nil {
 		return bin, dir
 	}
