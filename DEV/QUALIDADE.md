@@ -2,7 +2,7 @@
 
 ## Comandos na raiz
 
-Requisitos: Go 1.25, Node 22.12+ e Git. Rode npm ci antes dos checks. Os linters têm versão explícita; primeira execução pode baixar ferramentas. Não usar latest nem alterar o lockfile inadvertidamente.
+Requisitos: Go 1.25, Node 22.12+ e Git. Rode npm ci antes dos checks. Os linters têm versão explícita; primeira execução pode baixar ferramentas. Não usar latest nem alterar o lockfile inadvertidamente. O Biome é devDependency fixada em 2.2.6 e os scripts chamam o binário local; `npx biome` **não** é o mesmo pacote (baixa um homônimo sem relação, hoje 0.3.x) — use sempre `npm run lint:web` / `npm run format:web`.
 
 | Comando | Efeito |
 |---|---|
