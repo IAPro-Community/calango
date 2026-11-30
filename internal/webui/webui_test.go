@@ -11,6 +11,7 @@ import (
 func testHandler() http.Handler {
 	return handlerFor(fstest.MapFS{
 		"assets/index.html":       &fstest.MapFile{Data: []byte("<!doctype html><title>Calango Web</title>")},
+		"assets/theme-boot.js":    &fstest.MapFile{Data: []byte("document.documentElement.dataset.theme='dark';")},
 		"assets/assets/app-1.js":  &fstest.MapFile{Data: []byte("console.log('ok')")},
 		"assets/assets/app-1.css": &fstest.MapFile{Data: []byte("body{background:#000}")},
 	})
@@ -28,7 +29,7 @@ func TestServesIndexWithSecurityHeaders(t *testing.T) {
 		t.Fatalf("body = %q, want the built index", rec.Body.String())
 	}
 	csp := rec.Header().Get("Content-Security-Policy")
-	for _, want := range []string{"default-src 'self'", "script-src 'self'", "frame-ancestors 'none'"} {
+	for _, want := range []string{"default-src 'self'", "script-src 'self'", "connect-src 'self'", "frame-ancestors 'none'"} {
 		if !strings.Contains(csp, want) {
 			t.Fatalf("CSP %q misses %q", csp, want)
 		}
@@ -38,6 +39,42 @@ func TestServesIndexWithSecurityHeaders(t *testing.T) {
 	}
 	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Fatalf("X-Content-Type-Options = %q", got)
+	}
+	if strings.Contains(csp, "ws:") {
+		t.Fatalf("CSP still allows any WebSocket: %q", csp)
+	}
+}
+
+// TestThemeBootIsJavaScript proves the theme boot is served as a script, not as the index:
+// with nosniff, an HTML answer would stop the browser from applying the saved theme.
+func TestThemeBootIsJavaScript(t *testing.T) {
+	h := testHandler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/theme-boot.js", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Type"); !strings.Contains(got, "javascript") {
+		t.Fatalf("Content-Type = %q, want a JavaScript type", got)
+	}
+	if !strings.Contains(rec.Body.String(), "dataset.theme") {
+		t.Fatalf("body = %q, want the theme boot script", rec.Body.String())
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("Cache-Control = %q, want no-cache (the file is not hashed)", got)
+	}
+}
+
+// TestMissingFileWithExtensionIs404 proves a broken bundle does not hide behind the index.
+func TestMissingFileWithExtensionIs404(t *testing.T) {
+	h := testHandler()
+	for _, target := range []string{"/missing.js", "/theme-boot.css", "/nested/file.json"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s = %d, want 404", target, rec.Code)
+		}
 	}
 }
 
@@ -68,6 +105,9 @@ func TestUnknownAssetIs404AndClientRouteFallsBackToIndex(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/conversas", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Calango Web") {
 		t.Fatalf("client route = %d %q, want the index", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Type"); !strings.Contains(got, "text/html") {
+		t.Fatalf("client route Content-Type = %q, want HTML", got)
 	}
 }
 

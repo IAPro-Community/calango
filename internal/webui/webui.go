@@ -21,14 +21,15 @@ var assets embed.FS
 
 // securityPolicy is the CSP of the web client. Scripts are only same-origin files, no
 // inline script is needed (the theme boot is an external file); style allows inline
-// attributes because the screens set a few widths, and connect allows the same-origin
-// WebSocket used for streaming.
+// attributes because the screens set a few widths. Connect is 'self' only: the client
+// talks to its own origin, and CSP 3 counts a same-host WebSocket (ws://<host>) as 'self'.
+// If a browser in the pilot does not, add the exact ws://host origin here (WEB_PILOTO §2).
 const securityPolicy = "default-src 'self'; " +
 	"script-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data:; " +
 	"font-src 'self'; " +
-	"connect-src 'self' ws: wss:; " +
+	"connect-src 'self'; " +
 	"frame-ancestors 'none'; " +
 	"base-uri 'none'; " +
 	"form-action 'self'; " +
@@ -79,6 +80,21 @@ func handlerFor(embedded fs.FS) http.Handler {
 			serveAsset(w, r, dist, strings.TrimPrefix(clean, "/"))
 			return
 		}
+		// A real file of the dist root (theme-boot.js, robots.txt, future files): serve it
+		// with its own content type, not the index. A request for a missing file that has
+		// an extension is a broken asset, not a client route: answer 404 so a missing
+		// bundle never hides behind an HTML page.
+		name := strings.TrimPrefix(clean, "/")
+		if dist != nil {
+			if info, err := fs.Stat(dist, name); err == nil && !info.IsDir() {
+				serveRootFile(w, r, dist, name)
+				return
+			}
+		}
+		if path.Ext(clean) != "" {
+			http.NotFound(w, r)
+			return
+		}
 		// A client-side route: answer with the index so a reload keeps working.
 		serveIndex(w, r, dist)
 	})
@@ -97,6 +113,13 @@ func serveIndex(w http.ResponseWriter, r *http.Request, dist fs.FS) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(body)
+}
+
+// serveRootFile serves a file of the dist root. It is not content-addressed, so it must be
+// revalidated instead of cached for a year.
+func serveRootFile(w http.ResponseWriter, r *http.Request, dist fs.FS, name string) {
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFileFS(w, r, dist, name)
 }
 
 func serveAsset(w http.ResponseWriter, r *http.Request, dist fs.FS, name string) {
