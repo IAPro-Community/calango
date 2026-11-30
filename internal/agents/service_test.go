@@ -115,6 +115,33 @@ func TestCreateStoresEveryFieldAndDefaults(t *testing.T) {
 	}
 }
 
+// TestCreateAndReplaceReturnProviderAccountKey proves the answer of a write names the
+// account of each chain step: the store fills kind and label, the request does not carry
+// them, so returning the input would show an empty account to the client.
+func TestCreateAndReplaceReturnProviderAccountKey(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newService(t)
+
+	in := validInput()
+	in.Providers = []core.ProviderRef{{AccountID: accountIDFor("owner"), Model: "m-1"}}
+
+	created, err := svc.Create(ctx, "owner", in)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if key := created.Providers[0].Key(); key != "codex/default" {
+		t.Fatalf("create returned account %q, want codex/default", key)
+	}
+
+	replaced, err := svc.Replace(ctx, "owner", created.ID, in)
+	if err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+	if key := replaced.Providers[0].Key(); key != "codex/default" {
+		t.Fatalf("replace returned account %q, want codex/default", key)
+	}
+}
+
 func TestReplaceAppliesNewConfigurationAndKeepsIdentity(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newService(t)

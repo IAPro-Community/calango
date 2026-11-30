@@ -918,6 +918,8 @@ func attemptErrorCode(err error) string {
 		return ""
 	case errors.Is(err, harness.ErrSignedOut):
 		return core.ErrCodeHarnessSignedOut
+	case errors.Is(err, harness.ErrModelNotSupported):
+		return core.ErrCodeModelNotSupported
 	case errors.Is(err, gateway.ErrBudgetExceeded):
 		return core.ErrCodeBudgetExceeded
 	default:

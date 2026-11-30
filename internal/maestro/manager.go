@@ -654,13 +654,21 @@ func (r npmRegistry) Versions(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var versions []string
-	if err := json.Unmarshal(out, &versions); err == nil {
-		return versions, nil
-	}
-	var version string
-	if err := json.Unmarshal(out, &version); err == nil {
-		return []string{version}, nil
+	// npm may print warnings next to the answer; each line is tried on its own, so a
+	// deprecation notice before the JSON answer does not break the update check.
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var versions []string
+		if err := json.Unmarshal([]byte(line), &versions); err == nil {
+			return versions, nil
+		}
+		var version string
+		if err := json.Unmarshal([]byte(line), &version); err == nil {
+			return []string{version}, nil
+		}
 	}
 	return nil, errors.New("parse npm versions: invalid JSON response")
 }
