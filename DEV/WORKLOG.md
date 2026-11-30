@@ -317,3 +317,11 @@
 - Built and started the real `calango` daemon with a disposable data directory, vault key and legacy API token. Verified code redemption, single use, `full`/`read`/`approve_only` scopes, immediate revocation, token non-disclosure in device listing, and the per-client rate limit over HTTP.
 - Verified `go test ./internal/devices ./internal/api ./internal/config -count=1`. Runtime evidence and the trusted-proxy/mobile limitations are in `DEV/VERIFY.md`.
 - Updated the F1-T15 status in the roadmap, V1 TODO, handoff and current context. No production data, model call, mobile client or VPS was used.
+
+## 2026-11-29 — Correção dos achados de autorização do Web (#204/#206)
+
+- Branch `overnight/b-web` na worktree `/projetos/kiver/worktrees/wt-b`, sobre `22c00f4`. Sem push, sem tocar em `main`/`develop` nem em arquivos de A/C.
+- Achados do Subagente A corrigidos: `POST /v1/agents` saiu da allowlist do navegador (403, decisão de criação de agente pendente do maestro); `POST /v1/routines` entrou na lista exata (404 por agente inexistente, não 403 de rota); `DELETE /v1/web/session` exige CSRF quando há sessão; limite de login próprio que só conta falhas; campo `remoteAddr` morto removido; cookie `Secure` fora do loopback; `theme-boot.js` servido como JavaScript e asset inexistente com extensão responde 404; CSP com `connect-src` do próprio host.
+- Dois defeitos de runtime achados na sondagem de navegador real (Chrome headless contra o binário): o `LocaleProvider` não era montado no entrypoint (página em branco por `useI18n must be used inside LocaleProvider`) e o build embutia fonte como `data:` URI, bloqueada pelo `font-src 'self'`. Ambos corrigidos, com teste de regressão.
+- Verificação: `npm run quality` (QUALITY_EXIT=0), `npm run web:build`, `npm run test -w apps/web` (40 testes), `npm run test -w packages/ui` (39), `npm run test:main -w apps/desktop` (42), `go test ./internal/api ./internal/webui -count=1`, `go test ./... -count=1`, `npm run typecheck`. Sondagem em navegador real: login 201, WebSocket same-origin abriu, `POST /v1/agents` 403, `POST /v1/routines` 404, logout sem CSRF 403, `theme-boot.js` 200 `text/javascript`.
+- Pendente: aceite visual de #175 (screenshots 390/768/1440 nos dois temas), TLS do piloto, provider real e E2E de navegador (#187/#188).

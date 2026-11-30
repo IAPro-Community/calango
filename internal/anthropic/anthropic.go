@@ -20,6 +20,7 @@ import (
 
 	"github.com/IAPro-Community/IAPro-SDK/classifier"
 	"github.com/IAPro-Community/IAPro-SDK/model"
+	"github.com/IAPro-Community/IAPro-SDK/providers"
 )
 
 const (
@@ -183,19 +184,26 @@ func httpError(resp *http.Response) error {
 // line repeats the type inside the JSON, so it is ignored.
 func readStream(body io.Reader, req gateway.Request, stream func(gateway.Chunk)) (gateway.Usage, error) {
 	var (
-		in, out       int64
-		sawStop       bool
-		sawIn, sawOut bool
+		counter     providers.UsageCounter
+		sawStop     bool
+		sawFinalOut bool
 	)
 	result := func(complete bool) gateway.Usage {
-		input, output := in, out
-		if !sawIn {
+		var measured providers.RunResult
+		counter.Fill(&measured)
+		var input, output int64
+		if measured.InputTokens != nil {
+			input = *measured.InputTokens
+		} else {
 			input = int64((len(req.Prompt) + 3) / 4)
 		}
-		if !complete || !sawOut {
+		if measured.OutputTokens != nil {
+			output = *measured.OutputTokens
+		}
+		if !complete || !sawFinalOut {
 			output = max(output, req.MaxOutputTokens)
 		}
-		return gateway.Usage{TokensIn: input, TokensOut: output, Estimated: !(complete && sawIn && sawOut)}
+		return gateway.Usage{TokensIn: input, TokensOut: output, Estimated: !(complete && measured.InputTokens != nil && sawFinalOut)}
 	}
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 64<<10), maxLine)
@@ -212,10 +220,12 @@ func readStream(body io.Reader, req gateway.Request, stream func(gateway.Chunk))
 		case "message_start":
 			if ev.Message != nil {
 				if ev.Message.Usage.InputTokens != nil && *ev.Message.Usage.InputTokens >= 0 {
-					in, sawIn = *ev.Message.Usage.InputTokens, true
+					// Usage is cumulative: a repeated or out-of-order event
+					// never lowers the measured count.
+					counter.Input(*ev.Message.Usage.InputTokens)
 				}
 				if ev.Message.Usage.OutputTokens != nil && *ev.Message.Usage.OutputTokens >= 0 {
-					out = *ev.Message.Usage.OutputTokens
+					counter.Output(*ev.Message.Usage.OutputTokens)
 				}
 			}
 		case "content_block_delta":
@@ -226,10 +236,11 @@ func readStream(body io.Reader, req gateway.Request, stream func(gateway.Chunk))
 			// output_tokens here is cumulative for the whole message.
 			if ev.Usage != nil {
 				if ev.Usage.InputTokens != nil && *ev.Usage.InputTokens >= 0 {
-					in, sawIn = *ev.Usage.InputTokens, true
+					counter.Input(*ev.Usage.InputTokens)
 				}
 				if ev.Usage.OutputTokens != nil && *ev.Usage.OutputTokens >= 0 {
-					out, sawOut = *ev.Usage.OutputTokens, true
+					counter.Output(*ev.Usage.OutputTokens)
+					sawFinalOut = true
 				}
 			}
 		case "message_stop":

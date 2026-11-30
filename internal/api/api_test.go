@@ -416,9 +416,9 @@ func TestApprovalDecisionAPIExecutesApprovedSnapshot(t *testing.T) {
 		Args: json.RawMessage(`{"title":"groceries"}`),
 	}
 	executed := make(chan core.Action, 1)
-	approvalSvc.SetExecutor(core.ActionConnectorWrite, func(_ context.Context, _, _ string, action core.Action) error {
+	approvalSvc.SetExecutor(core.ActionConnectorWrite, func(_ context.Context, _, _ string, action core.Action) (approvals.Receipt, error) {
 		executed <- action
-		return nil
+		return approvals.Receipt{}, nil
 	})
 	pending, err := approvalSvc.Request(ctx, testOwner, agent.ID, runID, action)
 	if err != nil {

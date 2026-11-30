@@ -1,0 +1,446 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import type { Agent, Message, Routine, RoutineOccurrence, UsageRow } from '@calango/sdk-ts';
+import { Badge, Button, Card, Field, Input, PageHeader, Select, StatCard, Textarea, cn } from '@calango/ui';
+import { webClient, type WebSession } from '../api';
+import { useConnection } from '../connection';
+import { errorKey } from '../errors';
+import { useI18n, type MessageKey } from '../i18n';
+import { useResource } from '../useResource';
+
+// The daily plan is one routine the browser remembers by id, so renaming it in the desktop
+// does not break the Web. Without the id, the default name identifies it.
+const PLAN_ROUTINE_KEY = 'calango.planRoutine';
+
+type OccurrenceStatus = NonNullable<RoutineOccurrence['status']>;
+
+const OCCURRENCE_KEY: Record<OccurrenceStatus, MessageKey> = {
+  pending: 'webPlanStatePending',
+  running: 'webPlanStateRunning',
+  done: 'webPlanStateDone',
+  failed: 'webPlanStateFailed',
+};
+
+const OCCURRENCE_TONE: Record<OccurrenceStatus, 'neutral' | 'warn' | 'ok' | 'danger'> = {
+  pending: 'neutral',
+  running: 'warn',
+  done: 'ok',
+  failed: 'danger',
+};
+
+/** microsToUSD renders the price table amounts; the node bills in USD micros. */
+function microsToUSD(micros: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' }).format(micros / 1_000_000);
+}
+
+function formatDateTime(iso: string, locale: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(date);
+}
+
+function timeOfDay(iso: string, locale: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(date);
+}
+
+export function TodayScreen({ session }: { session: WebSession }) {
+  const { t, locale } = useI18n();
+  const { epoch } = useConnection();
+  const client = useMemo(() => webClient(), []);
+
+  const load = useCallback(async () => {
+    const [routines, agents, usage] = await Promise.all([
+      client.listRoutines(),
+      client.listAgents(),
+      client.getUsage({ groupBy: 'agent' }),
+    ]);
+    return { routines, agents, usage };
+  }, [client]);
+  const { data, loading, error, refresh } = useResource(load, [client, epoch], 15_000);
+
+  const routines = data?.routines ?? [];
+  const agents: Agent[] = data?.agents ?? [];
+  const usage: UsageRow[] = data?.usage ?? [];
+
+  const plan = useMemo(() => findPlan(routines, t('webPlanRoutineName')), [routines, t]);
+
+  const totals = useMemo(() => {
+    return usage.reduce(
+      (acc, row) => ({
+        tokens: acc.tokens + row.tokens_in + row.tokens_out,
+        known: acc.known + row.cost_known_micros,
+        estimated: acc.estimated + row.cost_estimated_micros,
+        unknownRows: acc.unknownRows + row.cost_unknown_rows,
+      }),
+      { tokens: 0, known: 0, estimated: 0, unknownRows: 0 },
+    );
+  }, [usage]);
+
+  return (
+    <section className="flex flex-col gap-md">
+      <PageHeader
+        title={t('webNavToday')}
+        meta={`${t('webPlanTimezone')}: ${session.timezone}`}
+        actions={
+          <Button variant="ghost" onClick={refresh}>
+            {t('commonRefresh')}
+          </Button>
+        }
+      />
+
+      {error !== null && (
+        <div
+          className="flex flex-wrap items-center gap-sm rounded-md border border-danger bg-danger-soft px-sm py-xs"
+          role="alert"
+        >
+          <span className="font-body text-[13px] leading-[18px] text-danger-text">{t(errorKey(error))}</span>
+          <Button size="sm" variant="ghost" onClick={refresh}>
+            {t('commonRetry')}
+          </Button>
+        </div>
+      )}
+
+      {loading && data === null ? (
+        <p className="m-0 font-mono text-[12.5px] text-ink-soft" aria-live="polite">
+          {t('commonLoading')}
+        </p>
+      ) : plan === null ? (
+        <PlanForm client={client} agents={agents} onCreated={refresh} />
+      ) : (
+        <PlanCard client={client} routine={plan} onChanged={refresh} />
+      )}
+
+      {plan !== null && <PlanHistory client={client} routine={plan} />}
+
+      <div className="grid grid-cols-1 gap-sm sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label={t('usageTokensTotal')}
+          value={totals.tokens.toLocaleString(locale)}
+          hint={t('webPlanCostPeriod')}
+        />
+        <StatCard
+          label={t('usageCostKnown')}
+          value={microsToUSD(totals.known, locale)}
+          hint={t('webPlanCostPeriod')}
+          hintTone="ok"
+        />
+        <StatCard
+          label={t('usageCostEstimated')}
+          value={microsToUSD(totals.estimated, locale)}
+          hint={t('webPlanCostPeriod')}
+          hintTone="warn"
+        />
+        <StatCard
+          label={t('usageCostUnknown')}
+          value={totals.unknownRows.toLocaleString(locale)}
+          hint={t('usageUnknownHint')}
+          hintTone={totals.unknownRows > 0 ? 'warn' : 'ok'}
+        />
+      </div>
+    </section>
+  );
+}
+
+/** findPlan prefers the remembered id, then the default name. */
+function findPlan(routines: Routine[], defaultName: string): Routine | null {
+  let remembered: string | null = null;
+  try {
+    remembered = window.localStorage.getItem(PLAN_ROUTINE_KEY);
+  } catch {
+    remembered = null;
+  }
+  if (remembered !== null) {
+    const byId = routines.find((routine) => routine.id === remembered);
+    if (byId !== undefined) return byId;
+  }
+  return routines.find((routine) => routine.name === defaultName) ?? null;
+}
+
+function PlanForm({
+  client,
+  agents,
+  onCreated,
+}: {
+  client: ReturnType<typeof webClient>;
+  agents: Agent[];
+  onCreated: () => void;
+}) {
+  const { t } = useI18n();
+  const [agentId, setAgentId] = useState('');
+  const [time, setTime] = useState('08:00');
+  const [prompt, setPrompt] = useState('');
+  const [notifyOn, setNotifyOn] = useState<'always' | 'news' | 'failure'>('news');
+  const [pending, setPending] = useState(false);
+  const [formError, setFormError] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (agentId === '' && agents[0] !== undefined) setAgentId(agents[0].id);
+  }, [agentId, agents]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    setFormError(null);
+    const [hours, minutes] = time.split(':').map((part) => Number.parseInt(part, 10));
+    if (Number.isNaN(hours) || Number.isNaN(minutes)) {
+      setFormError(new Error('invalid time'));
+      return;
+    }
+    setPending(true);
+    try {
+      const routine = await client.createRoutine({
+        agent_id: agentId,
+        name: t('webPlanRoutineName'),
+        prompt: prompt.trim() === '' ? t('webPlanPromptDefault') : prompt.trim(),
+        trigger_kind: 'cron',
+        // Cron of the node's time zone: the time the user picks is the local hour of the node.
+        schedule: `${minutes} ${hours} * * *`,
+        notify_on: notifyOn,
+      });
+      try {
+        window.localStorage.setItem(PLAN_ROUTINE_KEY, routine.id);
+      } catch {
+        // Sem armazenamento, o nome padrão encontra a rotina no próximo acesso.
+      }
+      onCreated();
+    } catch (err) {
+      setFormError(err);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (agents.length === 0) {
+    return (
+      <Card title={t('webPlanRoutineName')}>
+        <div className="flex flex-col gap-sm">
+          <p className="m-0 font-body text-[14px] leading-5 text-ink">{t('webPlanNoAgentTitle')}</p>
+          <p className="m-0 font-body text-[13px] leading-[19px] text-ink-soft">{t('webPlanNoAgentBody')}</p>
+        </div>
+      </Card>
+    );
+  }
+
+  return (
+    <Card title={t('webPlanCreateTitle')}>
+      <p className="m-0 font-body text-[13px] leading-[19px] text-ink-soft">{t('webPlanCreateDescription')}</p>
+      <form className="flex flex-col gap-sm" onSubmit={(event) => void submit(event)}>
+        <Field label={t('routineAgent')}>
+          <Select value={agentId} onChange={(event) => setAgentId(event.target.value)} required>
+            {agents.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label={t('webPlanTimeLabel')} hint={t('webPlanTimeHint')}>
+          <Input type="time" value={time} onChange={(event) => setTime(event.target.value)} required />
+        </Field>
+        <Field label={t('routineNotify')}>
+          <Select
+            value={notifyOn}
+            onChange={(event) => setNotifyOn(event.target.value as 'always' | 'news' | 'failure')}
+          >
+            <option value="news">{t('notifyNews')}</option>
+            <option value="always">{t('notifyAlways')}</option>
+            <option value="failure">{t('notifyFailure')}</option>
+          </Select>
+        </Field>
+        <Field label={t('routinePrompt')} hint={t('webPlanPromptHint')}>
+          <Textarea
+            value={prompt}
+            onChange={(event) => setPrompt(event.target.value)}
+            rows={4}
+            placeholder={t('webPlanPromptDefault')}
+          />
+        </Field>
+        {formError !== null && (
+          <p className="m-0 font-body text-[13px] leading-[18px] text-danger-text" role="alert">
+            {t(errorKey(formError))}
+          </p>
+        )}
+        <Button type="submit" variant="postit" disabled={pending}>
+          {pending ? t('commonSave') : t('webPlanCreate')}
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+function PlanCard({
+  client,
+  routine,
+  onChanged,
+}: {
+  client: ReturnType<typeof webClient>;
+  routine: Routine;
+  onChanged: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const [pending, setPending] = useState<'run' | 'pause' | null>(null);
+  const [actionError, setActionError] = useState<unknown>(null);
+  const [queued, setQueued] = useState(false);
+
+  async function runNow() {
+    setActionError(null);
+    setPending('run');
+    try {
+      await client.runRoutineNow(routine.id);
+      setQueued(true);
+      onChanged();
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function toggle() {
+    setActionError(null);
+    setPending('pause');
+    try {
+      await client.updateRoutine(routine.id, { paused: !routine.paused });
+      onChanged();
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  return (
+    <Card
+      title={routine.name}
+      aside={
+        <div className="flex flex-wrap items-center gap-2xs">
+          <Badge tone={routine.paused ? 'neutral' : 'ok'}>
+            {routine.paused ? t('routinePaused') : t('routineActive')}
+          </Badge>
+          <Badge tone="warn">{t('webPlanDaily')}</Badge>
+        </div>
+      }
+    >
+      <dl className="m-0 grid grid-cols-1 gap-xs sm:grid-cols-2">
+        <div className="flex flex-col">
+          <dt className="font-mono text-[11px] tracking-[0.08em] text-ink-soft uppercase">{t('routineNextRun')}</dt>
+          <dd className="m-0 font-body text-[14px] leading-5 text-ink">
+            {routine.next_run_at === ''
+              ? '—'
+              : `${timeOfDay(routine.next_run_at, locale)} · ${formatDateTime(routine.next_run_at, locale)}`}
+          </dd>
+        </div>
+        <div className="flex flex-col">
+          <dt className="font-mono text-[11px] tracking-[0.08em] text-ink-soft uppercase">{t('routineSchedule')}</dt>
+          <dd className="m-0 font-mono text-[13px] leading-5 text-ink">{routine.schedule}</dd>
+        </div>
+      </dl>
+      <div className="flex flex-wrap items-center gap-xs">
+        <Button onClick={() => void runNow()} disabled={pending !== null}>
+          {pending === 'run' ? t('webPlanRunning') : t('webPlanRunNow')}
+        </Button>
+        <Button variant="ghost" onClick={() => void toggle()} disabled={pending !== null}>
+          {routine.paused ? t('routineResume') : t('routinePause')}
+        </Button>
+      </div>
+      {queued && (
+        <output className="m-0 block font-body text-[12.5px] leading-[18px] text-moss-text" aria-live="polite">
+          {t('webPlanQueued')}
+        </output>
+      )}
+      {actionError !== null && (
+        <p className="m-0 font-body text-[13px] leading-[18px] text-danger-text" role="alert">
+          {t(errorKey(actionError))}
+        </p>
+      )}
+      {routine.conversation_id !== undefined && <LastPlan client={client} conversationId={routine.conversation_id} />}
+    </Card>
+  );
+}
+
+function LastPlan({ client, conversationId }: { client: ReturnType<typeof webClient>; conversationId: string }) {
+  const { t, locale } = useI18n();
+  const { epoch } = useConnection();
+  const load = useCallback(() => client.listMessages(conversationId), [client, conversationId]);
+  const { data, loading, error } = useResource(load, [client, conversationId, epoch], 20_000);
+  const last = data === null ? null : lastAgentMessage(data);
+
+  return (
+    <section className="flex flex-col gap-2xs border-t border-line pt-sm">
+      <h3 className="m-0 font-mono text-[11px] leading-[14px] font-bold tracking-[0.08em] text-ink-soft uppercase">
+        {t('webPlanLastPlan')}
+      </h3>
+      {loading && last === null ? (
+        <p className="m-0 font-body text-[13px] text-ink-soft" aria-live="polite">
+          {t('commonLoading')}
+        </p>
+      ) : error !== null ? (
+        <p className="m-0 font-body text-[13px] text-danger-text" role="alert">
+          {t(errorKey(error))}
+        </p>
+      ) : last === null ? (
+        <p className="m-0 font-body text-[13px] leading-[19px] text-ink-soft">{t('webPlanNoPlanYet')}</p>
+      ) : (
+        <article className="flex flex-col gap-2xs rounded-sm bg-paper px-sm py-xs">
+          <p className="m-0 whitespace-pre-wrap font-body text-[14px] leading-[21px] text-ink">{last.body}</p>
+          <p className="m-0 font-mono text-[11px] text-ink-soft">{formatDateTime(last.created_at, locale)}</p>
+        </article>
+      )}
+    </section>
+  );
+}
+
+function lastAgentMessage(messages: Message[]): Message | null {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].author_kind === 'agent') return messages[i];
+  }
+  return null;
+}
+
+function PlanHistory({ client, routine }: { client: ReturnType<typeof webClient>; routine: Routine }) {
+  const { t, locale } = useI18n();
+  const { epoch } = useConnection();
+  const load = useCallback(() => client.listRoutineRuns(routine.id), [client, routine.id]);
+  const { data, loading, error } = useResource(load, [client, routine.id, epoch], 20_000);
+
+  return (
+    <Card title={t('webPlanHistory')}>
+      {loading && data === null ? (
+        <p className="m-0 font-body text-[13px] text-ink-soft" aria-live="polite">
+          {t('commonLoading')}
+        </p>
+      ) : error !== null ? (
+        <p className="m-0 font-body text-[13px] text-danger-text" role="alert">
+          {t(errorKey(error))}
+        </p>
+      ) : data === null || data.length === 0 ? (
+        <p className="m-0 font-body text-[13px] leading-[19px] text-ink-soft">{t('webPlanHistoryEmpty')}</p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-xs p-0">
+          {data.map((occurrence) => {
+            const status = (occurrence.status ?? 'pending') as OccurrenceStatus;
+            return (
+              <li
+                key={occurrence.id}
+                className={cn(
+                  'flex flex-wrap items-center justify-between gap-xs rounded-sm border border-line bg-paper px-sm py-xs',
+                )}
+              >
+                <span className="font-mono text-[12px] text-ink-soft">
+                  {formatDateTime(occurrence.scheduled_for, locale)}
+                </span>
+                <span className="flex flex-wrap items-center gap-2xs">
+                  {occurrence.last_error !== undefined && occurrence.last_error !== '' && (
+                    <span className="font-body text-[12px] text-danger-text">{t('webPlanFailedHint')}</span>
+                  )}
+                  <Badge tone={OCCURRENCE_TONE[status]}>{t(OCCURRENCE_KEY[status])}</Badge>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}

@@ -1,7 +1,7 @@
 // Registro npm falso, só para o teste de ponta a ponta do Maestro no VPS (deploy/test/maestro-vps-e2e.sh).
 // Atende como https://registry.npmjs.org (alias de rede + CA de teste) e repassa tudo ao registro real,
 // exceto o pacote do Maestro: no packument dele acrescenta as versões cujos .tgz estão em EXTRA_DIR
-// (ex.: uma 1.1.2 boa e uma 1.1.3 com verify quebrado) e serve esses tarballs. EXTRA_DIR é relido a
+// (uma boa e outra com verify quebrado, acima de BASE_VERSION) e serve esses tarballs. EXTRA_DIR é relido a
 // cada pedido, então o teste publica uma versão nova só copiando o arquivo. Nunca usar fora do teste.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 const host = 'registry.npmjs.org';
 const pkg = '@iapro/orquestrador-maestro-cli';
 const tarballPrefix = `/${pkg}/-/orquestrador-maestro-cli-`;
-const { UPSTREAM_IP, EXTRA_DIR, TLS_KEY, TLS_CERT } = process.env;
+const { UPSTREAM_IP, EXTRA_DIR, BASE_VERSION, TLS_KEY, TLS_CERT } = process.env;
 
 function extras() {
   const found = new Map();
@@ -36,7 +36,14 @@ function packument(req, res) {
     r.on('data', (c) => chunks.push(c));
     r.on('end', () => {
       const doc = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const base = doc.versions['1.1.1'];
+      const base = doc.versions[BASE_VERSION];
+      if (!base) {
+        res.writeHead(502);
+        res.end('fixture baseline missing from upstream');
+        return;
+      }
+      // Phase B is deterministic even when another real version is published.
+      doc.versions = { [BASE_VERSION]: base };
       for (const [version, file] of extras()) {
         const data = readFileSync(file);
         doc.versions[version] = {
@@ -50,10 +57,12 @@ function packument(req, res) {
         };
         if (doc.time) doc.time[version] = new Date().toISOString();
       }
+      const latest = Object.keys(doc.versions).sort((a, b) => Number(a.split('.')[2]) - Number(b.split('.')[2])).at(-1);
+      doc['dist-tags'] = { latest };
       const body = JSON.stringify(doc);
       res.writeHead(200, { 'content-type': r.headers['content-type'] || 'application/json', 'cache-control': 'no-store' });
       res.end(body);
-      console.log(`packument ${pkg}: ${Object.keys(doc.versions).filter((v) => v.startsWith('1.1.')).join(' ')}`);
+      console.log(`packument ${pkg}: ${Object.keys(doc.versions).join(' ')}`);
     });
   });
   up.on('error', (err) => {

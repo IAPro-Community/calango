@@ -1,0 +1,84 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { TodayScreen } from './TodayScreen';
+import { agentFixture, createFakeApi, occurrenceFixture, routineFixture, sessionFixture } from '../test/fakeApi';
+import { t } from '../test/i18n';
+import { renderWithProviders } from '../test/render';
+import { primeSession } from '../test/session';
+
+const session = sessionFixture();
+
+describe('TodayScreen', () => {
+  it('cria a rotina diária no fuso do nó e mostra o horário', async () => {
+    const api = createFakeApi({ routines: [] });
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={session} />);
+
+    expect(await screen.findByText(t('webPlanCreateDescription'))).toBeInTheDocument();
+    expect(screen.getByText(`${t('webPlanTimezone')}: America/Sao_Paulo`)).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    const time = screen.getByLabelText(new RegExp(t('webPlanTimeLabel')));
+    fireEvent.change(time, { target: { value: '07:30' } });
+    await user.click(screen.getByRole('button', { name: t('webPlanCreate') }));
+
+    await waitFor(() => expect(api.state.routines).toHaveLength(1));
+    expect(api.state.routines[0].schedule).toBe('30 7 * * *');
+    expect(api.state.routines[0].name).toBe(t('webPlanRoutineName'));
+    expect(api.state.routines[0].trigger_kind).toBe('cron');
+    expect(await screen.findByRole('button', { name: t('webPlanRunNow') })).toBeInTheDocument();
+  });
+
+  it('explica o estado vazio quando não há agente', async () => {
+    const api = createFakeApi({ agents: [] });
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={session} />);
+
+    expect(await screen.findByText(t('webPlanNoAgentTitle'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: t('webPlanCreate') })).not.toBeInTheDocument();
+  });
+
+  it('executa agora, pausa e mostra o histórico com recibo de estado', async () => {
+    const api = createFakeApi({
+      agents: [agentFixture()],
+      routines: [routineFixture({ id: 'routine-1', conversation_id: undefined })],
+      occurrences: { 'routine-1': [occurrenceFixture({ id: 'occ-1', status: 'done' })] },
+      usage: [
+        {
+          key: 'agent-1',
+          tokens_in: 100,
+          tokens_out: 50,
+          cost_micros: 900,
+          cost_known_micros: 600,
+          cost_estimated_micros: 300,
+          cost_unknown_rows: 2,
+        },
+      ],
+    });
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={session} />);
+
+    expect(await screen.findByRole('button', { name: t('webPlanRunNow') })).toBeInTheDocument();
+    expect(await screen.findByText(t('webPlanStateDone'))).toBeInTheDocument();
+    expect(screen.getByText('0 8 * * *')).toBeInTheDocument();
+    expect(screen.getAllByText(t('usageCostUnknown')).length).toBeGreaterThan(0);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: t('webPlanRunNow') }));
+    expect(await screen.findByText(t('webPlanQueued'))).toBeInTheDocument();
+    expect(api.calls.some((call) => call.path === '/v1/routines/routine-1/run')).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: t('routinePause') }));
+    await waitFor(() => expect(api.state.routines[0].paused).toBe(true));
+  });
+
+  it('mostra erro e permite tentar de novo quando a rotina não carrega', async () => {
+    const api = createFakeApi({ failRoutes: [{ method: 'GET', path: '/v1/routines', status: 503 }] });
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={session} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('webErrorServer'));
+    expect(screen.getByRole('button', { name: t('commonRetry') })).toBeInTheDocument();
+  });
+});

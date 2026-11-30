@@ -57,3 +57,16 @@ These recommendations refine criteria that already exist; they do not remove dec
 ## Monitoring
 
 Revalidate this matrix every quarter, before freezing V1 and whenever a core Calango capability changes. Update capabilities, links and availability status; do not automatically carry competitors' features into the roadmap.
+
+## Update — 2026-11-30: personal assistant and development
+
+| Reference | Useful patterns | Calango action |
+|---|---|---|
+| [Tucano](https://github.com/eduwxyz/tucano) | Channels, connectors, per-tool permissions, approval receipts, guided agent creation | #54/#57/#122/#123/#99/#100; no connector-count race |
+| [Maestri](https://www.themaestri.app/pt-br) | Discreet assistance, coordinating and monitoring development work | Attention-first UX; no spatial canvas requirement |
+| [CompozyOS](https://github.com/compozy/compozy) | Local daemon, session attention states, durable tasks, check-ins, verified loops, schedules/triggers | Evolve existing scheduler and #207; SDK coordination #132/#134; no parallel runtime |
+| [Hermes](https://github.com/NousResearch/hermes-agent) | Curated memory, skills from experience, cron and subagents | #56/#124; user review, scope and provenance |
+| [OpenClaw](https://docs.openclaw.ai/) | Always-available self-hosted assistance | Opt-in proactive monitoring; silence when no meaningful change |
+| [OpenHands](https://github.com/OpenHands/OpenHands) | Isolated engineering execution | #82/#83/#86/#90; evidence and human gates |
+
+These are reference patterns from public descriptions, not verified security or performance equivalence. No source copied. Preserve existing phase gates; concrete commitment and non-goals are in [the 02/12 sprint](SPRINT_2026-12-02.md).

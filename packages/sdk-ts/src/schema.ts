@@ -1323,17 +1323,34 @@ export interface components {
             id: string;
             run_id?: string;
             agent_id: string;
+            /** @description Order of the request inside its run. */
+            seq?: number;
             /** @example email.send */
             action: string;
             /** @example client@example.com */
             target: string;
+            /** @description Arguments of the action with sensitive names masked (token, secret, password, api_key, authorization, credential, private_key, session). Never the place to read a secret. */
             args?: {
                 [key: string]: unknown;
             };
+            /** @description SHA-256 of the canonical action. It identifies the exact snapshot the person approved and matches the audit entry. */
+            digest?: string;
             /** @enum {string} */
             status: "pending" | "approved" | "denied" | "expired";
             /** @enum {string} */
             outcome?: "completed" | "failed" | "not_run";
+            /** @description Reason recorded with the receipt, truncated and stripped of control characters. Never a secret; empty when there is none. */
+            outcome_reason?: string;
+            /**
+             * Format: date-time
+             * @description When the decision was taken; absent while pending.
+             */
+            decided_at?: string;
+            /**
+             * Format: date-time
+             * @description When a pending request stops being decidable.
+             */
+            expires_at?: string;
         };
         RoutineInput: {
             agent_id: string;
