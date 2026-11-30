@@ -46,9 +46,42 @@ O arquivo JSON é a evidência: ele deve ser anexado à issue junto com o
 ambiente. Medições de máquinas diferentes não são comparáveis entre si.
 
 O benchmark não chama provider: um turno de modelo exigiria credencial e
-custaria orçamento, e um número fabricado não seria reproduzível. Por isso
-o primeiro token e a conversa longa com texto do modelo continuam fora
-deste script (ver "O que ainda falta").
+custaria orçamento, e um número fabricado não seria reproduzível. O turno
+com provider fake, o primeiro token e a conversa longa são medidos pelo
+benchmark Go descrito abaixo.
+
+## Cenários de turno (benchmark Go, provider fake)
+
+`internal/conversations/bench_test.go` mede o caminho real do turno — SQLite
+em memória, gateway, ledger, eventos e serviço de conversas — com um provider
+fake em processo. Nada vaza para a rede e nenhum token é gasto.
+
+```bash
+GOCACHE=/tmp/opencode/gocache GOFLAGS=-buildvcs=false \
+  go test ./internal/conversations/ -run '^$' \
+  -bench 'Benchmark(FirstToken|LongConversation|ParallelTurns)$' -benchtime=50x
+```
+
+- `BenchmarkFirstToken`: do `SendMessage` até o evento `run.step` de texto
+  chegar ao assinante (é o que o cliente vê como primeiro token).
+- `BenchmarkLongConversation`: um turno depois de 100 trocas (200 mensagens
+  gravadas), para que a carga do histórico apareça na medição.
+- `BenchmarkParallelTurns`: três turnos admitidos ao mesmo tempo na mesma
+  conversa (limite padrão de paralelismo), dividido por turno.
+- `TestTurnLatencyBudget`: gate de regressão com orçamento folgado (2 s para o
+  primeiro token e 2 s para o turno em conversa longa). O valor local é de
+  milissegundos, então o gate só dispara em travamento real, não em runner
+  carregado.
+- `TestRecordedTokens`: garante que os tokens reportados pelo provider chegam
+  ao ledger, ou seja, que o caminho medido é o que cobra.
+
+Números locais (50 iterações, mesma máquina e mesmo commit da medição acima):
+
+| Cenário | Valor |
+|---|---|
+| Primeiro token (evento de texto ao cliente) | 1,147 ms |
+| Turno em conversa longa (200 mensagens) | 1,0 ms |
+| Turno paralelo (3 simultâneos, por turno) | 1,333 ms |
 
 ## Baseline local medido (não é homologação)
 
@@ -101,22 +134,22 @@ homologação de performance.
 
 ## O que ainda falta para fechar #126
 
-- **Primeiro token e conversa longa com texto do modelo:** exigem um provider
-  real ou um fake no daemon. O adaptador do Anthropic aceita uma URL base
-  própria, mas o daemon fixa `anthropic.DefaultBaseURL` e não expõe uma
-  variável para apontá-la a um servidor de teste; sem isso, o cenário
-  chamaria o provider de verdade. Falta essa opção de configuração (com
-  trava de segurança: só loopback) e o cliente que mede o primeiro token.
-- **Tokens medidos e estimados:** o ledger só os preenche depois de um turno
-  real. O caminho do gateway já é coberto por teste
+- **Primeiro token contra provider real:** o benchmark mede o caminho do
+  Calango com provider fake; falta a medição ponta a ponta com um provider
+  real, que exige credencial e orçamento. O daemon continua fixando
+  `anthropic.DefaultBaseURL`, então apontá-lo a um servidor de teste exigiria
+  uma opção de configuração com trava de loopback — não implementada.
+- **Tokens estimados:** o caminho é coberto por teste
   (`TestCallMarksEstimatedTokensAsEstimatedCost`,
-  `TestCallChargesTheEstimateWhenTheProviderReportsNothing`), mas não por
-  medição.
-- **Limiares de regressão:** dependem de uma segunda medição em máquina
-  controlada. Até lá, o baseline serve para comparação, não como gate. Os
-  números acima são de uma máquina com muita carga externa (o load average
-  passou de 50 durante a medição), o que explica o p95 alto das leituras
-  em paralelo.
+  `TestCallChargesTheEstimateWhenTheProviderReportsNothing`), e
+  `TestRecordedTokens` cobre a gravação dos tokens medidos; a estimativa não
+  tem medição de latência própria porque não muda o caminho.
+- **Limiares de regressão em máquina controlada:** o gate local existe
+  (`TestTurnLatencyBudget`), mas os limiares finos ainda dependem de uma
+  segunda medição em máquina de referência. Até lá, o baseline serve para
+  comparação; os números acima vêm de uma máquina com muita carga externa (o
+  load average passou de 50 durante a medição), o que explica o p95 alto das
+  leituras em paralelo.
 
 ## Plataformas
 
