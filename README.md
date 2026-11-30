@@ -30,7 +30,7 @@
 ## Why Calango
 
 - **It remembers, runs and keeps what you ask for.** It works on the computer you already use.
-- **Nothing important happens without your OK.** Sending, deleting, publishing, paying or deploying always waits for an approval.
+- **Calango's own actions wait for your OK.** Sending, deleting, publishing, paying or deploying through Calango always waits for an approval first. Commands your own AI tool runs inside the workspace you allowed follow that tool's own rules.
 - **Your data stays with you.** Each node keeps its own database. Secrets never reach clients.
 - **Control it from anywhere.** Use the desktop app, the phone, or both. Your VPS keeps working while your computer sleeps.
 

@@ -30,7 +30,7 @@
 ## Por que Calango
 
 - **Lembra, executa e guarda o que você pede.** Trabalha no computador que você já usa.
-- **Nada importante acontece sem a sua ok.** Enviar, apagar, publicar, pagar ou fazer deploy sempre espera uma aprovação.
+- **As ações do Calango esperam a sua ok.** Enviar, apagar, publicar, pagar ou fazer deploy pelo Calango sempre espera uma aprovação antes. Comandos que a sua própria ferramenta de IA roda dentro do workspace que você liberou seguem as regras dela.
 - **Seus dados ficam com você.** Cada nó guarda o próprio banco. Segredos nunca chegam aos clientes.
 - **Controle de qualquer lugar.** Use o aplicativo de desktop, o celular ou os dois. A VPS continua trabalhando quando o computador dorme.
 
