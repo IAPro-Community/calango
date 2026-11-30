@@ -214,6 +214,17 @@ func (s *Store) CompleteApproval(ctx context.Context, id string, outcome core.Ap
 		return err
 	}
 	if result != nil {
+		// The sealed scope must match the approval in the same transaction. A caller
+		// error here must not record a receipt with a result bound to another identity.
+		var ownerID, agentID, runID string
+		if err := tx.QueryRowContext(ctx, `SELECT ag.owner_id, a.agent_id, a.run_id
+			FROM approvals a JOIN agents ag ON ag.id = a.agent_id WHERE a.id = ?`, id).
+			Scan(&ownerID, &agentID, &runID); err != nil {
+			return fmt.Errorf("read approval %s scope: %w", id, err)
+		}
+		if result.OwnerID != ownerID || result.AgentID != agentID || result.RunID != runID {
+			return fmt.Errorf("approval %s: result scope does not match the approval", id)
+		}
 		if err := insertApprovalResult(ctx, tx, *result); err != nil {
 			return err
 		}

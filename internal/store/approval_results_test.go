@@ -83,6 +83,34 @@ func TestCompleteApprovalRefusesAResultThatIsNotCompleted(t *testing.T) {
 	}
 }
 
+func TestCompleteApprovalValidatesTheResultScope(t *testing.T) {
+	ctx := context.Background()
+	st, err := OpenMemory(ctx)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	a := resultFixture(t, st, at)
+
+	mismatched := sealedResult(a, at)
+	mismatched.OwnerID = "other-owner"
+	if err := st.CompleteApproval(ctx, a.ID, core.OutcomeCompleted, "", &mismatched, auditEvent(strings.Repeat("3", 26), at, "approval.executed")); err == nil {
+		t.Fatal("a result bound to another owner was accepted")
+	}
+	if receipt, err := st.GetApproval(ctx, "owner", a.ID); err != nil || receipt.Outcome != "" {
+		t.Fatalf("receipt after refused result = %+v, %v; want no outcome", receipt, err)
+	}
+	if _, err := st.GetApprovalResult(ctx, "owner", a.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("result after refused scope = %v, want not found", err)
+	}
+
+	correct := sealedResult(a, at)
+	if err := st.CompleteApproval(ctx, a.ID, core.OutcomeCompleted, "", &correct, auditEvent(strings.Repeat("4", 26), at, "approval.executed")); err != nil {
+		t.Fatalf("complete with the matching scope: %v", err)
+	}
+}
+
 func TestApprovalResultIsBoundToOwnerAndApprovalScope(t *testing.T) {
 	ctx := context.Background()
 	st, err := OpenMemory(ctx)
@@ -134,8 +162,12 @@ func TestApprovalResultExpiryAndRotation(t *testing.T) {
 		t.Fatalf("complete: %v", err)
 	}
 
-	if err := st.ReplaceApprovalResultCiphertext(ctx, a.ID, "rewrapped", 2); err != nil {
+	if err := st.ReplaceApprovalResultCiphertext(ctx, a.ID, "rewrapped", 1, 2); err != nil {
 		t.Fatalf("replace ciphertext: %v", err)
+	}
+	// The compare-and-set refuses a caller that read an older version.
+	if err := st.ReplaceApprovalResultCiphertext(ctx, a.ID, "stale", 1, 2); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("stale rotation error = %v, want conflict", err)
 	}
 	got, err := st.GetApprovalResult(ctx, "owner", a.ID)
 	if err != nil || got.Ciphertext != "rewrapped" || got.KeyVersion != 2 {

@@ -72,11 +72,12 @@ func (s *Store) ListApprovalResults(ctx context.Context, ownerID string) ([]Appr
 	return out, nil
 }
 
-// ReplaceApprovalResultCiphertext updates the envelope and key version of a stored
-// result. Rotation is not a user edit, so no timestamp changes.
-func (s *Store) ReplaceApprovalResultCiphertext(ctx context.Context, approvalID, ciphertext string, keyVersion int) error {
+// ReplaceApprovalResultCiphertext moves one stored result to a new envelope. The
+// update is a compare-and-set on the version that was read, so two rotations cannot
+// overwrite each other; zero rows means the row changed and the caller must re-read.
+func (s *Store) ReplaceApprovalResultCiphertext(ctx context.Context, approvalID, ciphertext string, fromVersion, toVersion int) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE approval_results SET ciphertext = ?, key_version = ?
-		WHERE approval_id = ?`, ciphertext, keyVersion, approvalID)
+		WHERE approval_id = ? AND key_version = ?`, ciphertext, toVersion, approvalID, fromVersion)
 	if err != nil {
 		return fmt.Errorf("rotate approval result %s: %w", approvalID, err)
 	}
@@ -85,7 +86,7 @@ func (s *Store) ReplaceApprovalResultCiphertext(ctx context.Context, approvalID,
 		return fmt.Errorf("count rotated approval result %s: %w", approvalID, err)
 	}
 	if n == 0 {
-		return fmt.Errorf("%w: approval result %s", core.ErrNotFound, approvalID)
+		return fmt.Errorf("%w: approval result %s is no longer at key version %d", core.ErrConflict, approvalID, fromVersion)
 	}
 	return nil
 }

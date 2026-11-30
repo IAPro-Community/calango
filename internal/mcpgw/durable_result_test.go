@@ -265,7 +265,7 @@ func TestCorruptStoredResultIsUnavailableWithoutRepeatingTheWrite(t *testing.T) 
 	sess := connect(t, ep.URL, ep.Token)
 	ap := approvedWrite(t, e, sess, map[string]any{"title": "fragile"})
 
-	if err := e.st.ReplaceApprovalResultCiphertext(bg, ap.ID, `{"v":1,"k":"AA","p":"AA"}`, 1); err != nil {
+	if err := e.st.ReplaceApprovalResultCiphertext(bg, ap.ID, `{"v":1,"k":"AA","p":"AA"}`, 1, 1); err != nil {
 		t.Fatalf("corrupt stored result: %v", err)
 	}
 	res := approvalResult(t, sess, ap.ID)

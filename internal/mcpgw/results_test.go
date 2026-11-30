@@ -57,12 +57,15 @@ func (m *memResultStore) ListApprovalResults(_ context.Context, ownerID string) 
 	return out, nil
 }
 
-func (m *memResultStore) ReplaceApprovalResultCiphertext(_ context.Context, approvalID, ciphertext string, keyVersion int) error {
+func (m *memResultStore) ReplaceApprovalResultCiphertext(_ context.Context, approvalID, ciphertext string, fromVersion, toVersion int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for k, r := range m.rows {
 		if r.ApprovalID == approvalID {
-			r.Ciphertext, r.KeyVersion = ciphertext, keyVersion
+			if r.KeyVersion != fromVersion {
+				return core.ErrConflict
+			}
+			r.Ciphertext, r.KeyVersion = ciphertext, toVersion
 			m.rows[k] = r
 			return nil
 		}

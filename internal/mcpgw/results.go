@@ -77,7 +77,7 @@ var ErrResultUnavailable = errors.New("mcp gateway: approval result unavailable"
 type ResultStore interface {
 	GetApprovalResult(ctx context.Context, ownerID, approvalID string) (store.ApprovalResult, error)
 	ListApprovalResults(ctx context.Context, ownerID string) ([]store.ApprovalResult, error)
-	ReplaceApprovalResultCiphertext(ctx context.Context, approvalID, ciphertext string, keyVersion int) error
+	ReplaceApprovalResultCiphertext(ctx context.Context, approvalID, ciphertext string, fromVersion, toVersion int) error
 	DeleteExpiredApprovalResults(ctx context.Context, now time.Time) (int64, error)
 }
 
@@ -225,7 +225,7 @@ func (r *Results) Rotate(ctx context.Context, ownerID string) (int, []string, er
 		if err != nil {
 			return rotated, skipped, fmt.Errorf("rotate approval result %s: %w", row.ApprovalID, err)
 		}
-		if err := r.repo.ReplaceApprovalResultCiphertext(ctx, row.ApprovalID, next, current); err != nil {
+		if err := r.repo.ReplaceApprovalResultCiphertext(ctx, row.ApprovalID, next, row.KeyVersion, current); err != nil {
 			return rotated, skipped, err
 		}
 		rotated++
