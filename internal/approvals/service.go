@@ -136,6 +136,12 @@ func (s *Service) dispatch(ownerID string, a core.Approval) {
 		return
 	}
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				slog.Error("approved action panicked", "approval", a.ID, "panic", fmt.Sprint(r))
+				s.recordPanic(a.ID)
+			}
+		}()
 		_, err := s.ExecuteReceipt(context.Background(), ownerID, a.ID, a.Action,
 			func(ctx context.Context, act core.Action) (Receipt, error) {
 				return fn(ctx, ownerID, a.ID, act)
@@ -404,6 +410,29 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 
 // reconcileReason is recorded on approved actions that have no receipt at startup.
 const reconcileReason = "no receipt was recorded before the process stopped; the outcome is unknown and the action was not retried"
+
+// panicReason is recorded when an executor panics. The effect is unknown, so the
+// receipt is failed and the action is never retried automatically.
+const panicReason = "the executor panicked; the outcome is unknown and the action was not retried"
+
+// recordPanic closes the receipt of an executor that panicked. The execution stays
+// fenced in this process even when the receipt cannot be written.
+func (s *Service) recordPanic(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	ev, err := s.event(id, now, "approval.executed", map[string]any{
+		"outcome": string(core.OutcomeFailed), "result": "unavailable", "panic": true,
+	})
+	if err != nil {
+		slog.Error("record panicked approval", "approval", id, "err", err)
+		return
+	}
+	if err := s.repo.CompleteApproval(context.WithoutCancel(context.Background()), id,
+		core.OutcomeFailed, panicReason, nil, ev); err != nil {
+		slog.Error("record panicked approval", "approval", id, "err", err)
+	}
+}
 
 // Reconcile closes approved actions that have no receipt. They were approved before
 // the process stopped, so whether they ran is unknown: each is recorded as failed
