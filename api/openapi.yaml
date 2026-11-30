@@ -1487,6 +1487,9 @@ components:
         args: { type: object, additionalProperties: true }
         status: { type: string, enum: [pending, approved, denied, expired] }
         outcome: { type: string, enum: [completed, failed, not_run] }
+        outcome_reason:
+          type: string
+          description: Reason recorded with the receipt, truncated and stripped of control characters. Never a secret; empty when there is none.
     RoutineInput:
       type: object
       required: [agent_id, name, prompt, trigger_kind, schedule]

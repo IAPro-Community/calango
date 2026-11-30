@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"calango/internal/core"
 )
@@ -18,6 +19,31 @@ type approvalResponse struct {
 	Args    json.RawMessage `json:"args"`
 	Status  string          `json:"status"`
 	Outcome string          `json:"outcome,omitempty"`
+	// OutcomeReason is the reason recorded with the receipt, truncated and stripped
+	// of control characters. It never carries a secret.
+	OutcomeReason string `json:"outcome_reason,omitempty"`
+}
+
+// maxOutcomeReason bounds the reason returned to a client.
+const maxOutcomeReason = 200
+
+// sanitizeOutcomeReason keeps the receipt reason readable and bounded. Control
+// characters become spaces and a long reason is cut with an ellipsis.
+func sanitizeOutcomeReason(reason string) string {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return ""
+	}
+	cleaned := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, reason)
+	if len(cleaned) > maxOutcomeReason {
+		cleaned = strings.ToValidUTF8(cleaned[:maxOutcomeReason], "") + "…"
+	}
+	return cleaned
 }
 
 func approvalResponseOf(a core.Approval) approvalResponse {
@@ -26,14 +52,15 @@ func approvalResponseOf(a core.Approval) approvalResponse {
 		args = json.RawMessage("{}")
 	}
 	return approvalResponse{
-		ID:      a.ID,
-		RunID:   a.RunID,
-		AgentID: a.AgentID,
-		Action:  string(a.Action.Kind),
-		Target:  a.Action.Target,
-		Args:    args,
-		Status:  string(a.Status),
-		Outcome: string(a.Outcome),
+		ID:            a.ID,
+		RunID:         a.RunID,
+		AgentID:       a.AgentID,
+		Action:        string(a.Action.Kind),
+		Target:        a.Action.Target,
+		Args:          args,
+		Status:        string(a.Status),
+		Outcome:       string(a.Outcome),
+		OutcomeReason: sanitizeOutcomeReason(a.OutcomeReason),
 	}
 }
 
