@@ -3,7 +3,7 @@ module calango
 go 1.25.0
 
 require (
-	github.com/IAPro-Community/IAPro-SDK v0.0.0-20261127235909-94e05c07c1e8
+	github.com/IAPro-Community/IAPro-SDK v0.0.0-20261130034149-cc2fd4f8076d
 	github.com/creack/pty v1.1.24
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/modelcontextprotocol/go-sdk v1.8.0
