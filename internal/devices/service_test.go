@@ -198,3 +198,39 @@ func TestRevokeIsScopedToOwner(t *testing.T) {
 		t.Fatalf("second revoke should be a no-op: %v", err)
 	}
 }
+
+func TestRevokePlatformRevokesOnlyActiveDevicesOfThatPlatform(t *testing.T) {
+	clock := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	svc := newTestService(t, &clock)
+	ctx := context.Background()
+
+	web, err := svc.Pair(ctx, issueCode(t, svc, core.ScopeFull), "Navegador", "web")
+	if err != nil {
+		t.Fatalf("pair web: %v", err)
+	}
+	phone, err := svc.Pair(ctx, issueCode(t, svc, core.ScopeFull), "Phone", "ios")
+	if err != nil {
+		t.Fatalf("pair phone: %v", err)
+	}
+	gone, err := svc.Pair(ctx, issueCode(t, svc, core.ScopeFull), "Navegador antigo", "web")
+	if err != nil {
+		t.Fatalf("pair old web: %v", err)
+	}
+	if err := svc.Revoke(ctx, testOwner, testActor, gone.DeviceID); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+
+	n, err := svc.RevokePlatform(ctx, testOwner, testActor, "web")
+	if err != nil {
+		t.Fatalf("revoke platform: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("revoked = %d, want 1 (the already revoked device does not count)", n)
+	}
+	if _, err := svc.Authenticate(ctx, web.Token); !errors.Is(err, core.ErrUnauthorized) {
+		t.Fatalf("web device still authenticates: %v", err)
+	}
+	if _, err := svc.Authenticate(ctx, phone.Token); err != nil {
+		t.Fatalf("phone was revoked too: %v", err)
+	}
+}

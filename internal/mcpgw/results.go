@@ -26,10 +26,12 @@ const (
 	resultScopePrefix = "approval-result"
 )
 
-// resultSize sums the bytes the wire payload needs without serializing the whole
-// result, so an oversized upstream response is rejected before a second full copy is
-// allocated. An unknown content type or structured value fails closed.
-func resultSize(res *mcp.CallToolResult) (int64, bool) {
+// rawResultSize sums the bytes of the content without serializing the whole result, so
+// an oversized upstream response is rejected before a second full copy is allocated. It
+// is only a cheap pre-check: the limit that decides is MaxResultBytes measured on the
+// serialized payload, which is what gets sealed and what size_bytes records. The two
+// differ a little, because JSON adds escaping and structure around the content.
+func rawResultSize(res *mcp.CallToolResult) (int64, bool) {
 	var total int64
 	add := func(n int) bool {
 		total += int64(n)
