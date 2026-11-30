@@ -23,6 +23,17 @@ function dayStart(day: string): string | undefined {
   return day === '' ? undefined : new Date(`${day}T00:00:00`).toISOString();
 }
 
+// Costs arrive in millionths of a dollar (cost_*_micros, priced in USD by the gateway).
+// Shown as currency in the interface language, with up to four decimals for small runs.
+function formatUSD(micros: number): string {
+  return new Intl.NumberFormat(document.documentElement.lang || undefined, {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  }).format(micros / 1_000_000);
+}
+
 export function UsageScreen({ client, t }: ScreenProps) {
   const [groupBy, setGroupBy] = useState<GroupBy>('agent');
   const [from, setFrom] = useState('');
@@ -74,8 +85,8 @@ export function UsageScreen({ client, t }: ScreenProps) {
       )}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-sm">
         <StatCard label={t('usageTokensTotal')} value={totals.tokens} />
-        <StatCard label={t('usageCostKnown')} value={totals.known} />
-        <StatCard label={t('usageCostEstimated')} value={totals.estimated} />
+        <StatCard label={t('usageCostKnown')} value={formatUSD(totals.known)} />
+        <StatCard label={t('usageCostEstimated')} value={formatUSD(totals.estimated)} />
         <StatCard
           label={t('usageUnknownRows')}
           value={totals.unknown}
@@ -88,6 +99,7 @@ export function UsageScreen({ client, t }: ScreenProps) {
           <p className="muted">{t('usageEmpty')}</p>
         ) : (
           <table className="table">
+            <caption className="sr-only">{`${t('navUsage')} · ${t(GROUP_KEY[groupBy])}`}</caption>
             <thead>
               <tr>
                 <th>{t('usageKey')}</th>
@@ -104,8 +116,8 @@ export function UsageScreen({ client, t }: ScreenProps) {
                   <td>{row.key === '' ? '—' : row.key}</td>
                   <td>{row.tokens_in}</td>
                   <td>{row.tokens_out}</td>
-                  <td>{row.cost_known_micros}</td>
-                  <td>{row.cost_estimated_micros}</td>
+                  <td>{formatUSD(row.cost_known_micros)}</td>
+                  <td>{formatUSD(row.cost_estimated_micros)}</td>
                   <td>{row.cost_unknown_rows}</td>
                 </tr>
               ))}

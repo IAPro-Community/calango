@@ -17,6 +17,8 @@ describe('AgentsScreen', () => {
     );
     expect(await screen.findByText(t('agentNeedsAccount'))).toBeInTheDocument();
     expect(screen.getByText(t('agentEmpty'))).toBeInTheDocument();
+    // Sem contas, nenhuma lista vazia é anunciada ao leitor de tela.
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
   it('cria conta Codex sem pedir segredo', async () => {
