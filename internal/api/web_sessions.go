@@ -258,8 +258,9 @@ func (h *handler) registerWebSessions(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/web/session", h.currentWebSession)
 }
 
-// createWebSession exchanges a pairing code for a session. It is public like /v1/pair and
-// shares its rate limit, so guessing a code is bounded per origin.
+// createWebSession exchanges a pairing code for a session. It is public like /v1/pair, but
+// it has its own limit: only failed attempts count, so guessing a code stays bounded per
+// origin while a valid code never spends anybody's quota.
 func (h *handler) createWebSession(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !sameOriginRequest(r) {
@@ -312,9 +313,9 @@ func (h *handler) currentWebSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.sessionResponse(sess, sess.scope))
 }
 
-// deleteWebSession ends the session and clears the cookie. It is public on purpose: a
-// logout must work even when the session already expired, and clearing a cookie is not a
-// privilege action.
+// deleteWebSession ends the session and clears the cookie. With a live session it is a
+// write and asks for the CSRF token; without one it only clears the cookie, so a logout
+// still works after the session expired.
 func (h *handler) deleteWebSession(w http.ResponseWriter, r *http.Request) {
 	if !sameOriginRequest(r) {
 		writeError(w, http.StatusForbidden, codeForbidden, "cross-origin session request refused")
