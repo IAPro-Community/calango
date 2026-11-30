@@ -75,6 +75,10 @@ fallback para o `index.html` vale só para rotas sem extensão (rotas do cliente
 - Encerrar: `DELETE /v1/web/session`. Com sessão válida, o logout exige o header
   `X-CSRF-Token` (é uma escrita); sem sessão, só limpa o cookie. Revogar o dispositivo no
   desktop derruba a sessão na chamada seguinte.
+- O dispositivo do navegador acompanha o fim da sessão: logout, expiração e ociosidade
+  revogam o dispositivo `web`, e no arranque do daemon os dispositivos `web` sem sessão
+  são revogados (a sessão vive na memória, então sobraria credencial válida sem dono).
+  O dispositivo do desktop não é tocado.
 - O cookie leva `Secure` em HTTPS. HTTP só é permitido diretamente no loopback; acesso
   remoto sem TLS, inclusive com cabeçalho de proxy forjado, é recusado com 403.
 - O limite de tentativas de login conta **apenas falhas** (5 por minuto por origem); um

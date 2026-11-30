@@ -127,6 +127,12 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		trusted: cfg.TrustedProxies, loc: cfg.Timezone, webSessions: newWebSessionStore(time.Now),
 		webLoginLimit: newFailureLimiter(webLoginFailureLimit, webLoginFailureWindow, time.Now),
 	}
+	// A session que termina revoga o dispositivo do navegador, e os dispositivos
+	// órfãos de uma execução anterior são revogados no arranque.
+	h.webSessions.onDrop = h.revokeWebDevice
+	bootCtx, cancelBoot := context.WithTimeout(context.Background(), webDeviceRevokeTimeout)
+	revokeOrphanWebDevices(bootCtx, h.devices, h.ownerID)
+	cancelBoot()
 	v1 := http.NewServeMux()
 	h.registerAgents(v1)
 	h.registerMemories(v1)

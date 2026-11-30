@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"calango/internal/core"
+	"calango/internal/devices"
 )
 
 const (
@@ -45,6 +46,11 @@ const (
 	// failure counts, so a person who mistypes a code once still pairs right after.
 	webLoginFailureLimit  = 5
 	webLoginFailureWindow = time.Minute
+	// webDevicePlatform marks the devices paired by the browser.
+	webDevicePlatform = "web"
+	// webDeviceRevokeTimeout bounds the revocation of a device that ended, so a slow
+	// store cannot hold the request that ended the session.
+	webDeviceRevokeTimeout = 5 * time.Second
 )
 
 // failureLimiter counts failed attempts per origin in a sliding window. It is separate
@@ -56,6 +62,9 @@ type failureLimiter struct {
 	max    int
 	window time.Duration
 	hits   map[string][]time.Time
+	// lastPrune marks the last sweep, so the map of origins does not grow forever
+	// with origins that never come back.
+	lastPrune time.Time
 }
 
 func newFailureLimiter(max int, window time.Duration, now func() time.Time) *failureLimiter {
@@ -77,7 +86,32 @@ func (l *failureLimiter) record(origin string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
+	l.pruneLocked(now)
 	l.hits[origin] = append(l.recentLocked(origin), now)
+}
+
+// pruneLocked drops the origins whose attempts are all outside the window. An origin
+// that never comes back would otherwise keep its entry in the map forever, and a burst
+// of origins is exactly what an attacker produces.
+func (l *failureLimiter) pruneLocked(now time.Time) {
+	if !l.lastPrune.IsZero() && now.Sub(l.lastPrune) < l.window {
+		return
+	}
+	l.lastPrune = now
+	cutoff := now.Add(-l.window)
+	for origin, ats := range l.hits {
+		kept := ats[:0]
+		for _, at := range ats {
+			if at.After(cutoff) {
+				kept = append(kept, at)
+			}
+		}
+		if len(kept) == 0 {
+			delete(l.hits, origin)
+			continue
+		}
+		l.hits[origin] = kept
+	}
 }
 
 // recentLocked drops attempts outside the window and returns the kept ones.
@@ -124,6 +158,10 @@ type webSessionStore struct {
 	// reserved counts slots taken by logins that are still pairing, so the limit is
 	// race-free: a slot is never given to two logins.
 	reserved int
+	// onDrop revokes the device of a session that ended. The browser device stays in
+	// the store with a valid token, so without this the credentials of a closed
+	// session would outlive it with nobody using them.
+	onDrop func(deviceID string)
 }
 
 func newWebSessionStore(now func() time.Time) *webSessionStore {
@@ -156,16 +194,19 @@ func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceS
 		lastSeen: now,
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pruneLocked(now)
+	dropped := s.pruneLocked(now)
 	if len(s.sessions) >= s.limit {
 		// The reservation is not consumed here: the caller releases it.
+		s.mu.Unlock()
+		s.notifyDropped(dropped...)
 		return "", nil, errors.New("api: too many web sessions; pair again after signing out")
 	}
 	s.sessions[sess.digest] = sess
 	if s.reserved > 0 {
 		s.reserved--
 	}
+	s.mu.Unlock()
+	s.notifyDropped(dropped...)
 	return sid, sess, nil
 }
 
@@ -175,13 +216,14 @@ func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceS
 // releases it when the pairing fails.
 func (s *webSessionStore) reserve() bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pruneLocked(s.now())
-	if len(s.sessions)+s.reserved >= s.limit {
-		return false
+	dropped := s.pruneLocked(s.now())
+	fits := len(s.sessions)+s.reserved < s.limit
+	if fits {
+		s.reserved++
 	}
-	s.reserved++
-	return true
+	s.mu.Unlock()
+	s.notifyDropped(dropped...)
+	return fits
 }
 
 // releaseReservation gives a reserved slot back when the login did not complete.
@@ -197,9 +239,11 @@ func (s *webSessionStore) releaseReservation() {
 // full store never leaves an orphan device behind.
 func (s *webSessionStore) hasRoom() bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pruneLocked(s.now())
-	return len(s.sessions)+s.reserved < s.limit
+	dropped := s.pruneLocked(s.now())
+	room := len(s.sessions)+s.reserved < s.limit
+	s.mu.Unlock()
+	s.notifyDropped(dropped...)
+	return room
 }
 
 // lookup resolves a session id and slides its expiry. An expired or idle session is dropped.
@@ -210,16 +254,19 @@ func (s *webSessionStore) lookup(sid string) (*webSession, bool) {
 	now := s.now()
 	key := digestSecret(sid)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	sess, ok := s.sessions[key]
 	if !ok {
+		s.mu.Unlock()
 		return nil, false
 	}
 	if now.After(sess.expiresAt) || now.Sub(sess.lastSeen) > s.idle {
 		delete(s.sessions, key)
+		s.mu.Unlock()
+		s.notifyDropped(sess.deviceID)
 		return nil, false
 	}
 	sess.lastSeen = now
+	s.mu.Unlock()
 	return sess, true
 }
 
@@ -230,22 +277,47 @@ func (s *webSessionStore) remove(sid string) {
 	}
 	key := digestSecret(sid)
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	sess, ok := s.sessions[key]
 	delete(s.sessions, key)
+	s.mu.Unlock()
+	if ok {
+		s.notifyDropped(sess.deviceID)
+	}
 }
 
 // removeByKey ends the session the request presented, without needing the raw id again.
 func (s *webSessionStore) removeByKey(digest string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	sess, ok := s.sessions[digest]
 	delete(s.sessions, digest)
+	s.mu.Unlock()
+	if ok {
+		s.notifyDropped(sess.deviceID)
+	}
 }
 
-// pruneLocked drops expired sessions. The caller holds the lock.
-func (s *webSessionStore) pruneLocked(now time.Time) {
+// pruneLocked drops expired sessions and returns the devices of the sessions it
+// dropped, so the caller can revoke them after releasing the lock.
+func (s *webSessionStore) pruneLocked(now time.Time) []string {
+	var dropped []string
 	for key, sess := range s.sessions {
 		if now.After(sess.expiresAt) || now.Sub(sess.lastSeen) > s.idle {
 			delete(s.sessions, key)
+			dropped = append(dropped, sess.deviceID)
+		}
+	}
+	return dropped
+}
+
+// notifyDropped revokes the devices of the sessions that ended. The callback runs
+// outside the lock: it writes to the store of devices and must not block the sessions.
+func (s *webSessionStore) notifyDropped(deviceIDs ...string) {
+	if s.onDrop == nil {
+		return
+	}
+	for _, id := range deviceIDs {
+		if id != "" {
+			s.onDrop(id)
 		}
 	}
 }
@@ -325,7 +397,7 @@ func (h *handler) createWebSession(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "Navegador"
 	}
-	paired, err := h.devices.Pair(r.Context(), body.PairingCode, name, "web")
+	paired, err := h.devices.Pair(r.Context(), body.PairingCode, name, webDevicePlatform)
 	if err != nil {
 		// Só a falha conta no limite: um código válido nunca gasta a cota de ninguém.
 		h.webSessions.releaseReservation()
@@ -384,6 +456,39 @@ func (h *handler) deleteWebSession(w http.ResponseWriter, r *http.Request) {
 	}
 	h.clearSessionCookie(w, r)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// revokeWebDevice disables the device of a browser session that ended. The session
+// lives in memory and the device lives in the store: without the revocation the
+// browser keeps a valid credential that nobody owns.
+func (h *handler) revokeWebDevice(deviceID string) {
+	if deviceID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), webDeviceRevokeTimeout)
+	defer cancel()
+	if err := h.devices.Revoke(ctx, h.ownerID, h.ownerID, deviceID); err != nil {
+		log.Printf("api: web device %s could not be revoked: %v", deviceID, err)
+	}
+}
+
+// revokeOrphanWebDevices disables the browser devices left by an earlier run. The
+// sessions are in memory, so after a restart no device has a session anymore and
+// keeping them active would leave credentials valid with nobody using them.
+func revokeOrphanWebDevices(ctx context.Context, svc *devices.Service, ownerID string) {
+	listed, err := svc.List(ctx, ownerID)
+	if err != nil {
+		log.Printf("api: web devices could not be listed: %v", err)
+		return
+	}
+	for _, d := range listed {
+		if d.Platform != webDevicePlatform || !d.Active() {
+			continue
+		}
+		if err := svc.Revoke(ctx, ownerID, ownerID, d.ID); err != nil {
+			log.Printf("api: orphan web device %s could not be revoked: %v", d.ID, err)
+		}
+	}
 }
 
 func (h *handler) sessionResponse(sess *webSession, scope core.DeviceScope) webSessionResponse {

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"calango/internal/core"
+	"calango/internal/devices"
+	"calango/internal/store"
 )
 
 // webTestOrigin is the origin the test browser uses. httptest sets Host to example.com, and
@@ -510,4 +512,127 @@ func TestWebLoginRejectsPlaintextBeforeConsumingPairingCode(t *testing.T) {
 		t.Fatal("plaintext login set a cookie")
 	}
 	loginWeb(t, h, code)
+}
+
+// TestWebLogoutRevokesTheBrowserDevice proves the browser device does not outlive the
+// session: after logout the device is revoked, so the token it carried stops being a
+// valid credential with nobody using it.
+func TestWebLogoutRevokesTheBrowserDevice(t *testing.T) {
+	h := newTestHandler(t)
+	code := issuePairingCode(t, h, "")
+	cookie, sess := loginWeb(t, h, code)
+
+	expectStatus(t, webCall(t, h, http.MethodDelete, "/v1/web/session", "", cookie, sess.CSRFToken), http.StatusNoContent)
+
+	list := call(t, h, http.MethodGet, "/v1/devices", testToken, "")
+	expectStatus(t, list, http.StatusOK)
+	var devices []deviceResponse
+	if err := json.Unmarshal(list.Body.Bytes(), &devices); err != nil {
+		t.Fatalf("decode devices: %v", err)
+	}
+	found := false
+	for _, d := range devices {
+		if d.ID != sess.DeviceID {
+			continue
+		}
+		found = true
+		if d.RevokedAt == "" {
+			t.Fatalf("the browser device stayed active after logout: %+v", d)
+		}
+	}
+	if !found {
+		t.Fatalf("the browser device %s is not in the device list", sess.DeviceID)
+	}
+}
+
+// TestWebSessionExpiryRevokesItsDevice proves the device of a session that expires is
+// revoked too: the session lives in memory and the device in the store, so the device
+// has to follow the session when it ends by itself.
+func TestWebSessionExpiryRevokesItsDevice(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	store := newWebSessionStore(func() time.Time { return now })
+	var revoked []string
+	store.onDrop = func(deviceID string) { revoked = append(revoked, deviceID) }
+	if _, _, err := store.create("dev-1", "Navegador", "full", "token"); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	now = now.Add(webSessionIdle + time.Minute)
+	store.hasRoom() // prune
+
+	if len(revoked) != 1 || revoked[0] != "dev-1" {
+		t.Fatalf("revoked devices = %v, want the device of the expired session", revoked)
+	}
+}
+
+// TestRevokeOrphanWebDevices proves the browser devices of an earlier run are revoked
+// when the node starts: the sessions live in memory, so after a restart no device has a
+// session anymore, and the desktop device must not be touched.
+func TestRevokeOrphanWebDevices(t *testing.T) {
+	ctx := context.Background()
+	database, err := store.OpenMemory(ctx)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	now := func() time.Time { return time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC) }
+	svc, err := devices.NewService(database, now, core.NewID)
+	if err != nil {
+		t.Fatalf("devices service: %v", err)
+	}
+	pair := func(platform string) core.Device {
+		issued, err := svc.CreatePairingCode(ctx, testOwner, testOwner, core.ScopeFull)
+		if err != nil {
+			t.Fatalf("pairing code: %v", err)
+		}
+		paired, err := svc.Pair(ctx, issued.Code, "Dispositivo", platform)
+		if err != nil {
+			t.Fatalf("pair: %v", err)
+		}
+		return core.Device{ID: paired.DeviceID, Platform: platform}
+	}
+	web := pair("web")
+	desktop := pair("desktop")
+
+	revokeOrphanWebDevices(ctx, svc, testOwner)
+
+	listed, err := svc.List(ctx, testOwner)
+	if err != nil {
+		t.Fatalf("list devices: %v", err)
+	}
+	for _, d := range listed {
+		switch d.ID {
+		case web.ID:
+			if d.Active() {
+				t.Fatalf("the orphan browser device stayed active: %+v", d)
+			}
+		case desktop.ID:
+			if !d.Active() {
+				t.Fatalf("the desktop device was revoked: %+v", d)
+			}
+		}
+	}
+}
+
+// TestFailureLimiterPrunesOriginsThatDoNotComeBack proves the map of failed origins
+// does not grow forever: an origin that never comes back leaves no entry behind.
+func TestFailureLimiterPrunesOriginsThatDoNotComeBack(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	limiter := newFailureLimiter(5, time.Minute, func() time.Time { return now })
+	for i := 0; i < 20; i++ {
+		limiter.record(fmt.Sprintf("origin-%d", i))
+	}
+	if len(limiter.hits) != 20 {
+		t.Fatalf("origins recorded = %d, want 20", len(limiter.hits))
+	}
+
+	now = now.Add(2 * time.Minute)
+	limiter.record("origin-new")
+
+	if len(limiter.hits) != 1 {
+		t.Fatalf("origins kept = %d, want only the one just recorded", len(limiter.hits))
+	}
+	if _, ok := limiter.hits["origin-new"]; !ok {
+		t.Fatalf("the new origin is missing: %v", limiter.hits)
+	}
 }
