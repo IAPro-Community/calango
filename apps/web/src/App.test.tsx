@@ -80,6 +80,13 @@ describe('App', () => {
     const main = screen.getByRole('main');
     expect(await within(main).findByText(t('webErrorServer'))).toBeInTheDocument();
     expect(within(main).queryByText(t('approvalEmpty'))).not.toBeInTheDocument();
+    // A falha injetada no fake continua valendo até o teste limpá-la: repetir a consulta
+    // não pode transformar a indisponibilidade em "não há pendências".
+    await userEvent.click(within(main).getByRole('button', { name: t('commonRetry') }));
+    expect(await within(main).findByText(t('webErrorServer'))).toBeInTheDocument();
+    expect(within(main).queryByText(t('approvalEmpty'))).not.toBeInTheDocument();
+    // Com o nó respondendo de novo, a recuperação mostra o estado vazio verdadeiro.
+    api.state.failNext = null;
     await userEvent.click(within(main).getByRole('button', { name: t('commonRetry') }));
     expect(await within(main).findByText(t('approvalEmpty'))).toBeInTheDocument();
   });
