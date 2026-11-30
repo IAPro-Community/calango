@@ -17,7 +17,9 @@ type fakeProviderRepo struct {
 	accounts []core.ProviderAccount
 }
 
-func (r *fakeProviderRepo) InsertProviderAccount(context.Context, core.ProviderAccount) error { return nil }
+func (r *fakeProviderRepo) InsertProviderAccount(context.Context, core.ProviderAccount) error {
+	return nil
+}
 
 func (r *fakeProviderRepo) ListProviderAccounts(context.Context, string) ([]core.ProviderAccount, error) {
 	return r.accounts, nil
