@@ -104,6 +104,15 @@ func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceS
 	return sid, sess, nil
 }
 
+// hasRoom reports whether another session fits. The caller checks it before pairing, so a
+// full store never leaves an orphan device behind.
+func (s *webSessionStore) hasRoom() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked(s.now())
+	return len(s.sessions) < s.limit
+}
+
 // lookup resolves a session id and slides its expiry. An expired or idle session is dropped.
 func (s *webSessionStore) lookup(sid string) (*webSession, bool) {
 	if sid == "" {
@@ -213,6 +222,10 @@ func (h *handler) createWebSession(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	if !h.webSessions.hasRoom() {
+		writeError(w, http.StatusTooManyRequests, codeRateLimited, "too many open sessions; sign out of another browser")
+		return
+	}
 	name := strings.TrimSpace(body.DeviceName)
 	if name == "" {
 		name = "Navegador"
@@ -224,7 +237,7 @@ func (h *handler) createWebSession(w http.ResponseWriter, r *http.Request) {
 	}
 	sid, sess, err := h.webSessions.create(paired.DeviceID, name, paired.Scope, paired.Token, h.origin(r))
 	if err != nil {
-		writeError(w, http.StatusTooManyRequests, codeRateLimited, "too many open sessions")
+		writeServiceError(w, err)
 		return
 	}
 	h.setSessionCookie(w, r, sid, sess.expiresAt)

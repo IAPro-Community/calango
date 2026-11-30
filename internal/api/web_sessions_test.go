@@ -17,12 +17,6 @@ const webTestOrigin = "http://example.com"
 
 var webTestPeers int64
 
-// webLoginBody is the body of POST /v1/web/session.
-type webLoginBody struct {
-	PairingCode string `json:"pairing_code"`
-	DeviceName  string `json:"device_name"`
-}
-
 // loginWeb posts a pairing code and returns the session cookie and the decoded response.
 // Each call gets its own peer address, so the shared pairing limit does not interfere.
 func loginWeb(t *testing.T, h http.Handler, code string) (*http.Cookie, webSessionResponse) {
@@ -248,5 +242,20 @@ func TestWebSessionStoreExpires(t *testing.T) {
 	}
 	if sess.csrf == "" || sess.token != "device-token" {
 		t.Fatalf("session = %+v, want csrf and the device token kept server-side", sess)
+	}
+}
+
+func TestWebSessionStoreRespectsLimit(t *testing.T) {
+	store := newWebSessionStore(nil)
+	for i := 0; i < webSessionLimit; i++ {
+		if _, _, err := store.create("dev", "Navegador", "full", "token", "127.0.0.1"); err != nil {
+			t.Fatalf("create session %d: %v", i, err)
+		}
+	}
+	if store.hasRoom() {
+		t.Fatal("store reports room with a full session table")
+	}
+	if _, _, err := store.create("dev", "Navegador", "full", "token", "127.0.0.1"); err == nil {
+		t.Fatal("store accepted a session past the limit")
 	}
 }
