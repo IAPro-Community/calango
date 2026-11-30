@@ -592,3 +592,20 @@ Ambiente: `feat/204-web-design-parity-ready`, sincronizada com `origin/develop` 
 | `git diff --check` | PASS |
 
 Limitações: não foi possível ler os frames adicionais do Figma devido à cota Starter; a inspeção visual de produto continua pendente de comparação D1–D6 e aceite humano. As capturas E2E são evidência de layout/overflow, não baseline homologada. A instalação npm reportou seis vulnerabilidades moderadas e dois scripts bloqueados pela configuração local. Isolamento de participantes em VPS, TLS/proxy e homologação real de provider seguem gates separados.
+
+## 2026-11-30 — Gate da CI nativa obrigatório (#120)
+
+Ambiente: `develop` em `a3f1205` (após o PR #234); GitHub API do repositório `IAPro-Community/calango`; runners hospedados `ubuntu-latest`, `windows-latest`, `macos-latest`.
+
+| Verificação | Resultado |
+|---|---|
+| Execuções de `ci-nativa` na `develop` | 12 execuções consecutivas com conclusão `success` entre 30/11/2026 e a data desta verificação |
+| Passos do job `Nativo ubuntu-latest` (run 46508073538) | PASS: `go test ./... -race`, `npm run test:main -w apps/desktop`, smoke do daemon, assinatura isolada, resumo e publicação de artefato |
+| Check `ci-nativa-gate` no PR #234 | SUCCESS; agregado das três plataformas obrigatórias |
+| Ruleset `develop-gate` (27986800) antes | `required_status_checks`: `quality-gate` |
+| Ruleset `develop-gate` (27986800) depois | `required_status_checks`: `quality-gate`, `ci-nativa-gate`; `strict_required_status_checks_policy: true` |
+| Ruleset `frozen-main` (27986798) antes | `required_status_checks`: `quality-gate` |
+| Ruleset `frozen-main` (27986798) depois | `required_status_checks`: `quality-gate`, `ci-nativa-gate`; `strict_required_status_checks_policy: true` |
+| Leitura de volta dos dois rulesets | PASS; `enforcement: active` preservado nos dois; squash-only na `develop` e merge commit na `main` inalterados |
+
+Não verificado: keyring real do sistema (`CALANGO_TEST_OS_KEYRING=1`), assinatura de artefato assinado, shutdown gracioso do daemon no Windows, instalação limpa do app Electron em cada sistema e homologação manual de Linux/macOS. Esses gates permanecem em `DEV/CI_NATIVA.md` e não são cobertos por passar na CI.
