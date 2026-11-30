@@ -151,35 +151,41 @@ func (r *Results) RunPurge(ctx context.Context, onResult func(int64, error)) {
 
 // Rotate re-wraps every stored result of the owner under the current master key
 // version. Every envelope is opened before any is changed, because a restored key can
-// have the right version and still be the wrong key. It returns how many were
-// re-wrapped.
-func (r *Results) Rotate(ctx context.Context, ownerID string) (int, error) {
+// have the right version and still be the wrong key. A row that cannot be opened is
+// skipped and reported by approval ID, so one unreadable row never stops the daemon or
+// blocks the healthy rows; nothing is deleted and no write is retried. It returns how
+// many were re-wrapped and which rows need an operator.
+func (r *Results) Rotate(ctx context.Context, ownerID string) (int, []string, error) {
 	rows, err := r.repo.ListApprovalResults(ctx, ownerID)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
+	healthy := make([]store.ApprovalResult, 0, len(rows))
+	var skipped []string
 	for _, row := range rows {
 		plain, err := r.Open(row)
 		if err != nil {
-			return 0, fmt.Errorf("verify approval result %s: %w", row.ApprovalID, err)
+			skipped = append(skipped, row.ApprovalID)
+			continue
 		}
 		clear(plain)
+		healthy = append(healthy, row)
 	}
 	current := r.keys.Current()
 	rotated := 0
-	for _, row := range rows {
+	for _, row := range healthy {
 		if row.KeyVersion == current {
 			continue
 		}
 		next, err := vault.Rewrap(row.Ciphertext,
 			resultScope(row.OwnerID, row.AgentID, row.RunID, row.ApprovalID), r.keys, row.KeyVersion, current)
 		if err != nil {
-			return rotated, fmt.Errorf("rotate approval result %s: %w", row.ApprovalID, err)
+			return rotated, skipped, fmt.Errorf("rotate approval result %s: %w", row.ApprovalID, err)
 		}
 		if err := r.repo.ReplaceApprovalResultCiphertext(ctx, row.ApprovalID, next, current); err != nil {
-			return rotated, err
+			return rotated, skipped, err
 		}
 		rotated++
 	}
-	return rotated, nil
+	return rotated, skipped, nil
 }

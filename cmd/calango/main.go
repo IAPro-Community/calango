@@ -154,10 +154,31 @@ func main() {
 	if err != nil {
 		log.Fatalf("mcp gateway: %v", err)
 	}
-	if rotated, err := mcpResults.Rotate(ctx, localOwnerID); err != nil {
+	rotated, unreadable, err := mcpResults.Rotate(ctx, localOwnerID)
+	if err != nil {
+		// A repository failure is fatal: nothing can be verified. An unreadable
+		// envelope is not, and comes back in unreadable instead.
 		log.Fatalf("approval result key rotation stopped after %d results: %v", rotated, err)
-	} else if rotated > 0 {
+	}
+	if rotated > 0 {
 		log.Printf("mcp: re-wrapped %d approval results under master key version %d", rotated, keys.Current())
+	}
+	for _, approvalID := range unreadable {
+		log.Printf("mcp: approval result %s cannot be opened and was not rotated; an operator must review it", approvalID)
+		at := time.Now().UTC()
+		id, idErr := core.NewID(at)
+		if idErr != nil {
+			log.Printf("mcp: audit id for skipped approval result %s: %v", approvalID, idErr)
+			continue
+		}
+		ev := core.AuditEvent{
+			ID: id, At: at, ActorKind: "system",
+			Action: "approval_result.rotation_skipped", Subject: approvalID,
+			Facts: map[string]any{"reason": "envelope_unreadable"},
+		}
+		if err := database.AppendAudit(ctx, ev); err != nil {
+			log.Printf("mcp: audit skipped approval result %s: %v", approvalID, err)
+		}
 	}
 	go mcpResults.RunPurge(ctx, func(removed int64, err error) {
 		if err != nil {

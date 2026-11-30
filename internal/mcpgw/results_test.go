@@ -229,6 +229,51 @@ func TestResultIsBoundToOwner(t *testing.T) {
 	}
 }
 
+func TestRotateRewrapsHealthyRowsAndSkipsUnreadableOnes(t *testing.T) {
+	ctx := context.Background()
+	clk := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	repo := newMemResultStore()
+	oldSeal := newTestResults(t, repo, testKeys(t, 1), time.Hour, func() time.Time { return clk })
+	put := func(id string, plain string) {
+		t.Helper()
+		sealed, err := oldSeal.Seal("owner", "agent", "run", id, []byte(plain))
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo.put(store.ApprovalResult{
+			ApprovalID: id, OwnerID: "owner", AgentID: "agent", RunID: "run",
+			Ciphertext: sealed.Ciphertext, KeyVersion: sealed.KeyVersion, SizeBytes: sealed.SizeBytes,
+			CreatedAt: clk, ExpiresAt: sealed.ExpiresAt,
+		})
+	}
+	put("healthy-1", "payload one")
+	put("healthy-2", "payload two")
+	repo.put(store.ApprovalResult{
+		ApprovalID: "broken", OwnerID: "owner", AgentID: "agent", RunID: "run",
+		Ciphertext: `{"v":1,"k":"AA","p":"AA"}`, KeyVersion: 1, SizeBytes: 5,
+		CreatedAt: clk, ExpiresAt: clk.Add(time.Hour),
+	})
+
+	rotated := newTestResults(t, repo, testKeys(t, 1, 2), time.Hour, func() time.Time { return clk })
+	n, skipped, err := rotated.Rotate(ctx, "owner")
+	if err != nil || n != 2 {
+		t.Fatalf("rotate = (%d, %v), want two healthy rows", n, err)
+	}
+	if len(skipped) != 1 || skipped[0] != "broken" {
+		t.Fatalf("skipped = %v, want [broken]", skipped)
+	}
+	for _, id := range []string{"healthy-1", "healthy-2"} {
+		row, err := repo.GetApprovalResult(ctx, "owner", id)
+		if err != nil || row.KeyVersion != 2 {
+			t.Fatalf("row %s after rotate = %+v, %v", id, row, err)
+		}
+	}
+	broken, err := repo.GetApprovalResult(ctx, "owner", "broken")
+	if err != nil || broken.KeyVersion != 1 {
+		t.Fatalf("broken row changed: %+v, %v", broken, err)
+	}
+}
+
 func TestRotateRewrapsUnderCurrentVersion(t *testing.T) {
 	ctx := context.Background()
 	clk := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -245,7 +290,7 @@ func TestRotateRewrapsUnderCurrentVersion(t *testing.T) {
 	})
 
 	rotated := newTestResults(t, repo, testKeys(t, 1, 2), time.Hour, func() time.Time { return clk })
-	n, err := rotated.Rotate(ctx, "owner")
+	n, _, err := rotated.Rotate(ctx, "owner")
 	if err != nil || n != 1 {
 		t.Fatalf("rotate = (%d, %v), want one", n, err)
 	}
@@ -256,7 +301,7 @@ func TestRotateRewrapsUnderCurrentVersion(t *testing.T) {
 	if plain, err := rotated.Read(ctx, "owner", "approval-1"); err != nil || string(plain) != "payload" {
 		t.Fatalf("read after rotate = %q, %v", plain, err)
 	}
-	if n, err := rotated.Rotate(ctx, "owner"); err != nil || n != 0 {
+	if n, _, err := rotated.Rotate(ctx, "owner"); err != nil || n != 0 {
 		t.Fatalf("second rotate = (%d, %v), want none", n, err)
 	}
 	// The old key material is still required to read a row that was not rewrapped.
@@ -266,7 +311,7 @@ func TestRotateRewrapsUnderCurrentVersion(t *testing.T) {
 	}
 }
 
-func TestRotateRefusesToModifyWithAMissingKey(t *testing.T) {
+func TestRotateLeavesRowsUntouchedWithoutTheirKey(t *testing.T) {
 	ctx := context.Background()
 	clk := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	repo := newMemResultStore()
@@ -283,10 +328,11 @@ func TestRotateRefusesToModifyWithAMissingKey(t *testing.T) {
 	before, _ := repo.GetApprovalResult(ctx, "owner", "approval-1")
 
 	// Version 2 is current but the v1 key is gone: the envelope cannot be opened, so
-	// rotation must stop without changing any row.
+	// the row is reported and left untouched instead of stopping the daemon.
 	rotated := newTestResults(t, repo, testKeys(t, 2), time.Hour, func() time.Time { return clk })
-	if _, err := rotated.Rotate(ctx, "owner"); err == nil {
-		t.Fatal("rotation succeeded without the key that sealed the row")
+	n, skipped, err := rotated.Rotate(ctx, "owner")
+	if err != nil || n != 0 || len(skipped) != 1 {
+		t.Fatalf("rotate = (%d, %v, %v), want one skipped row and no error", n, skipped, err)
 	}
 	after, _ := repo.GetApprovalResult(ctx, "owner", "approval-1")
 	if after != before {
