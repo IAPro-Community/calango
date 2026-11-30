@@ -35,16 +35,22 @@ ambiente. Medições de máquinas diferentes não são comparáveis entre si.
 
 ## Baseline local medido (não é homologação)
 
-Medido em 30/11/2026, nesta máquina de desenvolvimento (Linux x64, Go 1.26.11
-para compilar, Node 22.17.0), sobre a branch `overnight/c-sdk`:
+Medido em 30/11/2026 nesta máquina de desenvolvimento (Linux x64, AMD EPYC
+7313, 8 vCPUs, Go 1.26.11 para compilar, Node 22.17.0) sobre o commit
+`5eb33c2` da branch `overnight/c-sdk`:
 
 | Métrica | Valor |
 |---|---|
-| Tamanho do binário | 21.390.474 bytes |
-| Cold start até `/healthz` | 122 ms |
-| Latência `/healthz` p50 | 0,722 ms |
-| Latência `/healthz` p95 | 16,585 ms |
-| RSS de pico | 23.212 KiB |
+| Tamanho do binário | 21.865.111 bytes |
+| Cold start até `/healthz` | 70 ms |
+| Latência `/healthz` p50 | 0,731 ms |
+| Latência `/healthz` p95 | 2,453 ms |
+| RSS de pico | 23.772 KiB |
+
+Uma medição anterior, com o go-sdk MCP v1.4.1, mediu 21.390.474 bytes, 122 ms
+de cold start, p50 0,722 ms, p95 16,585 ms e 23.212 KiB de RSS no mesmo
+ambiente: o p95 varia bastante com a carga da máquina, o que é exatamente o
+motivo de a medição registrar o ambiente e o hash do binário.
 
 Estes números valem para esta máquina e esta build. Servem de referência de
 comparação, não de promessa de desempenho: o p95 depende da carga da máquina
