@@ -22,7 +22,7 @@ test('catálogo: dark e solar, captura ou baseline visual aprovada', async ({ br
   });
   try {
     const page = await context.newPage();
-    await page.goto('http://127.0.0.1:5173/catalog.html');
+    await page.goto('http://127.0.0.1:5199/catalog.html');
     await expect(page.getByRole('heading', { name: 'Calango UI kit' })).toBeVisible();
     for (const theme of ['dark', 'light'] as const) {
       if (theme === 'light') await page.getByRole('button', { name: 'Tema: escuro' }).click();
@@ -31,7 +31,10 @@ test('catálogo: dark e solar, captura ou baseline visual aprovada', async ({ br
       const name = `catalog-${theme}.png`;
       await page.screenshot({ path: testInfo.outputPath(name), fullPage: true, animations: 'disabled' });
       if (baseline.status === 'approved' && process.platform === 'linux') {
-        const snapshot = testInfo.snapshotPath(name);
+        // O mesmo template que o toHaveScreenshot usa para a comparação; sem o
+        // kind explícito a checagem apontaria para um caminho diferente do
+        // arquivo realmente comparado.
+        const snapshot = testInfo.snapshotPath(name, { kind: 'screenshot' });
         expect(existsSync(snapshot), `Baseline aprovada ausente: ${snapshot}`).toBe(true);
         await expect(page).toHaveScreenshot(name, {
           fullPage: true,
