@@ -206,6 +206,7 @@ function ApprovalDetail({ approval, locale }: { approval: ApprovalView; locale: 
       <span className="block break-words">
         {t('webApprovalArgs')}: {sanitizedArgs(approval.args)}
       </span>
+      <span className="block">{t('webApprovalArgsNote')}</span>
       {digest !== null && (
         <span className="block break-words" title={approval.digest}>
           {t('webApprovalDigest')}: <span className="font-mono">{digest}</span>

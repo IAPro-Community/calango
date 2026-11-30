@@ -465,5 +465,6 @@
   "webRunErrorHarnessSignedOut": "Sessão do agente expirada",
   "webRunErrorStoreError": "Falha ao guardar a execução",
   "webRunErrorNoProvider": "Nenhum provedor configurado",
-  "webRunErrorMaestroUnavailable": "Maestro indisponível"
+  "webRunErrorMaestroUnavailable": "Maestro indisponível",
+  "webApprovalArgsNote": "Valores de token, senha ou chave são mascarados pelo servidor antes de aparecer aqui."
 }

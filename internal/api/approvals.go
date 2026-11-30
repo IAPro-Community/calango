@@ -4,11 +4,52 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
 	"calango/internal/core"
 )
+
+// sensitiveArgKey matches argument names whose value must never reach a screen. The
+// arguments come from the tool call of the agent (internal/mcpgw), so a model can put a
+// token in them; the product shows them for the decision, not as a secret channel.
+var sensitiveArgKey = regexp.MustCompile(`(?i)(token|secret|password|passwd|api[-_]?key|authorization|credential|private[-_]?key|session)`)
+
+// redactedValue replaces the value of a sensitive argument.
+const redactedValue = "[redacted]"
+
+// sanitizeArgs masks sensitive arguments for display. It never changes the stored action
+// nor its digest: the digest identifies what was approved, and the display shows only
+// what the person needs to decide.
+func sanitizeArgs(args json.RawMessage) json.RawMessage {
+	if len(args) == 0 {
+		return json.RawMessage("{}")
+	}
+	var value map[string]any
+	if err := json.Unmarshal(args, &value); err != nil {
+		return args
+	}
+	maskArgs(value)
+	clean, err := json.Marshal(value)
+	if err != nil {
+		return args
+	}
+	return clean
+}
+
+// maskArgs walks the argument object and masks sensitive values.
+func maskArgs(value map[string]any) {
+	for key, item := range value {
+		if sensitiveArgKey.MatchString(key) {
+			value[key] = redactedValue
+			continue
+		}
+		if nested, ok := item.(map[string]any); ok {
+			maskArgs(nested)
+		}
+	}
+}
 
 // approvalResponse is the Approval schema. Args is always a JSON object.
 //
@@ -67,10 +108,7 @@ func sanitizeOutcomeReason(reason string) string {
 }
 
 func approvalResponseOf(a core.Approval) approvalResponse {
-	args := a.Action.Args
-	if len(args) == 0 {
-		args = json.RawMessage("{}")
-	}
+	args := sanitizeArgs(a.Action.Args)
 	return approvalResponse{
 		ID:            a.ID,
 		RunID:         a.RunID,

@@ -36,6 +36,8 @@ describe('ApprovalsScreen', () => {
     expect(screen.getByText(new RegExp(t('webApprovalDigest')))).toBeInTheDocument();
     expect(screen.getByTitle(approval.digest)).toBeInTheDocument();
     expect(screen.getByText(new RegExp(t('webApprovalExpires')))).toBeInTheDocument();
+    // A tela avisa que os valores sensíveis são mascarados pelo servidor.
+    expect(screen.getByText(t('webApprovalArgsNote'))).toBeInTheDocument();
   });
 
   it('separa decisão de execução e mostra o recibo com o estado', async () => {

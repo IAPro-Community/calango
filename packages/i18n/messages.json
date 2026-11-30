@@ -466,7 +466,8 @@
     "webRunErrorHarnessSignedOut": "Sessão do agente expirada",
     "webRunErrorStoreError": "Falha ao guardar a execução",
     "webRunErrorNoProvider": "Nenhum provedor configurado",
-    "webRunErrorMaestroUnavailable": "Maestro indisponível"
+    "webRunErrorMaestroUnavailable": "Maestro indisponível",
+    "webApprovalArgsNote": "Valores de token, senha ou chave são mascarados pelo servidor antes de aparecer aqui."
   },
   "en": {
     "appName": "Calango",
@@ -934,7 +935,8 @@
     "webRunErrorHarnessSignedOut": "Agent session expired",
     "webRunErrorStoreError": "Could not store the run",
     "webRunErrorNoProvider": "No provider configured",
-    "webRunErrorMaestroUnavailable": "Maestro unavailable"
+    "webRunErrorMaestroUnavailable": "Maestro unavailable",
+    "webApprovalArgsNote": "Token, password and key values are masked by the server before they appear here."
   },
   "es": {
     "appName": "Calango",
@@ -1402,6 +1404,7 @@
     "webRunErrorHarnessSignedOut": "La sesión del agente expiró",
     "webRunErrorStoreError": "No se pudo guardar la ejecución",
     "webRunErrorNoProvider": "No hay proveedor configurado",
-    "webRunErrorMaestroUnavailable": "Maestro no disponible"
+    "webRunErrorMaestroUnavailable": "Maestro no disponible",
+    "webApprovalArgsNote": "Los valores de token, contraseña o clave los enmascara el servidor antes de aparecer aquí."
   }
 }

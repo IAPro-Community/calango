@@ -166,3 +166,27 @@ func waitForOutcome(t *testing.T, h http.Handler, approvalID, want string) appro
 	t.Fatalf("approval %s never reached outcome %q", approvalID, want)
 	return approvalResponse{}
 }
+
+// TestSanitizeArgsMasksSecrets proves the arguments shown for a decision never carry a
+// secret: the model can put a token in a tool call, and the screen must not repeat it.
+func TestSanitizeArgsMasksSecrets(t *testing.T) {
+	raw := json.RawMessage(`{"path":"notes.md","token":"abc123","nested":{"api_key":"k-9","name":"ok"}}`)
+	clean := sanitizeArgs(raw)
+	text := string(clean)
+	for _, leaked := range []string{"abc123", "k-9"} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("sanitized args still carry %q: %s", leaked, text)
+		}
+	}
+	if !strings.Contains(text, redactedValue) {
+		t.Fatalf("sanitized args have no redaction marker: %s", text)
+	}
+	if !strings.Contains(text, "notes.md") || !strings.Contains(text, "ok") {
+		t.Fatalf("sanitized args lost useful data: %s", text)
+	}
+
+	// Um corpo que não é objeto de argumentos continua como veio.
+	if got := string(sanitizeArgs(json.RawMessage(`"text"`))); got != `"text"` {
+		t.Fatalf("non-object args changed: %s", got)
+	}
+}

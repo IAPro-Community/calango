@@ -465,5 +465,6 @@
   "webRunErrorHarnessSignedOut": "Agent session expired",
   "webRunErrorStoreError": "Could not store the run",
   "webRunErrorNoProvider": "No provider configured",
-  "webRunErrorMaestroUnavailable": "Maestro unavailable"
+  "webRunErrorMaestroUnavailable": "Maestro unavailable",
+  "webApprovalArgsNote": "Token, password and key values are masked by the server before they appear here."
 }
