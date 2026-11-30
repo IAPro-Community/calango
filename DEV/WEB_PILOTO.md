@@ -7,7 +7,11 @@ pendências abaixo são explícitas.
 
 ## 1. Transporte e origem
 
-- O daemon escuta em `127.0.0.1` (`CALANGO_ADDR`). O piloto **precisa de um proxy TLS**
+- O daemon escuta em `127.0.0.1` (`CALANGO_ADDR`) e, nesse endereço, serve o cliente
+  Web em `/web/`. Em qualquer outro endereço (por exemplo `0.0.0.0`, como na imagem do
+  nó) o Web **fica desligado**, a menos que `CALANGO_WEB=1` seja definido: um nó
+  exposto na internet não deve publicar a tela de login sem proxy e TLS.
+- O piloto **precisa de um proxy TLS**
   (terminação de TLS na borda) expondo um único host, por exemplo
   `https://calango.<dominio>/`, encaminhando `/web/` e `/v1` para o daemon local.
 - **Por que o TLS é obrigatório**: o cookie de sessão (`calango_web_session`) é
@@ -19,7 +23,9 @@ pendências abaixo são explícitas.
   daemon compara `Origin` com `Host` em toda requisição com cookie e recusa origem
   cruzada (403).
 - Não abrir a API do daemon direto na internet: o piloto usa o proxy, com o daemon
-  preso ao loopback.
+  preso ao loopback. Se o proxy Termination happens em outra máquina, o daemon escuta
+  no loopback e o proxy encaminha; `CALANGO_WEB=1` só é necessário quando o daemon
+  escuta fora do loopback.
 
 ## 2. CSP e cabeçalhos atuais
 
@@ -73,6 +79,13 @@ Negadas no servidor (403 para sessão de navegador, mesmo com escopo `full`):
 `/v1/auth/rotate-token`, `/v1/pairing-codes`, `/v1/devices`, `/v1/vault`,
 `/v1/provider-accounts/{id}/*`, `/v1/maestro/*`, `/v1/pty/*`, `/v1/skill-imports`,
 `/v1/audit/export`, `/v1/license` fora da allowlist.
+
+### 4.1 Como ligar o Web
+
+| Ambiente | Endereço do daemon | Web em `/web/` |
+|---|---|---|
+| Piloto local (proxy na mesma máquina) | `127.0.0.1:7317` | ligado por padrão |
+| Imagem do nó (VPS) | `0.0.0.0:7317` | desligado; ligar com `CALANGO_WEB=1` **somente** atrás de proxy com TLS |
 
 ## 5. Roteiro de validação visual (obrigatório antes do piloto)
 

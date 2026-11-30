@@ -364,9 +364,18 @@ func main() {
 	root := http.NewServeMux()
 	root.Handle(mcpgw.Path, mcpGW.Handler())
 	// O cliente Web é servido pelo próprio daemon, na mesma origem da API (#204). A rota
-	// é própria e o binário continua sendo um arquivo só: os assets vão embutidos.
-	root.Handle("/web", http.RedirectHandler("/web/", http.StatusMovedPermanently))
-	root.Handle("/web/", http.StripPrefix("/web", webui.Handler()))
+	// é própria e o binário continua sendo um arquivo só: os assets vão embutidos. Só
+	// entra em serviço no loopback (ou com CALANGO_WEB=1), porque o Web espera um proxy
+	// com TLS na frente (DEV/WEB_PILOTO.md).
+	webOn, err := webEnabled(cfg.Addr)
+	if err != nil {
+		log.Fatalf("web ui: %v", err)
+	}
+	if webOn {
+		root.Handle("/web", http.RedirectHandler("/web/", http.StatusMovedPermanently))
+		root.Handle("/web/", http.StripPrefix("/web", webui.Handler()))
+		log.Printf("web client enabled at /web/ (same origin as the API)")
+	}
 	root.Handle("/", handler)
 
 	srv := &http.Server{
