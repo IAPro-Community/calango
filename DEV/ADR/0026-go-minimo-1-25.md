@@ -1,6 +1,6 @@
 # ADR 0026 — Go mínimo 1.25 para o go-sdk MCP v1.4.1
 
-Status: proposto · issue #193 · substitui a versão mínima de Go registrada no ADR 0018. Precisa de decisão do dono do projeto, como a de 2026-11-23 que fixou o Go 1.23.
+Status: aceito pelo PO (decisão registrada na [issue #193](https://github.com/IAPro-Community/calango/issues/193#issuecomment-7232059615)) · substitui a versão mínima de Go registrada no ADR 0018. A implementação permanece sujeita à CI, revisão independente e merge na develop.
 
 ## Contexto
 
@@ -16,7 +16,7 @@ O ADR 0018 adotou o `github.com/modelcontextprotocol/go-sdk` v1.3.0, que roda em
 ## Decisão
 
 1. `go.mod` declara `go 1.25.0`. O `go mod tidy` sobe junto `golang.org/x/sys` (v0.40.0), `golang.org/x/oauth2` (v0.34.0) e traz `github.com/segmentio/encoding` e `github.com/segmentio/asm` (MIT), linkados no binário.
-2. CI (`setup-go`), a imagem de build (`golang:1.25-alpine`) e os guias passam a pedir Go 1.25+. A CI nativa já lê a versão do `go.mod`.
+2. CI (`setup-go`), a imagem de build (`golang:1.25-alpine`) e os guias passam a pedir Go 1.25+. As CIs geral e nativa leem a versão do `go.mod` como fonte única no candidato consolidado #211.
 3. `NOTICE` e `third_party/go/` incluem os módulos novos; `npm run licenses:check` confere.
 
 ## Consequências
