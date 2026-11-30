@@ -34,3 +34,5 @@ Transport and protocol errors are returned as fixed categories (`connector unava
 ## Approval receipt lookup
 
 A turn with a write grant can call `approval_result` with an existing approval ID from that same run. Owner, agent, run, action kind and current connector write grant are checked; lookup never dispatches the connector or creates a new approval. The timeout message distinguishes a pending decision from an approved action without a final receipt. The existing result buffer is single-read, memory-only and expires after one hour; after loss the durable receipt can report completion, not reconstruct remote content. Restart persistence and cross-run recovery remain open in #57. Do not repeat the original write automatically.
+
+Concurrent approval waits are reference-counted per run. A run remains `waiting_approval` until the last active wait returns; a timeout ends that wait without removing its durable pending approval. No run status is restored from a terminal state.
