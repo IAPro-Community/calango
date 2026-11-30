@@ -278,6 +278,15 @@ func main() {
 	} else if n > 0 {
 		log.Printf("approvals: closed %d approved actions without receipt", n)
 	}
+	go runApprovalSweep(ctx, approvalSvc, approvalSweepInterval, func(n int, err error) {
+		if err != nil {
+			log.Printf("approvals sweep: %v", err)
+			return
+		}
+		if n > 0 {
+			log.Printf("approvals: expired %d pending approvals", n)
+		}
+	})
 	if err := convSvc.Start(ctx); err != nil {
 		log.Fatalf("conversations start: %v", err)
 	}

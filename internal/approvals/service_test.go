@@ -277,12 +277,16 @@ func TestExpiredApprovalCannotBeDecided(t *testing.T) {
 	other.Target = "bia@example.com"
 	b := e.request(other)
 	e.clk.t = e.clk.t.Add(approvals.DefaultTTL)
+	expiredBefore := e.count("approval.expired")
 	n, err := e.svc.Sweep(ctx)
 	if err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 	if n != 1 {
 		t.Fatalf("swept = %d, want 1", n)
+	}
+	if n := e.count("approval.expired"); n != expiredBefore+1 {
+		t.Fatalf("audit approval.expired = %d, want one more than %d", n, expiredBefore)
 	}
 	swept, err := e.svc.Get(ctx, owner, b.ID)
 	if err != nil {
