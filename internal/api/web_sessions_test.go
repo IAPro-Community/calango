@@ -216,6 +216,71 @@ func TestWebSessionLogoutAndDeviceRevocationEndAccess(t *testing.T) {
 	expectStatus(t, webCall(t, h, http.MethodGet, "/v1/agents", "", secondCookie, ""), http.StatusUnauthorized)
 }
 
+func TestWebSessionLogoutRevokesTheDevice(t *testing.T) {
+	h := newTestHandler(t)
+	cookie, sess := loginWeb(t, h, issuePairingCode(t, h, ""))
+
+	expectStatus(t, webCall(t, h, http.MethodDelete, "/v1/web/session", "", cookie, sess.CSRFToken), http.StatusNoContent)
+	if !deviceRevoked(t, h, sess.DeviceID) {
+		t.Fatal("the device of a signed-out web session is still active")
+	}
+}
+
+func TestWebSessionStoreReportsEndedDevices(t *testing.T) {
+	now := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	store := newWebSessionStore(func() time.Time { return now })
+	var ended []string
+	store.onEnd = func(id string) { ended = append(ended, id) }
+
+	idle, _, err := store.create("dev-idle", "Navegador", "full", "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := store.create("dev-out", "Navegador", "full", "t2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.remove(out)
+	now = now.Add(webSessionIdle + time.Minute)
+	if _, ok := store.lookup(idle); ok {
+		t.Fatal("idle session stayed valid")
+	}
+	if strings.Join(ended, ",") != "dev-out,dev-idle" {
+		t.Fatalf("ended devices = %v, want logout then idle", ended)
+	}
+
+	// removeByKey is for a device already revoked elsewhere: it must not report it.
+	_, again, err := store.create("dev-revoked", "Navegador", "full", "t3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.removeByKey(again.digest)
+	if len(ended) != 2 {
+		t.Fatalf("removeByKey reported a device: %v", ended)
+	}
+}
+
+// deviceRevoked reads the device list with the node token.
+func deviceRevoked(t *testing.T, h http.Handler, id string) bool {
+	t.Helper()
+	rec := call(t, h, http.MethodGet, "/v1/devices", testToken, "")
+	expectStatus(t, rec, http.StatusOK)
+	var list []struct {
+		ID        string `json:"id"`
+		RevokedAt string `json:"revoked_at"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode devices: %v; body %s", err, rec.Body.String())
+	}
+	for _, d := range list {
+		if d.ID == id {
+			return d.RevokedAt != ""
+		}
+	}
+	t.Fatalf("device %s not listed", id)
+	return false
+}
+
 func TestWebSessionHonoursReadScope(t *testing.T) {
 	h := newTestHandler(t)
 	code := issuePairingCode(t, h, "read")
@@ -510,4 +575,27 @@ func TestWebLoginRejectsPlaintextBeforeConsumingPairingCode(t *testing.T) {
 		t.Fatal("plaintext login set a cookie")
 	}
 	loginWeb(t, h, code)
+}
+
+// TestFailureLimiterPrunesOriginsThatDoNotComeBack proves the map of failed origins
+// does not grow forever: an origin that never comes back leaves no entry behind.
+func TestFailureLimiterPrunesOriginsThatDoNotComeBack(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	limiter := newFailureLimiter(5, time.Minute, func() time.Time { return now })
+	for i := 0; i < 20; i++ {
+		limiter.record(fmt.Sprintf("origin-%d", i))
+	}
+	if len(limiter.hits) != 20 {
+		t.Fatalf("origins recorded = %d, want 20", len(limiter.hits))
+	}
+
+	now = now.Add(2 * time.Minute)
+	limiter.record("origin-new")
+
+	if len(limiter.hits) != 1 {
+		t.Fatalf("origins kept = %d, want only the one just recorded", len(limiter.hits))
+	}
+	if _, ok := limiter.hits["origin-new"]; !ok {
+		t.Fatalf("the new origin is missing: %v", limiter.hits)
+	}
 }

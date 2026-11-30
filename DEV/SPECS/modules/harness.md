@@ -30,6 +30,7 @@ type Harness interface {
 - External content (page, email, file) enters the prompt marked as data.
 - Tokens: use what the CLI reports; if it does not report, estimate and mark `estimated`.
 - **Expired sign-in** is the most common problem in the references: `Available` detects it, and the run fails with `harness_signed_out` and a clear message on how to sign in again. Never fail silently or with an empty reply.
+- A model the login cannot use fails with `model_not_supported` (`harness.ErrModelNotSupported`, mapped in `conversations`). The SDK classifies the failure; the run keeps its own code instead of a generic `provider_error`, and the chain does not fall back as if another provider could serve the same model.
 
 ## Acceptance
 - A fake harness in tests covers streaming, errors and cancellation.

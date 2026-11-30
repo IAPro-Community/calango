@@ -335,6 +335,12 @@ func main() {
 	defer func() { _ = terminal.Close() }()
 	skillLib := newSkillLibrary(cfg, database)
 
+	// Web sessions do not survive a restart, so their paired devices are revoked now.
+	if n, err := devicesSvc.RevokePlatform(ctx, localOwnerID, localOwnerID, "web"); err != nil {
+		log.Printf("web devices: %v", err)
+	} else if n > 0 {
+		log.Printf("web devices: revoked %d left from the previous run", n)
+	}
 	handler, err := api.NewHandler(api.Config{
 		Agents:         agentSvc,
 		Accounts:       providerSvc,

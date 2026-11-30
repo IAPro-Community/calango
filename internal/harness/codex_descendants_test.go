@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,28 +16,27 @@ import (
 // of its own, so leaving them alive would break the execution boundary of
 // issue #113.
 func TestCodexCancellationStopsDescendants(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake Codex CLI is a shell script; the Windows cleanup is covered by process_group_windows_test.go")
-	}
 	c, dir := newFakeCodex(t)
 	if err := os.WriteFile(filepath.Join(dir, "FAKE_CHILD"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	// The fake CLI is this test binary, so its startup is slower under -race than the
+	// old shell script was. The test waits for the descendant to be recorded and only
+	// then cancels the turn: a fixed deadline would race the startup and fail
+	// without proving anything about the cleanup.
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	_, err := c.Complete(ctx, request("hi"), nil)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
-	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Complete(ctx, request("hi"), nil)
+		done <- err
+	}()
 
-	raw, err := os.ReadFile(filepath.Join(dir, "child.pid"))
-	if err != nil {
-		t.Fatalf("the CLI did not record its child pid: %v", err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil {
-		t.Fatalf("child pid = %q: %v", raw, err)
+	pid := waitForChildPID(t, dir)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 
 	deadline := time.Now().Add(10 * time.Second)
@@ -49,4 +47,26 @@ func TestCodexCancellationStopsDescendants(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("the descendant process %d survived the canceled turn", pid)
+}
+
+// waitForChildPID waits until the fake CLI records the pid of the descendant it
+// spawned, and returns it. The wait is bounded so a CLI that never spawns fails the
+// test instead of hanging.
+func waitForChildPID(t *testing.T, dir string) int {
+	t.Helper()
+	path := filepath.Join(dir, "child.pid")
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		raw, err := os.ReadFile(path)
+		if err == nil {
+			pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+			if err != nil {
+				t.Fatalf("child pid = %q: %v", raw, err)
+			}
+			return pid
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("the CLI did not record its child pid within the deadline")
+	return 0
 }

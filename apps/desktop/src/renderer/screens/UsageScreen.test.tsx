@@ -33,6 +33,22 @@ describe('UsageScreen', () => {
     expect(table).toBeVisible();
   });
 
+  it('mostra custos em dólar e dá nome à tabela', async () => {
+    // O App define lang com o idioma da interface; o formato da moeda segue esse idioma.
+    document.documentElement.lang = 'en';
+    render(
+      <UsageScreen
+        client={fakeClient({
+          getUsage: async () => [aUsageRow({ cost_known_micros: 12_345, cost_estimated_micros: 2_500_000 })],
+        })}
+        t={t}
+      />,
+    );
+    const table = await screen.findByRole('table', { name: `${t('navUsage')} · ${t('usageGroupAgent')}` });
+    expect(table).toHaveTextContent('$0.0123');
+    expect(table).toHaveTextContent('$2.50');
+  });
+
   it('consulta pelo agrupamento e pelo período escolhidos', async () => {
     const user = userEvent.setup();
     const client = fakeClient({ getUsage: async () => [] });
