@@ -96,6 +96,9 @@ type Gateway struct {
 	mu      sync.Mutex
 	turns   map[[sha256.Size]byte]turn
 	results map[string]stored
+
+	waitMu  sync.Mutex
+	waiting map[string]int
 }
 
 // New builds the gateway. Its Handler must be mounted at Path outside the
@@ -113,6 +116,7 @@ func New(cfg Config) (*Gateway, error) {
 		logger:  cfg.Logger,
 		turns:   make(map[[sha256.Size]byte]turn),
 		results: make(map[string]stored),
+		waiting: make(map[string]int),
 	}
 	if g.window <= 0 {
 		g.window = DefaultWaitWindow
@@ -415,11 +419,8 @@ func (g *Gateway) callWithApproval(ctx context.Context, t turn, conn core.Connec
 		return errorResult("could not request approval: " + err.Error())
 	}
 	if ap.Status == core.ApprovalPending {
-		// The run keeps its slot but waits for the person. It is running again once the
-		// decision settles or this call stops waiting, even if the request was cancelled.
-		bg := context.WithoutCancel(ctx)
-		g.moveRun(bg, t.runID, core.RunRunning, core.RunWaitingApproval)
-		defer g.moveRun(bg, t.runID, core.RunWaitingApproval, core.RunRunning)
+		// Keep the run waiting until its last concurrent approval call stops waiting.
+		defer g.beginWait(context.WithoutCancel(ctx), t.runID)()
 	}
 	return g.await(ctx, t.ownerID, ap.ID)
 }
@@ -444,6 +445,31 @@ func (g *Gateway) await(ctx context.Context, ownerID, approvalID string) *mcp.Ca
 			return unsettledResult(ap)
 		case <-ticker.C:
 		}
+	}
+}
+
+// beginWait reference-counts concurrent approval waits per run. The first
+// waiter transitions to waiting_approval; only the last waiter restores running.
+// A separate lock serializes these transitions without blocking token checks.
+func (g *Gateway) beginWait(ctx context.Context, runID string) func() {
+	g.waitMu.Lock()
+	if g.waiting[runID] == 0 {
+		g.moveRun(ctx, runID, core.RunRunning, core.RunWaitingApproval)
+	}
+	g.waiting[runID]++
+	g.waitMu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			g.waitMu.Lock()
+			defer g.waitMu.Unlock()
+			g.waiting[runID]--
+			if g.waiting[runID] == 0 {
+				delete(g.waiting, runID)
+				g.moveRun(ctx, runID, core.RunWaitingApproval, core.RunRunning)
+			}
+		})
 	}
 }
 
