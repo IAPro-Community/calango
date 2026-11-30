@@ -585,7 +585,8 @@ Adicionado `apps/desktop/e2e/visual-audit.spec.ts`: navega pelas 11 áreas Elect
 | Verificação | Resultado |
 |---|---|
 | `npm run desktop:e2e` | PASS; 18/18 testes, incluindo a auditoria das 11 telas em dois temas e a jornada Web nas larguras previstas |
-| `GOTOOLCHAIN=go1.25.0 npm run quality` | Concluiu qualidade, contratos, licenças, Go, Desktop, Web, UI kit e builds; sem falha reportada |
+| `GOTOOLCHAIN=go1.26.0 npm run quality` | PASS; qualidade, contratos, licenças, Go, Desktop, Web, UI kit e builds |
+| `npm run desktop:e2e` | PASS; 18/18 testes na base atualizada de `develop` |
 | `npm run format:web:check` / `npm run lint:web` / `npm run test -w apps/web` | PASS; 44 testes Web |
 | `git diff --check` | PASS |
 

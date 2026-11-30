@@ -331,5 +331,5 @@
 - Na worktree `204-visual-audit`, criei a branch local `fix/204-visual-audit` a partir do `origin/develop` atual.
 - Corrigi a navegação Web em 320 px: os itens agora quebram em linhas e “Aprovações” não fica cortado. Ampliei a regressão responsiva para 320/390/768/1440 em dark/solar.
 - Acrescentei auditoria E2E das 11 áreas Desktop nos dois temas, com capturas e asserções de overflow da página/conteúdo. As capturas são evidência, não baseline de design aprovada.
-- `npm run desktop:e2e`: 18/18; `GOTOOLCHAIN=go1.25.0 npm run quality`: todas as etapas chegaram ao fim sem falha reportada; testes Web: 44/44; lint, formatação e `git diff --check` passaram. Testes de contraste WCAG AA existentes também passaram dentro dos pares cobertos.
+- `npm run desktop:e2e`: 18/18; `GOTOOLCHAIN=go1.26.0 npm run quality`: passou na base atualizada; testes Web: 44/44; lint, formatação e `git diff --check` passaram. Testes de contraste WCAG AA existentes também passaram dentro dos pares cobertos.
 - Continuam pendentes: comparação Figma D1–D6 por limitação da cota Starter, revisão visual humana, revisão/integração da branch e homologações externas. Nenhum commit, push ou PR nesta rodada.
