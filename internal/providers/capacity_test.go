@@ -2,13 +2,17 @@ package providers
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	capacity "github.com/IAPro-Community/IAPro-SDK/capacity"
 	"github.com/IAPro-Community/IAPro-SDK/model"
 	sdk "github.com/IAPro-Community/IAPro-SDK/providers"
 
 	"calango/internal/core"
+	"calango/internal/harness"
 )
 
 func TestCapacityProjectionDistinguishesZeroUnknownAndExpired(t *testing.T) {
@@ -144,5 +148,48 @@ func TestCapacityRejectsFutureObservationAndProviderExpiry(t *testing.T) {
 	snap := model.UsageSnapshot{Status: model.UsageLive, FetchedAt: now.Add(-time.Second), ExpiresAt: &expired}
 	if got := projectCapacity(a, snap, nil, now, time.Minute); got.Status != "STALE" || len(got.Windows) != 0 {
 		t.Fatalf("provider expiry: %+v", got)
+	}
+}
+
+func TestCapacityReadPreservesRecoveryUntilReset(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"tokens":{"account_id":"account-a","access_token":"synthetic"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cli, err := harness.NewCodex("codex", home, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := func() time.Time { return now }
+	adapter := harness.QuotaAdapter{Codex: cli, Now: clock}
+	a := core.ProviderAccount{ID: "profile", OwnerID: "owner", Kind: core.ProviderKindCodex, Label: "work"}
+	identity, err := adapter.Identity(a.OwnerID, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{cfg: Config{Now: clock, CapacityOwner: a.OwnerID, CapacityInterval: 5 * time.Minute}}
+	s.capacity = newCapacityMonitor(s)
+	remaining := 100.0
+	reset := now.Add(time.Minute)
+	snap := model.UsageSnapshot{
+		ProviderID: identity.Scope.ProviderID, ProfileID: identity.Scope.ProfileID, AccountScope: identity.Scope,
+		Status: model.UsageLive, Source: model.SourceOfficialAPI, FetchedAt: now,
+		Windows: []model.UsageWindow{{Kind: "5h", Group: "pool", RemainingPercent: &remaining, ResetTime: &reset}},
+	}
+	key := capacity.ObservationKey{OwnerID: a.OwnerID, Scope: identity.Scope, Group: "pool", Kind: "5h"}
+	previous := map[capacity.ObservationKey]capacity.State{key: capacity.StateWarning}
+	s.capacity.entries[a.ID] = &capacityEntry{
+		adapter: adapter, snapshot: snap, view: projectCapacity(a, snap, previous, now, s.cfg.CapacityInterval),
+		previous: map[capacity.ObservationKey]capacity.State{key: capacity.StateRecovered}, projectionPrevious: previous,
+	}
+	view := s.capacityView(a)
+	if len(view.Windows) != 1 || view.Windows[0].State != string(capacity.StateRecovered) {
+		t.Fatalf("read lost the recovery transition: %+v", view)
+	}
+	now = reset
+	view = s.capacityView(a)
+	if len(view.Windows) != 1 || view.Windows[0].State != string(capacity.StateUnknown) || view.Windows[0].Remaining != nil {
+		t.Fatalf("reset window remained visible as recovered: %+v", view)
 	}
 }
