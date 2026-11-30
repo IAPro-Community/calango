@@ -56,12 +56,17 @@ type turn struct {
 	runID   string
 }
 
-// stored is the upstream result of an approved write, kept until it is read or
-// it is older than resultTTL. Results are in memory only.
+// stored is an immutable serialized result of an approved write. Reads do not
+// consume it; expiration and a bounded cache limit its retention.
 type stored struct {
-	result *mcp.CallToolResult
+	result []byte
 	at     time.Time
 }
+
+const (
+	maxCachedResults = 64
+	maxResultBytes   = 256 * 1024
+)
 
 // RunStatuses moves a run between running and waiting_approval. The store implements it.
 type RunStatuses interface {
@@ -498,10 +503,10 @@ func (g *Gateway) settled(ap core.Approval) (*mcp.CallToolResult, bool) {
 		case "":
 			return nil, false
 		case core.OutcomeCompleted:
-			if res, ok := g.take(ap.ID); ok {
+			if res, ok := g.cachedResult(ap.ID); ok {
 				return res, true
 			}
-			return textResult("The action completed; its result is unavailable (already retrieved, expired, or the daemon restarted)."), true
+			return textResult("The action completed; its result is unavailable (not retained, expired, or the daemon restarted). Do not repeat the action automatically."), true
 		case core.OutcomeFailed:
 			return errorResult("The action failed: " + ap.OutcomeReason), true
 		default:
@@ -512,26 +517,52 @@ func (g *Gateway) settled(ap core.Approval) (*mcp.CallToolResult, bool) {
 }
 
 func (g *Gateway) store(approvalID string, res *mcp.CallToolResult) {
+	if res == nil {
+		return
+	}
+	raw, err := json.Marshal(res)
+	if err != nil || len(raw) > maxResultBytes {
+		return
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := time.Now()
-	for id, s := range g.results {
-		if now.Sub(s.at) > resultTTL {
+	g.pruneResults(now)
+	if _, exists := g.results[approvalID]; !exists && len(g.results) >= maxCachedResults {
+		var oldestID string
+		var oldest time.Time
+		for id, entry := range g.results {
+			if oldestID == "" || entry.at.Before(oldest) {
+				oldestID, oldest = id, entry.at
+			}
+		}
+		delete(g.results, oldestID)
+	}
+	g.results[approvalID] = stored{result: raw, at: now}
+}
+
+// pruneResults requires g.mu. Expired data is never returned.
+func (g *Gateway) pruneResults(now time.Time) {
+	for id, entry := range g.results {
+		if !now.Before(entry.at.Add(resultTTL)) {
 			delete(g.results, id)
 		}
 	}
-	g.results[approvalID] = stored{result: res, at: now}
 }
 
-func (g *Gateway) take(approvalID string) (*mcp.CallToolResult, bool) {
+func (g *Gateway) cachedResult(approvalID string) (*mcp.CallToolResult, bool) {
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	s, ok := g.results[approvalID]
-	delete(g.results, approvalID)
-	if !ok || time.Since(s.at) > resultTTL {
+	g.pruneResults(time.Now())
+	entry, ok := g.results[approvalID]
+	g.mu.Unlock()
+	if !ok {
 		return nil, false
 	}
-	return s.result, true
+	var res mcp.CallToolResult
+	if err := json.Unmarshal(entry.result, &res); err != nil {
+		return nil, false
+	}
+	return &res, true
 }
 
 func newToken() (string, error) {

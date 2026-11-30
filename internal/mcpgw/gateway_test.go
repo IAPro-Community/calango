@@ -604,7 +604,7 @@ func TestApprovalResultRecoversAfterWaitWithoutRepeatingWrite(t *testing.T) {
 		t.Fatalf("completed lookup: %v, %v", res, err)
 	}
 	res, err = sess.CallTool(ctx, params)
-	if err != nil || res.IsError || !strings.Contains(resultText(t, res), "action completed") {
+	if err != nil || res.IsError || resultText(t, res) != `created {"title":"late"}` {
 		t.Fatalf("second lookup: %v, %v", res, err)
 	}
 	all, err := e.apps.List(ctx, owner, "")
