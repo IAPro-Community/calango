@@ -11,7 +11,7 @@ const theme = 'packages/ui/src/styles/theme.css';
 
 function sources(dir) {
   return readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((entry) => {
-    const file = dir + '/' + entry.name;
+    const file = `${dir}/${entry.name}`;
     if (entry.isDirectory()) return ['test', '__tests__', 'node_modules'].includes(entry.name) ? [] : sources(file);
     return /\.(tsx?|css)$/.test(file) && !/\.(test|spec|d)\.tsx?$/.test(file) ? [file] : [];
   });
@@ -24,7 +24,11 @@ function violations(text) {
     /\b(?:rgba?|hsla?|hwb|oklch|oklab|lch|lab)\s*\(/gi,
     /(?:^|[\s"'():])(?:bg|text|border|ring|outline|fill|stroke|from|via|to)-(?:black|white|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3})\b/gm,
   ];
-  return patterns.flatMap((pattern) => clean.match(pattern) ?? []);
+  return patterns.flatMap((pattern, index) => {
+    // A sample audit identifier in display text is not a color declaration.
+    const source = index === 0 ? clean.replace(/\baudit_log #\d+\b/g, 'audit_log ID') : clean;
+    return source.match(pattern) ?? [];
+  });
 }
 
 test('color guard detects hardcoded colors, not semantic utilities', () => {
@@ -32,13 +36,18 @@ test('color guard detects hardcoded colors, not semantic utilities', () => {
     assert.ok(violations(sample).length, sample);
   }
   assert.deepEqual(violations('bg-card text-ink border-line var(--cl-ink) /* #175 */'), []);
+  assert.deepEqual(violations('detail="audit_log #418"'), []);
+  assert.ok(violations('detail="audit_log #418" className="bg-[#418]"').length);
 });
 
 test('web, desktop and UI kit do not introduce raw colors outside the shared theme', () => {
   const dirs = ['apps/web/src', 'apps/desktop/src/renderer', 'apps/desktop/src/lib', 'packages/ui/src'];
-  const offenders = dirs.flatMap(sources).filter((file) => file !== theme).flatMap((file) => {
-    return violations(read(file)).map((value) => file + ': ' + value.trim());
-  });
+  const offenders = dirs
+    .flatMap(sources)
+    .filter((file) => file !== theme)
+    .flatMap((file) => {
+      return violations(read(file)).map((value) => `${file}: ${value.trim()}`);
+    });
   assert.deepEqual(offenders, []);
 });
 
@@ -49,10 +58,10 @@ test('official Figma pages and frame IDs remain traceable', () => {
   const contract = read('design.md');
   const matrix = read('DEV/DESIGN_TRACEABILITY.md');
   for (const id of Object.values(manifest.pages)) {
-    assert.ok(contract.includes('node-id=' + id.replace(':', '-')), id);
+    assert.ok(contract.includes(`node-id=${id.replace(':', '-')}`), id);
   }
   for (const frames of Object.values(manifest.screens)) {
-    for (const id of Object.values(frames)) assert.ok(matrix.includes('| ' + id + ' |'), id);
+    for (const id of Object.values(frames)) assert.ok(matrix.includes(`| ${id} |`), id);
   }
   assert.ok(contract.includes(theme));
   assert.ok(existsSync(path.join(root, theme)));
