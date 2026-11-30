@@ -101,6 +101,18 @@ export function TodayScreen({ session }: { session: WebSession }) {
         </div>
       )}
 
+      {loading && data === null ? (
+        <p className="m-0 font-mono text-[12.5px] text-ink-soft" aria-live="polite">
+          {t('commonLoading')}
+        </p>
+      ) : plan === null ? (
+        <PlanForm client={client} agents={agents} onCreated={refresh} />
+      ) : (
+        <PlanCard client={client} routine={plan} onChanged={refresh} />
+      )}
+
+      {plan !== null && <PlanHistory client={client} routine={plan} />}
+
       <div className="grid grid-cols-1 gap-sm sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={t('usageTokensTotal')}
@@ -126,18 +138,6 @@ export function TodayScreen({ session }: { session: WebSession }) {
           hintTone={totals.unknownRows > 0 ? 'warn' : 'ok'}
         />
       </div>
-
-      {loading && data === null ? (
-        <p className="m-0 font-mono text-[12.5px] text-ink-soft" aria-live="polite">
-          {t('commonLoading')}
-        </p>
-      ) : plan === null ? (
-        <PlanForm client={client} agents={agents} onCreated={refresh} />
-      ) : (
-        <PlanCard client={client} routine={plan} onChanged={refresh} />
-      )}
-
-      {plan !== null && <PlanHistory client={client} routine={plan} />}
     </section>
   );
 }
