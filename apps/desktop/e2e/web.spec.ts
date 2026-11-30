@@ -116,9 +116,21 @@ test('web: rotina diária, conversa, aprovação e evidências responsivas', asy
     ] as const) {
       await page.getByRole('button', { name: label, exact: true }).click();
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      for (const width of [390, 768, 1440]) {
+      for (const width of [320, 390, 768, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        const navMetrics = await page
+          .getByRole('navigation')
+          .locator('ul')
+          .evaluate((nav) => ({
+            clientWidth: nav.clientWidth,
+            scrollWidth: nav.scrollWidth,
+            items: Array.from(nav.children, (item) => {
+              const rect = item.getBoundingClientRect();
+              return { left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width) };
+            }),
+          }));
+        expect(navMetrics.scrollWidth, JSON.stringify(navMetrics)).toBeLessThanOrEqual(navMetrics.clientWidth);
         await page.screenshot({ path: testInfo.outputPath(`web-${theme}-${width}.png`), fullPage: true });
       }
     }
@@ -130,9 +142,21 @@ test('web: rotina diária, conversa, aprovação e evidências responsivas', asy
     ] as const) {
       await page.getByRole('button', { name: label, exact: true }).click();
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      for (const width of [390, 768, 1440]) {
+      for (const width of [320, 390, 768, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        const navMetrics = await page
+          .getByRole('navigation')
+          .locator('ul')
+          .evaluate((nav) => ({
+            clientWidth: nav.clientWidth,
+            scrollWidth: nav.scrollWidth,
+            items: Array.from(nav.children, (item) => {
+              const rect = item.getBoundingClientRect();
+              return { left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width) };
+            }),
+          }));
+        expect(navMetrics.scrollWidth, JSON.stringify(navMetrics)).toBeLessThanOrEqual(navMetrics.clientWidth);
         await page.screenshot({ path: testInfo.outputPath(`web-conversations-${theme}-${width}.png`), fullPage: true });
       }
     }

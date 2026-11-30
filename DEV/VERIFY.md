@@ -574,6 +574,23 @@ Ambiente: worktree `calango-wt/204-web-design-parity`, branch `feat/204-web-desi
 
 Não verificado: screenshots reais do fluxo de conversas nos seis pares de tema/largura, telas D2–D6, baseline visual aprovada, isolamento entre participantes, TLS e gates externos. A tentativa de E2E deixou diagnóstico em `apps/desktop/e2e-results/`.
 
+## 2026-11-30 — Auditoria visual ampla Web/Desktop (#204)
+
+Ambiente: worktree isolada `204-visual-audit`, branch `fix/204-visual-audit`, baseada no `origin/develop` atual. Fixtures e perfil Electron descartáveis; nenhuma conta, credencial ou provider real.
+
+Achado corrigido: em Web a 320 px, a navegação horizontal escondia parte do item “Aprovações”. A lista agora quebra em linhas em telas estreitas. O teste responsivo cobre 320, 390, 768 e 1440 px em dark/solar e verifica que a navegação e a página não criam overflow horizontal.
+
+Adicionado `apps/desktop/e2e/visual-audit.spec.ts`: navega pelas 11 áreas Electron em dark e solar, captura evidências e falha se página/conteúdo excederem a largura útil. As capturas são evidência de revisão, não baseline aprovada. Os testes de contraste WCAG AA do kit e do renderer permanecem aprovados: texto comum ≥4,5:1 e bordas/foco ≥3:1 nos pares cobertos.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run desktop:e2e` | PASS; 18/18 testes, incluindo a auditoria das 11 telas em dois temas e a jornada Web nas larguras previstas |
+| `GOTOOLCHAIN=go1.25.0 npm run quality` | Concluiu qualidade, contratos, licenças, Go, Desktop, Web, UI kit e builds; sem falha reportada |
+| `npm run format:web:check` / `npm run lint:web` / `npm run test -w apps/web` | PASS; 44 testes Web |
+| `git diff --check` | PASS |
+
+Limites: o contraste automatizado cobre os pares de tokens definidos, não cada combinação arbitrária de conteúdo. A cota Figma Starter ainda impede comparar D1–D6 e aprovar paridade visual; faltam revisão humana e comparação dos screenshots contra os frames oficiais. A rodada é local, sem commit, push, PR ou atualização externa de issue/Project.
+
 ## 2026-11-30 — Verificação final da branch de integração #204
 
 Ambiente: `feat/204-web-design-parity-ready`, sincronizada com `origin/develop` (`ebbbe29`), Linux; conta/provider e diretórios descartáveis nos testes E2E.

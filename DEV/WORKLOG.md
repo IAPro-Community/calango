@@ -325,3 +325,11 @@
 - Dois defeitos de runtime achados na sondagem de navegador real (Chrome headless contra o binário): o `LocaleProvider` não era montado no entrypoint (página em branco por `useI18n must be used inside LocaleProvider`) e o build embutia fonte como `data:` URI, bloqueada pelo `font-src 'self'`. Ambos corrigidos, com teste de regressão.
 - Verificação: `npm run quality` (QUALITY_EXIT=0), `npm run web:build`, `npm run test -w apps/web` (40 testes), `npm run test -w packages/ui` (39), `npm run test:main -w apps/desktop` (42), `go test ./internal/api ./internal/webui -count=1`, `go test ./... -count=1`, `npm run typecheck`. Sondagem em navegador real: login 201, WebSocket same-origin abriu, `POST /v1/agents` 403, `POST /v1/routines` 404, logout sem CSRF 403, `theme-boot.js` 200 `text/javascript`.
 - Pendente: aceite visual de #175 (screenshots 390/768/1440 nos dois temas), TLS do piloto, provider real e E2E de navegador (#187/#188).
+
+## 2026-11-30 — Auditoria visual e responsividade (#204)
+
+- Na worktree `204-visual-audit`, criei a branch local `fix/204-visual-audit` a partir do `origin/develop` atual.
+- Corrigi a navegação Web em 320 px: os itens agora quebram em linhas e “Aprovações” não fica cortado. Ampliei a regressão responsiva para 320/390/768/1440 em dark/solar.
+- Acrescentei auditoria E2E das 11 áreas Desktop nos dois temas, com capturas e asserções de overflow da página/conteúdo. As capturas são evidência, não baseline de design aprovada.
+- `npm run desktop:e2e`: 18/18; `GOTOOLCHAIN=go1.25.0 npm run quality`: todas as etapas chegaram ao fim sem falha reportada; testes Web: 44/44; lint, formatação e `git diff --check` passaram. Testes de contraste WCAG AA existentes também passaram dentro dos pares cobertos.
+- Continuam pendentes: comparação Figma D1–D6 por limitação da cota Starter, revisão visual humana, revisão/integração da branch e homologações externas. Nenhum commit, push ou PR nesta rodada.
