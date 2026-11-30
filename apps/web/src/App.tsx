@@ -10,7 +10,7 @@ import {
 } from '@calango/ui';
 import { loadSession, logout, setUnauthorizedHandler, webClient, type WebSession } from './api';
 import { ConnectionProvider, useConnection } from './connection';
-import { useI18n } from './i18n';
+import { LocaleProvider, useI18n } from './i18n';
 import { useResource } from './useResource';
 import { ApprovalsScreen } from './screens/ApprovalsScreen';
 import { ConversationsScreen } from './screens/ConversationsScreen';
@@ -29,10 +29,16 @@ function readSection(): Section {
 type BootState = 'loading' | 'anonymous' | 'authenticated' | 'error';
 
 export function App() {
+  // O LocaleProvider mora dentro do App: o entrypoint (main.tsx) monta só o <App/>, e
+  // qualquer consumidor do componente (o app real, um teste, uma tela isolada) recebe o
+  // contexto de idioma sem depender de um embrulho externo. Sem isto, useI18n quebra em
+  // tempo de execução e a página fica em branco.
   return (
-    <ConnectionProvider>
-      <Shell />
-    </ConnectionProvider>
+    <LocaleProvider>
+      <ConnectionProvider>
+        <Shell />
+      </ConnectionProvider>
+    </LocaleProvider>
   );
 }
 
