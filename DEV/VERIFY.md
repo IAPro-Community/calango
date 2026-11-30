@@ -576,7 +576,7 @@ Não verificado: screenshots reais do fluxo de conversas nos seis pares de tema/
 
 ## 2026-11-30 — Verificação final da branch de integração #204
 
-Ambiente: `feat/204-web-design-parity-ready`, baseada em `origin/develop` (`788279e`), Linux; conta/provider e diretórios descartáveis nos testes E2E.
+Ambiente: `feat/204-web-design-parity-ready`, sincronizada com `origin/develop` (`ebbbe29`), Linux; conta/provider e diretórios descartáveis nos testes E2E.
 
 | Verificação | Resultado |
 |---|---|
