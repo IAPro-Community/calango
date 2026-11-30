@@ -340,6 +340,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22.12.0"
+          cache: npm
+      # O Biome é devDependency fixada; sem instalar, o binário local não existe
+      # e o job falharia em vez de baixar uma versão solta da internet.
+      - run: npm ci
       - run: npm run format:web:check
       - run: npm run lint:web
         if: ${{ !cancelled() }}
