@@ -74,6 +74,9 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 	// CORSOrigins lists browser origins allowed to call the API.
 	CORSOrigins []string
+	// Timezone is the node's location, reported to the web client so a routine schedule is
+	// explicit. Nil means time.Local.
+	Timezone *time.Location
 }
 
 type handler struct {
@@ -98,6 +101,8 @@ type handler struct {
 	deviceID      string
 	pairLimit     *attemptLimiter
 	trusted       []netip.Prefix
+	loc           *time.Location
+	webSessions   *webSessionStore
 }
 
 // NewHandler validates cfg and returns the node's HTTP handler.
@@ -118,7 +123,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		events: cfg.Events, routines: cfg.Routines, tools: cfg.Tools,
 		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, localToken: cfg.Token, ownerID: cfg.OwnerID,
 		deviceID: cfg.DeviceID, pairLimit: newAttemptLimiter(pairAttemptsPerWindow, pairWindow, time.Now),
-		trusted: cfg.TrustedProxies,
+		trusted: cfg.TrustedProxies, loc: cfg.Timezone, webSessions: newWebSessionStore(time.Now),
 	}
 	v1 := http.NewServeMux()
 	h.registerAgents(v1)
@@ -131,6 +136,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	h.registerAudit(v1)
 	h.registerConversations(v1)
 	h.registerEvents(v1)
+	h.registerWebSessions(v1)
 	h.registerProviderAccounts(v1)
 	h.registerProviderModels(v1)
 	h.registerRoutines(v1)
@@ -152,6 +158,13 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		w.Header().Set("Cache-Control", "no-store")
 		h.pair(w, r)
 	})
+	// The web login exchanges a pairing code for a cookie session, so it is public like
+	// /v1/pair; logout is public too, so clearing an expired cookie always works.
+	root.HandleFunc("POST /v1/web/session", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		h.createWebSession(w, r)
+	})
+	root.HandleFunc("DELETE /v1/web/session", h.deleteWebSession)
 	root.Handle("/", h.authenticate(v1))
 	return allowCORS(cfg.CORSOrigins, root), nil
 }
@@ -183,9 +196,23 @@ func (h *handler) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token := bearerToken(r)
+		var sess *webSession
+		// A cookie session is the second way in. It is checked for origin, CSRF and the
+		// route allowlist before its device token is used, so the browser never sees it.
+		if token == "" {
+			if s, ok := h.webSessionFromRequest(r); ok {
+				if !h.authorizeWebSession(w, r, s) {
+					return
+				}
+				sess, token = s, s.token
+			}
+		}
 		if token == "" {
 			unauthorized(w)
 			return
+		}
+		if sess != nil {
+			r = r.WithContext(withWebSession(r.Context(), sess))
 		}
 		if h.localToken.Matches(token) {
 			next.ServeHTTP(w, r.WithContext(withPrincipal(r.Context(), principal{h.deviceID, core.ScopeFull})))
@@ -193,6 +220,10 @@ func (h *handler) authenticate(next http.Handler) http.Handler {
 		}
 		d, err := h.devices.Authenticate(r.Context(), token)
 		if err != nil {
+			if sess != nil {
+				// The device behind the session was revoked: end the session with it.
+				h.webSessions.removeByKey(sess.digest)
+			}
 			if errors.Is(err, core.ErrUnauthorized) {
 				unauthorized(w)
 				return

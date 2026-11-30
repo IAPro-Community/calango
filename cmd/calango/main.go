@@ -35,6 +35,7 @@ import (
 	"calango/internal/tools"
 	"calango/internal/usage"
 	"calango/internal/vault"
+	"calango/internal/webui"
 )
 
 const (
@@ -332,6 +333,10 @@ func main() {
 	}
 	root := http.NewServeMux()
 	root.Handle(mcpgw.Path, mcpGW.Handler())
+	// O cliente Web é servido pelo próprio daemon, na mesma origem da API (#204). A rota
+	// é própria e o binário continua sendo um arquivo só: os assets vão embutidos.
+	root.Handle("/web", http.RedirectHandler("/web/", http.StatusMovedPermanently))
+	root.Handle("/web/", http.StripPrefix("/web", webui.Handler()))
 	root.Handle("/", handler)
 
 	srv := &http.Server{
