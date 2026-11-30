@@ -1,0 +1,144 @@
+package harness
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The fake Codex CLI is this test binary itself. fakeCodex places a copy of it named
+// codex (codex.exe on Windows) in an isolated directory; TestMain recognizes the name
+// and runs fakeCodexMain instead of the tests. Being a Go program, the same fake runs
+// on Linux, macOS and Windows, which a shell script could not.
+
+// fakeChildEnv makes the fake start as the long-lived descendant of FAKE_CHILD.
+const fakeChildEnv = "CALANGO_FAKE_CODEX_CHILD"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(fakeChildEnv) == "1" {
+		time.Sleep(60 * time.Second)
+		os.Exit(0)
+	}
+	name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+	if name == "codex" {
+		os.Exit(fakeCodexMain(os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+// fakeCodexMain behaves like the codex CLI for the subcommands the harness uses. Its
+// behaviour is driven by marker files next to the binary, not inherited environment
+// variables, and it records its argv, stdin and environment there.
+func fakeCodexMain(args []string) int {
+	self, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	dir := filepath.Dir(self)
+	has := func(marker string) bool {
+		_, err := os.Stat(filepath.Join(dir, marker))
+		return err == nil
+	}
+	write := func(file, content string) {
+		_ = os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600)
+	}
+	if len(args) == 0 {
+		return 2
+	}
+	switch args[0] {
+	case "login":
+		write("login_home.txt", os.Getenv("CODEX_HOME"))
+		if has("FAKE_SIGNED_OUT") {
+			fmt.Println("Not logged in")
+			return 1
+		}
+		fmt.Println("Logged in using ChatGPT")
+		return 0
+	case "exec":
+		write("args.txt", strings.Join(args, "\n")+"\n")
+		stdin, _ := io.ReadAll(os.Stdin)
+		write("stdin.txt", string(stdin))
+		write("home.txt", os.Getenv("CODEX_HOME"))
+		write("mcp_token.txt", os.Getenv("CALANGO_MCP_TOKEN"))
+		if has("FAKE_CHILD") {
+			child := exec.Command(self)
+			child.Env = append(os.Environ(), fakeChildEnv+"=1")
+			if err := child.Start(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 2
+			}
+			write("child.pid", strconv.Itoa(child.Process.Pid))
+			_ = child.Wait()
+		}
+		if has("FAKE_HANG") {
+			time.Sleep(30 * time.Second)
+		}
+		if has("FAKE_EXEC_FAIL") {
+			fmt.Fprintln(os.Stderr, "boom with secret-prompt")
+			return 3
+		}
+		if events, err := os.ReadFile(filepath.Join(dir, "events.jsonl")); err == nil {
+			_, _ = os.Stdout.Write(events)
+			if has("FAKE_EXIT_FAIL") {
+				return 4
+			}
+			return 0
+		}
+		fmt.Println(`{"type":"thread.started","thread_id":"synthetic"}`)
+		fmt.Println(`{"type":"item.completed","item":{"id":"message-1","type":"agent_message","text":"hello from fake codex"}}`)
+		if has("FAKE_PARTIAL") {
+			fmt.Fprintln(os.Stderr, "secret diagnostic")
+			return 3
+		}
+		if has("FAKE_NO_USAGE") {
+			fmt.Println(`{"type":"turn.completed"}`)
+		} else {
+			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":7,"output_tokens":3}}`)
+		}
+		return 0
+	}
+	return 2
+}
+
+// fakeCodex places the fake CLI in a fresh directory and returns its path and that
+// directory, where the markers go and the recordings appear.
+func fakeCodex(t *testing.T) (bin, dir string) {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir = t.TempDir()
+	bin = filepath.Join(dir, "codex")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if err := os.Link(self, bin); err == nil {
+		return bin, dir
+	}
+	src, err := os.Open(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(bin, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		dst.Close()
+		t.Fatal(err)
+	}
+	if err := dst.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return bin, dir
+}

@@ -51,7 +51,6 @@ runner não é homologação de performance. A metodologia está em
 |---|---|---|---|
 | `internal/vault.TestOSKeyringRoundTrip` | `CALANGO_TEST_OS_KEYRING=1` | Runners não têm sessão de usuário com keyring desbloqueado; no Linux não há Secret Service. Um resultado ali não provaria o comportamento real. | Rodar `CALANGO_TEST_OS_KEYRING=1 go test ./internal/vault -run TestOSKeyring` numa sessão real de cada sistema (Keychain, Credential Manager, Secret Service). |
 | `scripts/signature-check.test.mjs` | `CALANGO_SIGNED_ARTIFACT=<caminho>` | A cadeia de assinatura e notarização ainda não existe. | Apontar a variável para o binário ou app assinado: `codesign --verify --strict` no macOS, `Get-AuthenticodeSignature` = `Valid` no Windows. No Linux o teste é pulado: a verificação é por checksum e assinatura destacada. |
-| `internal/harness` (testes com `fakeCodex`) | sistema diferente de Windows | O codex falso é um script `sh`. | Cobertura do harness no Windows depende de um fake multiplataforma (pendente). O encerramento de descendentes tem teste próprio no Windows, com `cmd.exe`. |
 
 ### Descendentes do CLI no Windows
 
@@ -69,9 +68,15 @@ tempo em que o `os/exec` o escreve, e o detector de corrida da matriz nativa
 `cmd.exe` no lugar do fake Codex e prova que o processo filho morre com o
 cancelamento. `TestWindowsDirectChildKillLeavesDescendant` é o controle
 negativo: matar apenas o CLI deixa o filho vivo, o que mostra que a
-assertão do teste principal não é vazia. Continua pendente apenas o fake do
-Codex multiplataforma, que faria os demais testes do harness rodarem no
-Windows.
+assertão do teste principal não é vazia.
+
+### Codex falso
+
+O fake do Codex é o próprio binário de teste do pacote `internal/harness`:
+`fakeCodex` coloca uma cópia dele chamada `codex` (`codex.exe` no Windows)
+num diretório isolado, e o `TestMain` reconhece o nome e responde como o
+CLI. Por ser Go, os testes do harness, inclusive
+`TestCodexCancellationStopsDescendants`, rodam nos três sistemas sem skip.
 
 ## Bugs encontrados pela matriz
 
@@ -92,6 +97,5 @@ Para reproduzir localmente: `go test ./... -race -count=1`, `npm run test:main -
 - Assinatura e notarização dos instaladores e do binário (macOS e Windows), com a verificação de `scripts/signature-check.test.mjs` rodando no pipeline de release.
 - Keyring real verificado em sessão de usuário de cada sistema (`CALANGO_TEST_OS_KEYRING=1`), incluindo Secret Service bloqueado no Linux.
 - Shutdown gracioso do daemon no Windows: hoje o desktop e o smoke encerram com TerminateProcess; não há sinal de console equivalente ao SIGTERM.
-- Fake do codex multiplataforma para cobrir o harness no Windows.
 - Instalação limpa, atualização e desinstalação do app Electron empacotado em cada sistema; a CI testa só o processo principal compilado, sem abrir janela.
 - Arquiteturas: `ubuntu-latest` e `windows-latest` rodam em amd64 e `macos-latest` em arm64. Linux e Windows em arm64 e macOS em amd64 continuam cobertos só pelo build cruzado do workflow `ci`.

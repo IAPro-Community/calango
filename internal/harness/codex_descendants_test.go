@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,9 +16,6 @@ import (
 // of its own, so leaving them alive would break the execution boundary of
 // issue #113.
 func TestCodexCancellationStopsDescendants(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake Codex CLI is a shell script; the Windows cleanup is covered by process_group_windows_test.go")
-	}
 	c, dir := newFakeCodex(t)
 	if err := os.WriteFile(filepath.Join(dir, "FAKE_CHILD"), nil, 0o600); err != nil {
 		t.Fatal(err)

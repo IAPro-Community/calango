@@ -5,65 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"calango/internal/gateway"
 )
-
-// fakeCodex writes a stand-in for the codex binary. Its behaviour is driven by
-// marker files in its isolated test directory, not inherited environment variables.
-// It records its argv and stdin next to itself.
-func fakeCodex(t *testing.T) (bin, dir string) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("fake codex is a shell script")
-	}
-	dir = t.TempDir()
-	script := `#!/bin/sh
-dir="$(dirname "$0")"
-case "$1" in
-login)
-  printf '%s' "$CODEX_HOME" > "$dir/login_home.txt"
-  if [ -f "$dir/FAKE_SIGNED_OUT" ]; then echo "Not logged in"; exit 1; fi
-  echo "Logged in using ChatGPT"; exit 0;;
-exec)
-  printf '%s\n' "$@" > "$dir/args.txt"
-  cat > "$dir/stdin.txt"
-  printf '%s' "$CODEX_HOME" > "$dir/home.txt"
-  printf '%s' "$CALANGO_MCP_TOKEN" > "$dir/mcp_token.txt"
-  if [ -f "$dir/FAKE_CHILD" ]; then
-    sleep 60 &
-    echo $! > "$dir/child.pid"
-    wait
-  fi
-  if [ -f "$dir/FAKE_HANG" ]; then sleep 30; fi
-  if [ -f "$dir/FAKE_EXEC_FAIL" ]; then echo "boom with secret-prompt" >&2; exit 3; fi
-  if [ -f "$dir/events.jsonl" ]; then
-    cat "$dir/events.jsonl"
-    if [ -f "$dir/FAKE_EXIT_FAIL" ]; then exit 4; fi
-    exit 0
-  fi
-  printf '%s\n' '{"type":"thread.started","thread_id":"synthetic"}'
-  printf '%s\n' '{"type":"item.completed","item":{"id":"message-1","type":"agent_message","text":"hello from fake codex"}}'
-  if [ -f "$dir/FAKE_PARTIAL" ]; then echo "secret diagnostic" >&2; exit 3; fi
-  if [ -f "$dir/FAKE_NO_USAGE" ]; then
-    printf '%s\n' '{"type":"turn.completed"}'
-  else
-    printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":7,"output_tokens":3}}'
-  fi
-  exit 0;;
-esac
-exit 2
-`
-	bin = filepath.Join(dir, "codex")
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return bin, dir
-}
 
 func newFakeCodex(t *testing.T) (*Codex, string) {
 	t.Helper()
