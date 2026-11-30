@@ -34,8 +34,18 @@ exec)
   cat > "$dir/stdin.txt"
   printf '%s' "$CODEX_HOME" > "$dir/home.txt"
   printf '%s' "$CALANGO_MCP_TOKEN" > "$dir/mcp_token.txt"
+  if [ -f "$dir/FAKE_CHILD" ]; then
+    sleep 60 &
+    echo $! > "$dir/child.pid"
+    wait
+  fi
   if [ -f "$dir/FAKE_HANG" ]; then sleep 30; fi
   if [ -f "$dir/FAKE_EXEC_FAIL" ]; then echo "boom with secret-prompt" >&2; exit 3; fi
+  if [ -f "$dir/events.jsonl" ]; then
+    cat "$dir/events.jsonl"
+    if [ -f "$dir/FAKE_EXIT_FAIL" ]; then exit 4; fi
+    exit 0
+  fi
   printf '%s\n' '{"type":"thread.started","thread_id":"synthetic"}'
   printf '%s\n' '{"type":"item.completed","item":{"id":"message-1","type":"agent_message","text":"hello from fake codex"}}'
   if [ -f "$dir/FAKE_PARTIAL" ]; then echo "secret diagnostic" >&2; exit 3; fi

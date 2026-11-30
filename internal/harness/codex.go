@@ -80,6 +80,13 @@ func (c *Codex) commandWithHome(ctx context.Context, home string, args ...string
 	}
 	// Allow only platform variables; never inherit a previous turn's token.
 	cmd.Env = sdkruntime.EnvSet(safeCLIEnv(os.Environ()), overrides, "CALANGO_MCP_TOKEN")
+	// The CLI runs in its own process group, and a canceled turn takes the
+	// whole group down: the CLI may have spawned descendants of its own.
+	configureProcessGroup(cmd)
+	cmd.Cancel = func() error {
+		killProcessGroup(cmd)
+		return nil
+	}
 	return cmd
 }
 
