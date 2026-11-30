@@ -33,6 +33,8 @@ function sources(dir: string, out: string[] = []): string[] {
 const files = sources(root);
 
 describe('Design System do Web', () => {
+  const repositoryRoot = path.resolve(root, '../../..');
+
   it('não usa cor hardcoded nas telas', () => {
     const offenders: string[] = [];
     for (const file of files) {
@@ -47,6 +49,11 @@ describe('Design System do Web', () => {
   it('usa os tokens semânticos do tema compartilhado', () => {
     const css = stripComments(readFileSync(path.join(root, 'styles.css'), 'utf8'));
     expect(css).toContain('@import "@calango/ui/styles/theme.css"');
+    expect(css).not.toContain('packages/tokens/generated/tokens.css');
+    const sharedTheme = stripComments(
+      readFileSync(path.join(repositoryRoot, 'packages/ui/src/styles/theme.css'), 'utf8'),
+    );
+    expect(sharedTheme).toContain('@import "../../../tokens/generated/tokens.css"');
     expect(css).not.toMatch(HEX);
     // Toda cor da base vem de --cl-* / --calango-*.
     for (const [, value] of css.matchAll(/(?:background|color|border-color):\s*([^;]+);/g)) {

@@ -25,7 +25,11 @@ Em divergência, preservar o contrato funcional e a implementação compartilhad
 ## Reutilização obrigatória
 
 1. Procure componente/variante no catálogo antes de construir: Button, Badge, NodePill, NavItem, ApprovalCard, StatCard, PageHeader, Card, Field, Input, Select, Textarea e cn. Dentro do desktop use o alias @ conforme ADR 0025.
-2. Web e Electron consomem @calango/ui em packages/ui; o alias @ do desktop reexporta o pacote. Não copiar arquivos para um segundo kit. Flutter consome packages/theme-flutter e tokens gerados; não transcrever CSS ou valores à mão.
+2. Web e Electron consomem @calango/ui em packages/ui; o alias @ do desktop reexporta o pacote.
+   O tema canônico `@calango/ui/styles/theme.css` importa os tokens CSS gerados, então cada
+   consumidor importa somente o tema e não repete a importação dos tokens no entrypoint.
+   Não copiar arquivos para um segundo kit. Flutter consome packages/theme-flutter e tokens
+   gerados; não transcrever CSS ou valores à mão.
 3. Componentes são independentes de IPC, HTTP, SDK e regras de negócio. Adapters/containers de tela traduzem dados e ações para props; não colocar credenciais ou política de autorização no componente.
 4. Nova variante/componente somente se os existentes forem insuficientes: justificar, adicionar ao catálogo em ambos os temas, testar e reutilizar. Usar padrões shadcn/ui, Tailwind 4, cva, cn e as dependências já aprovadas. Não instalar outro framework de UI nem aplicar reset global sem ADR.
 5. Usar tokens semânticos --cl-* sobre --calango-*; evitar hex/RGB, cor arbitrária, tipografia, espaçamento, raio ou sombra hardcoded em telas. Ajuste semântico na fonte única quando faltar token. Preservar cascade layer legacy abaixo de utilities enquanto necessário.

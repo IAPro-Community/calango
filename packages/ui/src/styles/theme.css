@@ -5,12 +5,14 @@
  *
  * Tailwind is imported without preflight so the current renderer styles keep working; they
  * live in the "legacy" layer, below the utilities, until every screen uses the kit.
- * Brand primitives come from packages/tokens (--calango-*). The semantic layer below mirrors
+ * The canonical theme imports the generated brand primitives so app entrypoints only need
+ * this stylesheet. The semantic layer below mirrors
  * the Figma "Color" (dark) and "Color Light" collections, which follow site/index.html.
  * --cl-danger-text is lighter (dark) or darker (light) than the Figma danger so red text
  * keeps WCAG AA contrast; borders keep the Figma value.
  */
 @layer theme, legacy, base, components, utilities;
+@import "../../../tokens/generated/tokens.css";
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 
