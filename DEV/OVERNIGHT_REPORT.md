@@ -32,11 +32,12 @@ A execução integrou na branch única o máximo verificável do MVP v0.2.0 sem 
 
 ## 3. Commits e PRs
 
-- Branch de integração: `integration/overnight-mvp` — 56 commits sobre `develop`, reconciliação sem divergência (`merge-base = 2557e23`).
-- PR consolidado: **#214** (título e corpo atualizados com escopo, verificações, limitações e pendências).
-- PR #213: commits absorvidos por cherry-pick, sem duplicar código já integrado.
+- Branch de integração: `integration/overnight-mvp` — 89 commits sobre `develop`, reconciliação sem divergência (`merge-base = 2557e23`); **merge por squash em `2303e5d`**.
+- PR consolidado: **#214**, mergeado na `develop` em 2026-11-30 (`2303e5d`).
+- PR #213: superseded pelo #214 (contrato corrigido para consumo único) e **fechado** com o registro do que entrou e do que foi superado.
 - PR do IAPro-SDK: ver seção 6.
-- Nenhum commit em `main`/`develop`, nenhum release, nenhuma alteração de ruleset, nenhuma branch remota nova além da de integração já existente.
+- Rodada de revisão humana sobre o PR: `CHANGES_REQUESTED` com quatro bloqueios (máscara de argumentos em listas, contrato de `failNext`, contrato de leitura repetível contra a política da #57, corrida na vaga de sessão Web). Os quatro foram corrigidos, as threads foram respondidas e fechadas, e o PR saiu de draft com **34/34 checks verdes**.
+- Nenhum commit em `main`, nenhum release, nenhuma alteração de ruleset. As branches remotas já mergeadas ou superadas foram removidas depois do merge (ver seção 10).
 
 ## 4. Verificação executada (resultados reais)
 
@@ -49,7 +50,7 @@ go test -race (approvals, mcpgw, store, api, webui, cmd) ok
 govulncheck ./...                               0 vulnerabilidades alcançáveis
 npm run contracts:check                         8/8 + SDK TS e Dart sem drift
 npm run licenses:check                          third-party licenses ok
-npm run test -w apps/web                        40 testes
+npm run test -w apps/web                        42 testes
 npm run test -w packages/ui                     39 testes
 npm run test:main -w apps/desktop               42 testes
 npm run test:renderer -w apps/desktop           70 testes
@@ -57,6 +58,19 @@ npm run quality                                 exit 0 (format, lint, contracts,
 ```
 
 CI do PR #214 no candidato com as correções de Windows: **34 checks verdes, 0 falhas** (inclui `Nativo windows-latest`, `Nativo ubuntu-latest`, `Nativo macos-latest`, `web`, `quality-gate`, `desktop`, `desktop-e2e` e `baseline de performance` nos três SOs).
+
+### Rodada de revisão humana (pós-congelamento)
+
+Os quatro bloqueios da revisão foram corrigidos e verificados localmente antes do merge:
+
+| Bloqueio | Correção | Evidência |
+|---|---|---|
+| Segredo em lista de argumentos não mascarado | `maskArgs` passa a percorrer `[]any` além de mapas | `TestSanitizeArgsMasksSecrets` com lista de objetos |
+| `failNext` não era falha única | estado limpo no match; `failRoutes` novo para falha persistente | `apps/web` 42 testes verdes |
+| Leitura repetível contra a política da #57 | entrega única com remoção condicional pelo mesmo ciphertext e `key_version`; `Results.Read` deixou de ser exportada | `TestConcurrentConsumeDeliversOnce`, `TestResultSurvivesRestartWithoutRepeatingWrite`, `TestCorruptStoredResultIsUnavailableWithoutRepeatingWrite` |
+| Corrida na última vaga de sessão Web | reserva antes do pareamento, devolução em falha e revogação do dispositivo órfão | `TestWebSessionReservationIsRaceFree` |
+
+Também foi corrigida a preparação do job `desktop-linux-package`, que falhava por rede do runner: o `apt-get update` do contêiner saía com código 0 mesmo sem índice baixado, e a imagem base não traz o pacote de certificados. A preparação passa a conferir o candidato de `curl`, a copiar o conjunto de CA do runner para o lugar canônico e a tentar as fontes em HTTPS e no espelho alternativo. As duas imagens continuam instalando, atualizando, subindo o daemon, conferindo licenças e removendo o pacote.
 
 Evidência runtime independente (binário real, data dir e vault descartáveis): `/healthz` 200; sem token 401; com token 200; `POST /v1/web/session` 201 com cookie `HttpOnly; SameSite=Strict`; rota privilegiada por cookie 403; escrita sem CSRF 403; `Origin` externo 403; `/web/` 200 com CSP `default-src 'self'; frame-ancestors 'none'`, `nosniff` e `X-Frame-Options: DENY`; token ausente do log do daemon; após restart, cookie invalidado (401) e token local preservado (200).
 
@@ -92,7 +106,7 @@ Pin consumido pelo Calango: `github.com/IAPro-Community/IAPro-SDK v0.0.0-2026112
 
 ## 8. Pendências de homologação humana
 
-1. Revisão humana do diff e do PR #214 (nenhum merge foi feito por agente).
+1. Revisão humana do diff e do PR #214 — **concluída**: a revisão bloqueante foi respondida commit a commit, as quatro threads foram fechadas e o CI do HEAD final ficou com 34/34 checks verdes. A aprovação humana cobre a sessão Web e a persistência cifrada dos resultados; ela não cobre os aceites de #175/#188, TLS no nó, isolamento entre participantes nem provider real.
 2. Captura de screenshot real do catálogo e das telas Web (dark e solar, 390/768/1440, teclado) para fechar o gate de #175.
 3. E2E com navegador real (login, revogação, reconexão, streaming, aprovação) — #187/#188.
 4. Teste de isolamento entre duas pessoas/instâncias (#204).
@@ -107,10 +121,22 @@ Limitação de empacotamento: `deploy/Dockerfile.node` compila o binário a part
 
 ## 9. Próximas atividades estritamente necessárias para o piloto
 
-1. Mergear o PR #214 em `develop` (autorização do mantenedor) e fechar o #213 absorvido.
-2. Rodar o E2E Web com navegador real e anexar as evidências de #188.
-3. Capturar os screenshots de #175 e obter o aceite de styleguide.
-4. Provisionar o nó de referência com TLS e validar o cookie `Secure` + CSP com domínio fixo.
-5. Fechar o isolamento por participante com duas instâncias e teste negativo.
-6. Integrar o PR do IAPro-SDK e atualizar o pin do Calango após o merge do SDK.
-7. Executar uma sessão autorizada com provider real e registrar custo/consumo sanitizado.
+1. ~~Mergear o PR #214 em `develop`~~ — **feito** (`2303e5d`); o #213 foi fechado como superado.
+2. Revogar o dispositivo `web` no logout e no prune, podar entradas do `failureLimiter` e registrar que o limite de 256 KiB é medido no conteúdo bruto (achados não bloqueantes da revisão de segurança).
+3. Rodar o E2E Web com navegador real e anexar as evidências de #188.
+4. Capturar os screenshots de #175 e obter o aceite de styleguide.
+5. Provisionar o nó de referência com TLS e validar o cookie `Secure` + CSP com domínio fixo.
+6. Fechar o isolamento por participante com duas instâncias e teste negativo.
+7. Integrar o PR do IAPro-SDK e atualizar o pin do Calango após o merge do SDK.
+8. Executar uma sessão autorizada com provider real e registrar custo/consumo sanitizado.
+
+
+## 10. Reconciliação do repositório (branch, worktree e resgate)
+
+**Estado do `origin` após o merge:** restam apenas `main`, `develop` e `docs/1-ondas-entrega` (PR #190, decisão de governança do PO em aberto). Foram removidas 53 branches remotas já mergeadas ou superadas, depois de uma auditoria que comparou, arquivo a arquivo, o conteúdo de cada branch com o histórico da `develop`. As cópias dos ponteiros foram guardadas em um bundle local (`/tmp/opencode/calango-remote-backup-20261130.bundle`) antes da remoção.
+
+**Branches locais:** 40 → 9. As 31 removidas eram `reso/*`, `res-feat/*`, `res-fix/*`, `verify/*`, `probebr/*` e remanescentes de issues antigas; nenhuma tinha commit exclusivo (verificado com `git rev-list <branch> --not --all`). Sobraram as branches com trabalho vivo: `develop`, `main`, `docs/1-ondas-entrega`, `integration/overnight-mvp` (histórico do candidato), `overnight/a-core|b-web|c-sdk` (recortes da execução), a branch de resgate e `salvage/main-local-20261130` (arquivo do estado que estava solto no checkout).
+
+**Worktrees:** o checkout principal saiu de `main` sujo e passou para `develop` limpo (`/projetos/kiver/calango` @ `2557e23` → `2303e5d`); 24 entradas de worktree mortas foram podadas.
+
+**Resgate do estado solto:** as 16 modificações não commitadas do checkout principal foram preservadas em `salvage/main-local-20261130` e reavaliadas arquivo a arquivo contra a `develop`. O que já tinha entrado por outra via foi descartado (leitura de volta do agente, `MkdirAll` do home do Maestro, correção do log do agendador, classificação de "modelo não suportado" feita pelo SDK) e o bump de `vite` foi deixado de fora, por ser ruído de dependência. O que era único entrou na branch de resgate: código de erro `model_not_supported`, tolerância a aviso do npm na consulta de versões e asserções de conta devolvida na criação e substituição de agente.
