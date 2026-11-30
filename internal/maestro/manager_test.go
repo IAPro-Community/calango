@@ -324,6 +324,18 @@ func TestRegistryCreatesRootBeforeFirstQuery(t *testing.T) {
 	}
 }
 
+// TestRegistryIgnoresNpmWarningsBeforeTheAnswer proves a warning printed before the JSON
+// answer does not abort the update check: npm writes deprecation notices to stdout, and
+// parsing the whole output as one document failed on them.
+func TestRegistryIgnoresNpmWarningsBeforeTheAnswer(t *testing.T) {
+	runner := &dirRunner{out: []byte("npm warn config production Use `--omit=dev` instead.\n[\"1.1.1\",\"1.2.0\"]\n")}
+	root := filepath.Join(t.TempDir(), "maestro")
+	versions, err := npmRegistry{runner: runner, root: root}.Versions(context.Background())
+	if err != nil || len(versions) != 2 || versions[0] != "1.1.1" || versions[1] != "1.2.0" {
+		t.Fatalf("versions=%v err=%v", versions, err)
+	}
+}
+
 // TestHelperProcess stands in for npm in TestExecRunnerReturnsOnlyStdout.
 func TestHelperProcess(t *testing.T) {
 	if os.Getenv("MAESTRO_HELPER_PROCESS") != "1" {

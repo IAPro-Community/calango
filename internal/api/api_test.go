@@ -264,6 +264,11 @@ func TestAgentLifecycleThroughHTTP(t *testing.T) {
 	if agent.RunOn != "pc" || agent.Approval != "sensitive" {
 		t.Fatalf("defaults run_on=%q approval_level=%q, want pc and sensitive", agent.RunOn, agent.Approval)
 	}
+	// The store fills the account key of each chain step; the answer must name it, or
+	// the desktop shows an account the person did not choose.
+	if !strings.Contains(created.Body.String(), `"account":"anthropic/default"`) {
+		t.Fatalf("created agent did not name the provider account: %s", created.Body.String())
+	}
 
 	path := "/v1/agents/" + agent.ID
 	expectStatus(t, call(t, h, http.MethodGet, path, testToken, ""), http.StatusOK)
@@ -273,6 +278,9 @@ func TestAgentLifecycleThroughHTTP(t *testing.T) {
 	expectStatus(t, replaced, http.StatusOK)
 	if !strings.Contains(replaced.Body.String(), `"name":"Calango 2"`) {
 		t.Fatalf("replace did not change name: %s", replaced.Body.String())
+	}
+	if !strings.Contains(replaced.Body.String(), `"account":"anthropic/default"`) {
+		t.Fatalf("replaced agent did not name the provider account: %s", replaced.Body.String())
 	}
 
 	list := call(t, h, http.MethodGet, "/v1/agents", testToken, "")
