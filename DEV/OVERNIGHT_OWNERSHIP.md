@@ -52,3 +52,4 @@ Somente o coordenador integra na branch remota consolidada (PR #214).
 
 - Go: usar `GOCACHE=/tmp/opencode/gocache` (o cache padrão do usuário pertence ao root e falha com "permission denied"); usar `GOFLAGS=-buildvcs=false` se houver erro de VCS stamping.
 - Baseline da base `3a681a3`: `go test ./... -count=1` verde em todos os pacotes, exceto `internal/pty` (`TestSessionEnvironmentHasNoSecrets`), que exige `TERM` no ambiente — falha de ambiente pré-existente, não de código.
+- Causa real da falha de `internal/pty` neste host: `~/.local/bin/env` é um wrapper em shell (ajusta `PATH` e sai com 0) e precede `/usr/bin/env` no `PATH`, então o comando `env` do teste não imprime o ambiente do terminal. Não é defeito do repositório e não exige alteração de código; o CI nativo do PR #214 executa esse job com `TERM` e ambiente próprios, passando.
