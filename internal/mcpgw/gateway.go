@@ -44,6 +44,9 @@ var remoteNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // rememberTool is the built-in tool that saves a memory of the turn's agent.
 const rememberTool = "memory_save"
 
+// approvalResultTool reads an existing connector approval without dispatching it.
+const approvalResultTool = "approval_result"
+
 type turnKey struct{}
 
 // turn is the authority of one model run.
@@ -267,6 +270,22 @@ func (g *Gateway) buildServer(ctx context.Context, t turn) *mcp.Server {
 		g.logger.Warn("mcp grants unavailable", "agent", t.agentID, "error", err)
 		return srv
 	}
+	for _, grant := range grants {
+		if grant.Access == core.AccessWrite {
+			srv.AddTool(&mcp.Tool{
+				Name:        approvalResultTool,
+				Description: "Check an existing connector approval from this run. Never repeats the external action.",
+				InputSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"approval_id": map[string]any{"type": "string"},
+					},
+					"required": []string{"approval_id"},
+				},
+			}, g.approvalResult(t))
+			break
+		}
+	}
 	conns, err := g.cfg.Tools.List(ctx, t.ownerID)
 	if err != nil {
 		g.logger.Warn("mcp connectors unavailable", "error", err)
@@ -348,6 +367,40 @@ func (g *Gateway) remember(t turn) mcp.ToolHandler {
 	}
 }
 
+// approvalResult only reads a receipt under the active turn's authority.
+func (g *Gateway) approvalResult(t turn) mcp.ToolHandler {
+	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var in struct {
+			ID string `json:"approval_id"`
+		}
+		if err := json.Unmarshal(req.Params.Arguments, &in); err != nil || in.ID == "" {
+			return errorResult("approval_result needs an approval_id"), nil
+		}
+		ap, err := g.cfg.Approvals.Get(ctx, t.ownerID, in.ID)
+		if err != nil || ap.AgentID != t.agentID || ap.RunID != t.runID || ap.Action.Kind != core.ActionConnectorWrite {
+			return errorResult("approval unavailable in this run"), nil
+		}
+		_, rest, ok := strings.Cut(ap.Action.Target, "/")
+		connID, _, bound := strings.Cut(rest, "/")
+		if !ok || !bound || g.checkGrant(ctx, t.ownerID, t.agentID, connID, false) != nil {
+			return errorResult("approval unavailable in this run"), nil
+		}
+		if res, done := g.settled(ap); done {
+			return res, nil
+		}
+		return unsettledResult(ap), nil
+	}
+}
+
+// unsettledResult distinguishes awaiting a decision from awaiting a receipt.
+// Both cases must forbid replay of the original tool call.
+func unsettledResult(ap core.Approval) *mcp.CallToolResult {
+	if ap.Status == core.ApprovalPending {
+		return textResult("Approval " + ap.ID + " is still pending. Do not repeat this call; check approval_result instead.")
+	}
+	return textResult("Approval " + ap.ID + " has no final receipt yet. Do not repeat this call; check approval_result instead.")
+}
+
 // callWithApproval requests an approval for the exact arguments and waits for the
 // decision, up to the wait window. The tool result is returned by the approval's
 // executor, which stores it under the approval ID.
@@ -387,7 +440,7 @@ func (g *Gateway) await(ctx context.Context, ownerID, approvalID string) *mcp.Ca
 		case <-ctx.Done():
 			return errorResult("the call was cancelled; approval " + approvalID + " is still recorded")
 		case <-timer.C:
-			return textResult("Approval " + approvalID + " is still pending. Do not repeat this call; the person has not decided yet.")
+			return unsettledResult(ap)
 		case <-ticker.C:
 		}
 	}
