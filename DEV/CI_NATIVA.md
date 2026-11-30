@@ -88,7 +88,7 @@ Os testes de vault com keyring falso (`internal/vault/keys_test.go`, `bootstrap_
 
 - **Resumo do job:** cada `Nativo <runner>` escreve no resumo da execução uma tabela com o resultado de cada etapa, a contagem de testes Go (passaram, falharam, pulados), a lista de falhas, cada teste pulado com o motivo e a tabela do smoke do daemon.
 - **Artefatos:** `ci-nativa-<runner>` guarda `go-test.json` (saída completa de `go test -json`) e `smoke.md`, por 30 dias.
-- **Gate:** o job `ci-nativa-gate` falha se qualquer plataforma obrigatória falhar. Para impedir a promoção de um build com regressão, os mantenedores precisam marcar `ci-nativa-gate` como check obrigatório no ruleset de `develop` e `main`, ao lado do `quality-gate`. Essa configuração do GitHub é feita e verificada à parte (GOVERNANCE.md).
+- **Gate:** o job `ci-nativa-gate` falha se qualquer plataforma obrigatória falhar. O check `ci-nativa-gate` é obrigatório no ruleset de `develop` (`develop-gate`) e de `main` (`frozen-main`), ao lado do `quality-gate`, com `strict_required_status_checks_policy` ligado: um build não é promovido com regressão em qualquer das três plataformas. A configuração foi aplicada pela API do GitHub em 30/11/2026 e verificada pela leitura de volta dos dois rulesets (checks: `quality-gate`, `ci-nativa-gate`).
 
 Para reproduzir localmente: `go test ./... -race -count=1`, `npm run test:main -w apps/desktop` e `node scripts/daemon-smoke.mjs`. O resumo dos testes Go sai com `go test ./... -json > go-test.json; node scripts/go-test-summary.mjs go-test.json`.
 
