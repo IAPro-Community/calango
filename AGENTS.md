@@ -6,7 +6,7 @@ Assistente pessoal com core Go, desktop Electron, mobile Flutter e execução em
 
 1. Leia GOVERNANCE.md e CONTRIBUTING.md.
 2. Leia issue atribuída, critérios, dependências e PRs.
-3. Consulte DEV/INDEX.md, arquitetura, ADRs e especificações do módulo relevante.
+3. Consulte DEV/INDEX.md, arquitetura, ADRs e especificações do módulo relevante. Para qualquer interface, leia e aplique DESIGN.md antes de codificar.
 4. Confirme Ready e responsável humano. Use branch da issue a partir da develop e worktree isolada por sessão; PR para develop. Promoção develop → main por PR humano. Não carregue todo DEV/ nem assuma trabalho alheio.
 
 ## Regras obrigatórias
@@ -17,6 +17,7 @@ Assistente pessoal com core Go, desktop Electron, mobile Flutter e execução em
 - Binário calango em cmd/calango; clientes não executam agentes, acessam a API.
 - Chamadas de modelo passam pelo gateway com orçamento e registro de custo.
 - Ações sensíveis exigem aprovação; segredos nunca vão ao cliente ou logs.
+- Toda mudança visual deve usar o Design System oficial conforme [DESIGN.md](DESIGN.md); não criar kit paralelo nem dispensar os gates de interface.
 - Migrações imutáveis; novas decisões arquiteturais exigem ADR.
 - Commit/push/PR somente com autorização delegada na branch da issue. Nunca push direto na main ou develop, autoaprovação, bypass, merge ou publicação autônoma.
 - AGPL-3.0, CLA, verificação de licenças antes de adicionar dependências.

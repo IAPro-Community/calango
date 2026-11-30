@@ -2,6 +2,9 @@
 
 ## Entrega e design
 
+- [DESIGN.md — contrato obrigatório de interface](../DESIGN.md)
+- [Plano executável overnight do MVP](OVERNIGHT_MVP.md)
+
 - [Ondas de entrega e sprints](ONDAS_DE_ENTREGA.md)
 - [Styleguide e catálogo executável](STYLEGUIDE.md)
 - [Replicar o fluxo em outro projeto](REPLICAR_FLUXO.md)
