@@ -27,11 +27,28 @@ O script:
    nearest-rank sobre N amostras (padrão 50);
 5. mede a **memória RSS de pico** do processo (`VmHWM` no Linux, `ps rss` nos
    demais sistemas) e o **tamanho do binário** em bytes;
-6. imprime um JSON com ambiente (sistema, Node, Go, SHA do commit, CPU),
-   hash SHA-256 do binário e todas as medições.
+6. mede o **tempo de CPU** consumido pelo processo (`/proc/<pid>/stat` no Linux,
+   `ps -o time=` nos demais, `null` onde a plataforma não expõe) e o **tamanho
+   do banco** (soma dos arquivos do data dir, incluindo journal e WAL);
+7. mede os **cenários autenticados** que tocam o SQLite:
+   `POST /v1/provider-accounts` (uma conta, sem credencial), escritas de
+   `POST /v1/agents`, `POST /v1/conversations` e a leitura de
+   `GET /v1/agents` e `GET /v1/conversations/{id}/messages`, com p50 e p95 de
+   cada um;
+8. mede **tarefas paralelas**: requisições `GET /v1/agents` simultâneas, com o
+   tempo total da janela e a distribuição de latência por requisição;
+9. mede a **reconexão**: abre o WebSocket de eventos, fecha e abre de novo,
+   medindo o segundo handshake;
+10. imprime um JSON com ambiente (sistema, Node, Go, SHA do commit, CPU),
+    hash SHA-256 do binário e todas as medições.
 
 O arquivo JSON é a evidência: ele deve ser anexado à issue junto com o
 ambiente. Medições de máquinas diferentes não são comparáveis entre si.
+
+O benchmark não chama provider: um turno de modelo exigiria credencial e
+custaria orçamento, e um número fabricado não seria reproduzível. Por isso
+o primeiro token e a conversa longa com texto do modelo continuam fora
+deste script (ver "O que ainda falta").
 
 ## Baseline local medido (não é homologação)
 
@@ -46,6 +63,25 @@ Medido em 30/11/2026 nesta máquina de desenvolvimento (Linux x64, AMD EPYC
 | Latência `/healthz` p50 | 0,731 ms |
 | Latência `/healthz` p95 | 2,453 ms |
 | RSS de pico | 23.772 KiB |
+
+Medição mais recente, sobre a `develop` com o SDK `7ff06ee` (20 amostras,
+mesma máquina):
+
+| Métrica | Valor |
+|---|---|
+| Tamanho do binário | 22.739.983 bytes |
+| Cold start até `/healthz` | 33 ms |
+| Latência `/healthz` p50 / p95 | 0,764 ms / 2,042 ms |
+| RSS de pico | 26.996 KiB |
+| CPU do daemon durante a medição | 90 ms |
+| Tamanho do banco após o cenário | 801.320 bytes |
+| `POST /v1/agents` p50 / p95 | 1,225 ms / 1,540 ms |
+| `GET /v1/agents` p50 / p95 | 1,567 ms / 3,276 ms |
+| `POST /v1/conversations` p50 / p95 | 2,338 ms / 4,265 ms |
+| `GET .../messages` p50 / p95 | 0,853 ms / 1,039 ms |
+| 20 leituras em paralelo: janela total | 25,609 ms |
+| Latência por leitura em paralelo p50 / p95 | 18,275 ms / 21,867 ms |
+| Reconexão do WebSocket de eventos | 1,664 ms |
 
 Uma medição anterior, com o go-sdk MCP v1.4.1, mediu 21.390.474 bytes, 122 ms
 de cold start, p50 0,722 ms, p95 16,585 ms e 23.212 KiB de RSS no mesmo
@@ -65,13 +101,22 @@ homologação de performance.
 
 ## O que ainda falta para fechar #126
 
-- Cenários de primeiro token, conversa longa, tarefas paralelas e reconexão
-  exigem provider fake e um cliente da API; dependem da instrumentação de
-  streaming da Web (#205).
-- p50/p95 de conversa longa, consumo de CPU e tamanho do banco ainda não têm
-  cenário automatizado.
-- Limiares de regressão dependem de uma segunda medição em máquina
-  controlada; até lá, o baseline serve para comparação, não como gate.
+- **Primeiro token e conversa longa com texto do modelo:** exigem um provider
+  real ou um fake no daemon. O adaptador do Anthropic aceita uma URL base
+  própria, mas o daemon fixa `anthropic.DefaultBaseURL` e não expõe uma
+  variável para apontá-la a um servidor de teste; sem isso, o cenário
+  chamaria o provider de verdade. Falta essa opção de configuração (com
+  trava de segurança: só loopback) e o cliente que mede o primeiro token.
+- **Tokens medidos e estimados:** o ledger só os preenche depois de um turno
+  real. O caminho do gateway já é coberto por teste
+  (`TestCallMarksEstimatedTokensAsEstimatedCost`,
+  `TestCallChargesTheEstimateWhenTheProviderReportsNothing`), mas não por
+  medição.
+- **Limiares de regressão:** dependem de uma segunda medição em máquina
+  controlada. Até lá, o baseline serve para comparação, não como gate. Os
+  números acima são de uma máquina com muita carga externa (o load average
+  passou de 50 durante a medição), o que explica o p95 alto das leituras
+  em paralelo.
 
 ## Plataformas
 
