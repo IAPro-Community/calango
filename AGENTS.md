@@ -12,6 +12,7 @@ Assistente pessoal com core Go, desktop Electron, mobile Flutter e execução em
 ## Regras obrigatórias
 
 - Código original: agentes.chat é referência somente de leitura; não copiar código, textos, testes ou assets. ADR 0006.
+- IAPro-SDK e Nexus: nunca replicar no host lógica que é (ou deve ser) do SDK ou do Nexus; consumir via interface pública e propor patches em DEV/SDK_PATCH_PROPOSALS.md. Regra completa em DEV/REGRAS_SDK_NEXUS.md.
 - Maestro: consumir pacote npm oficial (ADR 0009), sem copiar repositório; manter NOTICE.
 - AgenticOS: somente módulos autorizados no ADR 0011, reescritos em Go/TS/Dart com atribuição; preservar NOTICE e third_party/agenticos/.
 - Binário calango em cmd/calango; clientes não executam agentes, acessam a API.
