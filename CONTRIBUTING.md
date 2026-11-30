@@ -14,8 +14,6 @@ O idioma operacional é **português brasileiro**: issues, PRs, revisões, descr
 4. Resolva conversas e aguarde o quality-gate. A revisão humana na develop é opcional. Mantenedor integra tarefas por squash na develop; branch temporária removida após merge. Promoção develop → main por PR com quality-gate, revisão humana independente após o último push e merge commit; preservar develop, sincronizar hotfixes da main. Nunca push direto nas branches permanentes.
 5. Use Refs #N para entregas parciais e Closes #N somente quando o merge satisfaz todos os critérios; caso contrário encerre após validação.
 
-Para promover uma versão à main, siga o [guia de publicação de releases](DEV/RELEASE.md).
-
 O TODO V1 e roadmap antigos são referências históricas até migração completa. Não assumir atividades sem coordenação.
 
 Para promover uma versão à main, siga o [guia de publicação de releases](DEV/RELEASE.md).
