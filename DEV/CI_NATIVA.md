@@ -8,9 +8,9 @@ Issue #120. Workflow: `.github/workflows/ci-nativa.yml`. Complementa o workflow 
 
 | Runner | Obrigatório | Go | Node |
 |---|---|---|---|
-| `ubuntu-latest` | sim | versão do `go.mod` | 22.12.0 (piso de `engines.node`) |
-| `windows-latest` | sim | versão do `go.mod` | 22.12.0 |
-| `macos-latest` | sim | versão do `go.mod` | 22.12.0 |
+| `ubuntu-latest` | sim | 1.25.0 (versão do `go.mod`) | 22.12.0 (piso de `engines.node`) |
+| `windows-latest` | sim | 1.25.0 (versão do `go.mod`) | 22.12.0 |
+| `macos-latest` | sim | 1.25.0 (versão do `go.mod`) | 22.12.0 |
 
 Cada plataforma é um job `Nativo <runner>` com `fail-fast: false`: uma falha não cancela as outras, e o resultado de cada sistema fica visível. O campo `obrigatoria` da matriz permite rebaixar uma plataforma para informativa (`continue-on-error`) sem mexer no gate; hoje as três são obrigatórias.
 
@@ -23,6 +23,15 @@ Cada plataforma é um job `Nativo <runner>` com `fail-fast: false`: uma falha n�
 5. `node --test scripts/signature-check.test.mjs`: verificação de assinatura, pulada sem artefato assinado.
 
 O checkout desativa `core.autocrlf` para que o Windows receba os arquivos com LF, como nos outros sistemas.
+
+### Job de baseline de performance
+
+O job `performance-baseline` roda `node scripts/performance-baseline.mjs` nas três
+plataformas e publica o JSON como artefato `performance-baseline-<runner>`. Ele
+mede cold start, latência do endpoint trivial, RSS de pico e tamanho do
+binário. É `continue-on-error` e não entra no gate `ci-nativa-gate`: medição de
+runner não é homologação de performance. A metodologia está em
+`DEV/PERFORMANCE_BASELINE.md`.
 
 ### Smoke do daemon
 
