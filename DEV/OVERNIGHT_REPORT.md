@@ -32,7 +32,7 @@ A execução integrou na branch única o máximo verificável do MVP v0.2.0 sem 
 
 ## 3. Commits e PRs
 
-- Branch de integração: `integration/overnight-mvp` — 37+ commits sobre `develop`, reconciliação sem divergência (`merge-base = 2557e23`).
+- Branch de integração: `integration/overnight-mvp` — 56 commits sobre `develop`, reconciliação sem divergência (`merge-base = 2557e23`).
 - PR consolidado: **#214** (título e corpo atualizados com escopo, verificações, limitações e pendências).
 - PR #213: commits absorvidos por cherry-pick, sem duplicar código já integrado.
 - PR do IAPro-SDK: ver seção 6.
@@ -44,18 +44,33 @@ A execução integrou na branch única o máximo verificável do MVP v0.2.0 sem 
 go build ./...                                  OK
 go vet ./...                                    OK
 gofmt -l cmd internal                           (vazio)
-go test ./... -count=1                          todos os pacotes ok
-go test -race (approvals, mcpgw, store, api, cmd) ok
+go test ./... -count=1                          29 pacotes ok
+go test -race (approvals, mcpgw, store, api, webui, cmd) ok
 govulncheck ./...                               0 vulnerabilidades alcançáveis
 npm run contracts:check                         8/8 + SDK TS e Dart sem drift
 npm run licenses:check                          third-party licenses ok
-npm run test -w apps/web                        35 testes
+npm run test -w apps/web                        40 testes
 npm run test -w packages/ui                     39 testes
+npm run test:main -w apps/desktop               42 testes
 npm run test:renderer -w apps/desktop           70 testes
-npm run quality                                 format, lint, contracts, licenses, typecheck, testes e build
+npm run quality                                 exit 0 (format, lint, contracts, licenses, typecheck, web:build, go, desktop, web e ui)
 ```
 
+CI do PR #214 no candidato com as correções de Windows: **34 checks verdes, 0 falhas** (inclui `Nativo windows-latest`, `Nativo ubuntu-latest`, `Nativo macos-latest`, `web`, `quality-gate`, `desktop`, `desktop-e2e` e `baseline de performance` nos três SOs).
+
 Evidência runtime independente (binário real, data dir e vault descartáveis): `/healthz` 200; sem token 401; com token 200; `POST /v1/web/session` 201 com cookie `HttpOnly; SameSite=Strict`; rota privilegiada por cookie 403; escrita sem CSRF 403; `Origin` externo 403; `/web/` 200 com CSP `default-src 'self'; frame-ancestors 'none'`, `nosniff` e `X-Frame-Options: DENY`; token ausente do log do daemon; após restart, cookie invalidado (401) e token local preservado (200).
+
+## 4b. Revisões cruzadas entre os recortes
+
+Foram feitas três revisões cruzadas, todas com achados reais e correções aplicadas antes do congelamento:
+
+| Revisão | Revisor → alvo | Veredito | Achados corrigidos |
+|---|---|---|---|
+| Persistência, atomicidade, efeito único | C → núcleo do A | APROVADO COM RESSALVAS | dedupe de intenção por `(run, digest, target)` (ALTA), `Sweep` de pendências no boot/ticker, rotação tolerante a envelope ilegível, limite de resultado antes de serializar, CAS por `key_version`, `recover` no dispatch |
+| Autorização do Web (#204) | A → Web do B | APROVADO COM RESSALVAS | `POST /v1/agents` removido da allowlist (criava agente `trusted` sem gate), `POST /v1/routines` incluído (a tela usava a rota e recebia 403), `theme-boot.js` servido como JS, CSRF no logout, limitador de login separado, CSP e `Secure` endurecidos |
+| Estados de aprovação e UX | B → núcleo do A | APROVADO COM RESSALVAS | `args` mascarados na resposta (segredo em argumento não chega à tela), `seq`/`digest`/`decided_at`/`expires_at` no contrato e no OpenAPI, `outcome_reason` sanitizado e limitado |
+
+As sondagens foram executadas em binário real com data dir/vault descartáveis (63 requisições no Web, incluindo traversal, CSRF, `Origin`, WebSocket, revogação e rate limit), não apenas por leitura de código.
 
 ## 5. Aderência ao Design System
 
@@ -85,6 +100,10 @@ Pin consumido pelo Calango: `github.com/IAPro-Community/IAPro-SDK v0.0.0-2026112
 6. Execução com provider real autorizado (Codex/Anthropic), com orçamento e perfil dedicados.
 7. Execução dos runners nativos e do smoke de assinatura fora deste ambiente (#120).
 8. Piloto de 7 dias com 5 pessoas — **não** simulado nesta execução.
+
+Limitação técnica registrada: no Windows, o encerramento de descendentes do CLI é feito por varredura da árvore de PIDs a partir do callback de cancelamento (o `Start` pertence ao SDK, o que impedia armar um job object sem corrida de dados detectada por `-race`). Um processo que se desliga da árvore escapa — a mesma limitação do grupo POSIX. O job object sem corrida está implementado no IAPro-SDK (PR #19), onde o SDK é dono do `Start`, e passa a valer quando o pin do Calango for atualizado após o merge.
+
+Limitação de empacotamento: `deploy/Dockerfile.node` compila o binário a partir do contexto; os assets do Web são gitignorados, então a imagem só embute a UI real quando `npm run web:build` roda antes do build Docker. Os workflows de imagem já fazem isso; um `docker build` a partir de clone limpo, sem esse passo, entrega a página de placeholder.
 
 ## 9. Próximas atividades estritamente necessárias para o piloto
 
