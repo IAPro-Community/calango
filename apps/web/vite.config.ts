@@ -13,6 +13,10 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2022',
     sourcemap: false,
+    // Nada vira data: URI. O daemon serve o cliente com font-src 'self': uma fonte
+    // embutida no CSS seria bloqueada pelo navegador e o texto cairia na fonte do
+    // sistema. Os arquivos ficam em /web/assets/, na mesma origem.
+    assetsInlineLimit: 0,
   },
   server: {
     port: 5174,

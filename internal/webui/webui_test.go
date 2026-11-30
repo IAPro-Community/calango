@@ -40,8 +40,49 @@ func TestServesIndexWithSecurityHeaders(t *testing.T) {
 	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Fatalf("X-Content-Type-Options = %q", got)
 	}
-	if strings.Contains(csp, "ws:") {
+	if strings.Contains(csp, "ws:;") || strings.Contains(csp, "ws: ") {
 		t.Fatalf("CSP still allows any WebSocket: %q", csp)
+	}
+}
+
+// TestConnectSrcNamesOnlyThisHost proves the WebSocket exception is limited to the host
+// that served the page: same host, same port, never a wildcard and never another host.
+func TestConnectSrcNamesOnlyThisHost(t *testing.T) {
+	h := testHandler()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = "calango.example:7317"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	csp := rec.Header().Get("Content-Security-Policy")
+	for _, want := range []string{"ws://calango.example:7317", "wss://calango.example:7317"} {
+		if !strings.Contains(csp, want) {
+			t.Fatalf("CSP %q misses %q", csp, want)
+		}
+	}
+	if strings.Contains(csp, "ws://*") || strings.Contains(csp, "ws:;") {
+		t.Fatalf("CSP opens the WebSocket to any host: %q", csp)
+	}
+	if strings.Contains(csp, "ws:;") {
+		t.Fatalf("CSP opens the WebSocket scheme: %q", csp)
+	}
+}
+
+// TestConnectSrcIgnoresAForeignHost proves a hostile Host header cannot inject sources
+// into the policy.
+func TestConnectSrcIgnoresAForeignHost(t *testing.T) {
+	h := testHandler()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = "evil.example script-src *"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	csp := rec.Header().Get("Content-Security-Policy")
+	if strings.Contains(csp, "evil.example") || strings.Contains(csp, "script-src *") {
+		t.Fatalf("the Host header leaked into the CSP: %q", csp)
+	}
+	if !strings.Contains(csp, "connect-src 'self'") {
+		t.Fatalf("CSP %q lost the same-origin connect-src", csp)
 	}
 }
 

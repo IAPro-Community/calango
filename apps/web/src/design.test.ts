@@ -80,6 +80,14 @@ describe('Design System do Web', () => {
     }
   });
 
+  it('não embute assets como data: URI (o CSP do daemon bloqueia data: em font-src)', () => {
+    // O daemon serve o cliente com font-src 'self'. Uma fonte embutida no CSS como
+    // data: URI é bloqueada pelo navegador e o texto cai na fonte do sistema. O build
+    // precisa manter assetsInlineLimit em 0 para que tudo vire arquivo em /web/assets/.
+    const config = readFileSync(path.join(root, '..', 'vite.config.ts'), 'utf8');
+    expect(config).toContain('assetsInlineLimit: 0');
+  });
+
   it('declara as chaves usadas como MessageKey', () => {
     // Um typo em t('...') quebra o typecheck; este teste garante que as chaves usadas nos
     // testes também existem no catálogo.

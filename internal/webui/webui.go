@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -21,19 +22,41 @@ var assets embed.FS
 
 // securityPolicy is the CSP of the web client. Scripts are only same-origin files, no
 // inline script is needed (the theme boot is an external file); style allows inline
-// attributes because the screens set a few widths. Connect is 'self' only: the client
-// talks to its own origin, and CSP 3 counts a same-host WebSocket (ws://<host>) as 'self'.
-// If a browser in the pilot does not, add the exact ws://host origin here (WEB_PILOTO §2).
+// attributes because the screens set a few widths; font-src has no data: because the
+// build keeps every font as a file (nothing is inlined as a data URI).
 const securityPolicy = "default-src 'self'; " +
 	"script-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data:; " +
 	"font-src 'self'; " +
-	"connect-src 'self'; " +
 	"frame-ancestors 'none'; " +
 	"base-uri 'none'; " +
 	"form-action 'self'; " +
-	"object-src 'none'"
+	"object-src 'none'; "
+
+// hostPattern accepts only what a Host header may carry: letters, digits, dots, dashes,
+// colons (port) and brackets (IPv6). The value goes into the CSP header, so anything
+// else is dropped instead of being written into the policy.
+var hostPattern = regexp.MustCompile(`^[A-Za-z0-9.\-:\[\]]+$`)
+
+// contentSecurityPolicy builds the policy of the request, with the connect-src of this
+// very host (see connectSources).
+func contentSecurityPolicy(r *http.Request) string {
+	return securityPolicy + "connect-src " + connectSources(r) + "; "
+}
+
+// connectSources returns the connect-src of the request. 'self' covers the same-origin
+// API and, per CSP 3, the same-host WebSocket. Some browsers (notably older WebKit) do
+// not match a ws: URL against 'self', so the explicit ws:/wss: origin of this very host
+// is added: the same host and port the page came from, never another one.
+func connectSources(r *http.Request) string {
+	sources := "'self'"
+	host := r.Host
+	if host == "" || !hostPattern.MatchString(host) {
+		return sources
+	}
+	return sources + " ws://" + host + " wss://" + host
+}
 
 // notBuiltPage is served until the web client is built. It is a plain page, not a mock of
 // the product: pretending the UI exists would hide a broken build.
@@ -59,7 +82,7 @@ func handlerFor(embedded fs.FS) http.Handler {
 		dist = nil
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", securityPolicy)
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy(r))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
