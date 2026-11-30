@@ -51,14 +51,22 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 fail() { echo "FALHOU: $*" >&2; exit 1; }
 
-# O espelho do apt pode falhar de forma transitória no runner. A instalação de curl é
-# só preparação do próprio teste: três tentativas antes de desistir evitam que um
-# timeout de rede do GitHub derrube a validação do pacote.
-for attempt in 1 2 3; do
-  if apt-get update -qq; then break; fi
-  if [[ "$attempt" == 3 ]]; then fail "apt-get update falhou após 3 tentativas"; fi
-  sleep 10
-done
+# O espelho do apt pode ficar inalcançável em HTTP no runner (o 443 responde), e um
+# update parcial sai com código 0 mesmo sem índices utilizáveis. Por isso a checagem é
+# feita pelo candidato do curl, não pelo código do apt: se faltar índice, as fontes
+# passam para HTTPS e há novas tentativas. A instalação é só preparação do teste.
+apt_has_curl() {
+  apt-get update -qq >/dev/null 2>&1 || true
+  apt-cache show curl >/dev/null 2>&1
+}
+if ! apt_has_curl; then
+  sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true
+  for attempt in 1 2 3; do
+    if apt_has_curl; then break; fi
+    if [[ "$attempt" == 3 ]]; then fail "índices do apt indisponíveis após 3 tentativas"; fi
+    sleep 10
+  done
+fi
 apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
 
 version="$(dpkg-deb -f /pkg/current.deb Version)"
