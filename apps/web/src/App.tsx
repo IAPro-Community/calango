@@ -173,7 +173,13 @@ function Authenticated({ session, onLogout }: { session: WebSession; onLogout: (
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-xs">
-          <NodePill kind="pc" state={nodeState} label={t('webNodeLabel')} status={nodeLabel} className="h-9" />
+          <NodePill
+            kind="pc"
+            state={nodeState}
+            label={t('webNodeLabel')}
+            status={nodeLabel}
+            className="h-9 lg:hidden"
+          />
           <ThemeSwitch value={theme} onChange={setThemePreference} />
           <label className="flex items-center gap-2xs font-mono text-[11px] text-ink-soft">
             <span className="sr-only">{t('webLanguage')}</span>
@@ -202,75 +208,86 @@ function Authenticated({ session, onLogout }: { session: WebSession; onLogout: (
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-md px-md py-md">
-        <nav aria-label={t('webNavLabel')}>
-          <ul className="m-0 flex list-none gap-2xs overflow-x-auto p-0">
-            <li>
-              <NavItem className="w-auto shrink-0" active={section === 'today'} onClick={() => open('today')}>
-                {t('webNavToday')}
-              </NavItem>
-            </li>
-            <li>
-              <NavItem
-                className="w-auto shrink-0"
-                active={section === 'conversations'}
-                onClick={() => open('conversations')}
-              >
-                {t('navConversations')}
-              </NavItem>
-            </li>
-            <li>
-              <NavItem
-                className="w-auto shrink-0"
-                active={section === 'approvals'}
-                count={pendingError === null ? (pending ?? 0) : 0}
-                countLabel={`${pendingError === null ? (pending ?? 0) : 0} ${t('navPending')}`}
-                onClick={() => open('approvals')}
-              >
-                {t('navApprovals')}
-              </NavItem>
-            </li>
-          </ul>
-        </nav>
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-md px-md py-md lg:flex-row lg:gap-lg lg:px-lg">
+        <aside className="flex w-full shrink-0 flex-col gap-sm lg:w-[208px]">
+          <nav aria-label={t('webNavLabel')}>
+            <ul className="m-0 flex list-none gap-2xs overflow-x-auto p-0 lg:flex-col lg:overflow-visible">
+              <li>
+                <NavItem
+                  className="w-auto shrink-0 lg:w-full"
+                  active={section === 'today'}
+                  onClick={() => open('today')}
+                >
+                  {t('webNavToday')}
+                </NavItem>
+              </li>
+              <li>
+                <NavItem
+                  className="w-auto shrink-0 lg:w-full"
+                  active={section === 'conversations'}
+                  onClick={() => open('conversations')}
+                >
+                  {t('navConversations')}
+                </NavItem>
+              </li>
+              <li>
+                <NavItem
+                  className="w-auto shrink-0 lg:w-full"
+                  active={section === 'approvals'}
+                  count={pendingError === null ? (pending ?? 0) : 0}
+                  countLabel={`${pendingError === null ? (pending ?? 0) : 0} ${t('navPending')}`}
+                  onClick={() => open('approvals')}
+                >
+                  {t('navApprovals')}
+                </NavItem>
+              </li>
+            </ul>
+          </nav>
+          <div className="hidden border-t border-line pt-sm lg:block">
+            <NodePill kind="pc" state={nodeState} label={t('webNodeLabel')} status={nodeLabel} />
+          </div>
+        </aside>
 
-        {state !== 'open' && (
-          <output
-            className="m-0 block rounded-sm border border-tangerine bg-warn-soft px-sm py-xs font-body text-[12.5px] leading-[18px] text-warn-text"
-            aria-live="polite"
-          >
-            {state === 'closed' ? t('webConnectionOfflineHint') : t('webConnectionReconnectingHint')}
-          </output>
-        )}
-
-        <main id={mainId} ref={mainRef} tabIndex={-1} className="min-w-0 flex-1 focus:outline-none">
-          {section === 'today' && (
-            <div className="flex flex-col gap-md">
-              <Card title={t('webApprovalsPendingTitle')}>
-                <div className="flex flex-wrap items-center justify-between gap-sm">
-                  <p className="m-0 font-body text-[14px] text-ink" aria-live="polite">
-                    {pendingError !== null
-                      ? t(errorKey(pendingError))
-                      : pending === null
-                        ? t('commonLoading')
-                        : pending === 0
-                          ? t('approvalEmpty')
-                          : `${pending.toLocaleString(locale)} ${t('navPending')}`}
-                  </p>
-                  {pendingError !== null ? (
-                    <Button variant="ghost" onClick={refreshPending}>
-                      {t('commonRetry')}
-                    </Button>
-                  ) : pending !== null && pending > 0 ? (
-                    <Button onClick={() => open('approvals')}>{t('navApprovals')}</Button>
-                  ) : null}
-                </div>
-              </Card>
-              <TodayScreen session={session} />
-            </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-md">
+          {state !== 'open' && (
+            <output
+              className="m-0 block rounded-sm border border-tangerine bg-warn-soft px-sm py-xs font-body text-[12.5px] leading-[18px] text-warn-text"
+              aria-live="polite"
+            >
+              {state === 'closed' ? t('webConnectionOfflineHint') : t('webConnectionReconnectingHint')}
+            </output>
           )}
-          {section === 'conversations' && <ConversationsScreen />}
-          {section === 'approvals' && <ApprovalsScreen />}
-        </main>
+
+          <main id={mainId} ref={mainRef} tabIndex={-1} className="min-w-0 flex-1 focus:outline-none">
+            {section === 'today' && (
+              <div className="flex flex-col gap-md">
+                <Card title={t('webApprovalsPendingTitle')}>
+                  <div className="flex flex-wrap items-center justify-between gap-sm">
+                    <p className="m-0 font-body text-[14px] text-ink" aria-live="polite">
+                      {pendingError !== null
+                        ? t(errorKey(pendingError))
+                        : pending === null
+                          ? t('commonLoading')
+                          : pending === 0
+                            ? t('approvalEmpty')
+                            : `${pending.toLocaleString(locale)} ${t('navPending')}`}
+                    </p>
+                    {pendingError !== null ? (
+                      <Button variant="ghost" onClick={refreshPending}>
+                        {t('commonRetry')}
+                      </Button>
+                    ) : pending !== null && pending > 0 ? (
+                      <Button onClick={() => open('approvals')}>{t('navApprovals')}</Button>
+                    ) : null}
+                  </div>
+                </Card>
+                <TodayScreen session={session} />
+              </div>
+            )}
+            {section === 'conversations' && <ConversationsScreen />}
+            {section === 'approvals' && <ApprovalsScreen />}
+          </main>
+        </div>
       </div>
     </div>
   );

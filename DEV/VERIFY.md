@@ -544,3 +544,51 @@ Environment: Go 1.27.4, linux/amd64; disposable data directory, vault key and le
 | Pairing rate limit, same forwarded client behind configured trusted loopback peer | Five invalid codes returned HTTP 401; the sixth returned HTTP 429 `rate_limited` |
 
 The test used a live daemon and disposable credentials; all temporary files were removed. The trusted-proxy origin was exercised with a trusted loopback peer, not a real reverse proxy. Mobile QR pairing and remote transport remain phase-gated; no mobile client or VPS was tested.
+
+## 2026-11-30 — Shell Web responsivo inspirado no D1 (#204)
+
+Ambiente: branch `feat/204-web-design-parity`, base `origin/develop` em `2453814`; Node/npm do worktree. Referência visual: frame D1 Dark no Figma, 1440×900, aberto no navegador após login. O Figma MCP continuou limitado pela cota Starter.
+
+| Verificação | Resultado |
+|---|---|
+| `git diff --check` | PASS |
+| `npm ci` | PASS; instalou 466 pacotes; reportou 6 vulnerabilidades moderadas e scripts opcionais bloqueados pelo `allowScripts` local |
+| `npm run build --workspace apps/web` | PASS; TypeScript e Vite concluíram. Vite manteve o aviso existente sobre `/web/theme-boot.js` sem `type="module"` |
+| Testes automatizados | Não executados nesta rodada |
+
+Não verificado: E2E e interação autenticada no Web desta branch; comparação das telas Web contra os frames; comparação Desktop D1–D6; baseline visual aprovada; provider real, isolamento de duas pessoas, TLS e gates #188/#175. O PR #229 contém a mesma importação dos tokens; esta branch também a inclui até a integração daquele patch.
+
+## 2026-11-30 — Revisão do fluxo Web de conversas (#204)
+
+Ambiente: worktree `calango-wt/204-web-design-parity`, branch `feat/204-web-design-parity`, Linux/amd64; frame Figma D1 Dark consultado no navegador autenticado.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run test -w apps/web` | PASS; 44 testes em 8 arquivos |
+| `npm run web:build` | PASS; TypeScript, Vite e cópia para `internal/webui/assets` |
+| `npm run desktop:build` | PASS; daemon, main e renderer |
+| `npm run format:web:check` | PASS; 129 arquivos, sem correções |
+| `npm run lint:web` | PASS; 129 arquivos, sem correções |
+| `git diff --check` | PASS |
+| `npm run test:e2e -w apps/desktop -- --grep 'web: rotina diária'` | BLOQUEADO antes da execução: falta o executável Chromium esperado pelo Playwright em `~/.cache/ms-playwright`; nenhuma instalação foi feita |
+
+Não verificado: screenshots reais do fluxo de conversas nos seis pares de tema/largura, telas D2–D6, baseline visual aprovada, isolamento entre participantes, TLS e gates externos. A tentativa de E2E deixou diagnóstico em `apps/desktop/e2e-results/`.
+
+## 2026-11-30 — Verificação final da branch de integração #204
+
+Ambiente: `feat/204-web-design-parity-ready`, sincronizada com `origin/develop` (`ebbbe29`), Linux; conta/provider e diretórios descartáveis nos testes E2E.
+
+| Verificação | Resultado |
+|---|---|
+| `npm test` | PASS; Go, desktop main (42), desktop renderer (71), Web (44) e UI kit (39) |
+| `npm run contracts:check` | PASS; contratos, tokens, i18n e SDKs sem drift (11 testes) |
+| `npm run typecheck` | PASS |
+| `npm run format:web:check` e `npm run lint:web` | PASS; 130 arquivos |
+| `npm run licenses:check` | PASS; 30 entradas |
+| `npm run web:build` e `npm run desktop:build` | PASS; aviso Vite conhecido para `/web/theme-boot.js` sem `type="module"` |
+| `npm run desktop:e2e` | PASS; 17 E2E, incluindo rotina, reconexão, conversa, aprovação e capturas dark/light em 390/768/1440 px. Corrigi dois helpers para abrir o formulário de criação explícito antes de preencher |
+| `npm run quality` | PARCIAL; formatação passou, `go vet` passou; `staticcheck` 2025.1.1 não lê export data do Go 1.27.4 (versão 5 > máximo 2) |
+| Inspeção local do daemon em perfil descartável | PASS para a tela de pareamento; área autenticada foi coberta pelos E2Es com sessão/fixtures descartáveis |
+| `git diff --check` | PASS |
+
+Limitações: não foi possível ler os frames adicionais do Figma devido à cota Starter; a inspeção visual de produto continua pendente de comparação D1–D6 e aceite humano. As capturas E2E são evidência de layout/overflow, não baseline homologada. A instalação npm reportou seis vulnerabilidades moderadas e dois scripts bloqueados pela configuração local. Isolamento de participantes em VPS, TLS/proxy e homologação real de provider seguem gates separados.

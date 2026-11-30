@@ -49,6 +49,7 @@ Em divergência, preservar o contrato funcional e a implementação compartilhad
 ## Gate obrigatório para PR com UI
 
 - [ ] Referenciar issue e tela/componente Figma; explicar qualquer desvio.
+- [ ] Registrar na issue/PR o frame e node-id consultados, componentes/tokens/i18n reutilizados, divergências aprovadas e estados/viewports verificados. Seguir a [matriz de rastreabilidade](DEV/DESIGN_TRACEABILITY.md); se o Figma estiver inacessível, registrar a lacuna e manter o aceite visual pendente.
 - [ ] Reusar kit/tokens/i18n; nenhuma duplicação de kit ou cor hardcoded.
 - [ ] Testar estados, teclado, contraste, temas e layout responsivo.
 - [ ] Atualizar catálogo quando houver componente/variante novo.

@@ -8,6 +8,42 @@ import { renderWithProviders } from '../test/render';
 import { primeSession } from '../test/session';
 
 describe('ConversationsScreen', () => {
+  it('seleciona a primeira conversa após o carregamento', async () => {
+    const api = createFakeApi({
+      conversations: [conversationFixture({ id: 'conv-1', title: 'Plano de hoje' })],
+    });
+    await primeSession(api);
+    renderWithProviders(<ConversationsScreen />);
+
+    expect(await screen.findByRole('heading', { name: 'Conversas · Plano de hoje' })).toBeInTheDocument();
+    const selected = screen.getByRole('button', { name: 'Plano de hoje' });
+    expect(selected).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('textbox', { name: t('conversationMessageLabel') })).toBeInTheDocument();
+  });
+
+  it('abre a criação sob demanda, cria e seleciona a conversa nova', async () => {
+    const api = createFakeApi({
+      conversations: [conversationFixture({ id: 'conv-1', title: 'Existente' })],
+    });
+    await primeSession(api);
+    renderWithProviders(<ConversationsScreen />);
+
+    const create = screen.getByRole('button', { name: t('actionNewConversation') });
+    expect(create).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText(t('conversationTitleLabel'))).not.toBeInTheDocument();
+
+    await userEvent.click(create);
+    expect(screen.getByRole('button', { name: t('commonClose') })).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.type(screen.getByLabelText(t('conversationTitleLabel')), 'Revisão do produto');
+    await userEvent.click(screen.getByRole('button', { name: t('actionNewConversation') }));
+
+    expect(await screen.findByRole('heading', { name: 'Conversas · Revisão do produto' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revisão do produto' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.queryByLabelText(t('conversationTitleLabel'))).not.toBeInTheDocument();
+    const createCall = api.calls.find((call) => call.method === 'POST' && call.path === '/v1/conversations');
+    expect(createCall?.body).toEqual({ agent_id: 'agent-1', title: 'Revisão do produto' });
+  });
+
   it('lista conversas, mostra a conversa vazia e envia mensagem com uma única cópia', async () => {
     const api = createFakeApi({
       conversations: [conversationFixture({ id: 'conv-1', title: 'Plano de hoje' })],

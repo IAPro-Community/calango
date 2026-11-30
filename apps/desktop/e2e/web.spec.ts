@@ -26,6 +26,7 @@ async function openConversation(page: Page, title: string) {
     .getByRole('navigation')
     .getByRole('button', { name: t('navConversations'), exact: true })
     .click();
+  await page.getByRole('button', { name: t('actionNewConversation'), exact: true }).click();
   await page.getByLabel(t('conversationTitleLabel')).fill(title);
   await page.getByRole('button', { name: t('actionNewConversation'), exact: true }).click();
   await expect(page.getByRole('log')).toBeVisible();
@@ -123,6 +124,19 @@ test('web: rotina diária, conversa, aprovação e evidências responsivas', asy
     }
 
     await openConversation(page, 'Browser E2E');
+    for (const [theme, label] of [
+      ['dark', t('settingsThemeDark')],
+      ['light', t('settingsThemeLight')],
+    ] as const) {
+      await page.getByRole('button', { name: label, exact: true }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const width of [390, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        await page.screenshot({ path: testInfo.outputPath(`web-conversations-${theme}-${width}.png`), fullPage: true });
+      }
+    }
+
     await sendWeb(page, 'Hello from the browser');
     await expect(page.getByRole('log').getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 30_000 });
 

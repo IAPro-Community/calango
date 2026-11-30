@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Conversation, Message, Run } from '@calango/sdk-ts';
 import { Badge, Button, Card, Field, Input, PageHeader, Select, Textarea, cn } from '@calango/ui';
 import type { BadgeProps } from '@calango/ui';
@@ -60,19 +60,40 @@ export function ConversationsScreen() {
   }, [client]);
   const { data, loading, error, refresh } = useResource(load, [client, epoch], 15_000);
   const [selected, setSelected] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const createPanelId = useId();
 
   const conversations: Conversation[] = data?.conversations ?? [];
   const agents = data?.agents ?? [];
+  const selectedConversation = conversations.find((conversation) => conversation.id === selected);
+
+  useEffect(() => {
+    if (selected === null && conversations[0] !== undefined) setSelected(conversations[0].id);
+  }, [conversations, selected]);
 
   return (
     <section className="flex flex-col gap-md">
       <PageHeader
-        title={t('navConversations')}
+        title={
+          selectedConversation === undefined
+            ? t('navConversations')
+            : `${t('navConversations')} · ${selectedConversation.title}`
+        }
         meta={t('webConversationsMeta')}
         actions={
-          <Button variant="ghost" onClick={refresh}>
-            {t('commonRefresh')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-xs">
+            <Button variant="ghost" onClick={refresh}>
+              {t('commonRefresh')}
+            </Button>
+            <Button
+              variant="postit"
+              aria-expanded={creating}
+              aria-controls={createPanelId}
+              onClick={() => setCreating((value) => !value)}
+            >
+              {creating ? t('commonClose') : t('actionNewConversation')}
+            </Button>
+          </div>
         }
       />
       {error !== null && (
@@ -81,41 +102,54 @@ export function ConversationsScreen() {
         </p>
       )}
       <div className="grid grid-cols-1 gap-md lg:grid-cols-[300px_minmax(0,1fr)]">
-        <Card title={t('actionNewConversation')} className="self-start">
-          <NewConversation agents={agents} onCreated={setSelected} />
-          {loading && data === null ? (
-            <p className="m-0 font-body text-[13px] text-ink-soft" aria-live="polite">
-              {t('commonLoading')}
-            </p>
-          ) : conversations.length === 0 ? (
-            <p className="m-0 font-body text-[13px] leading-[19px] text-ink-soft">{t('conversationEmptyList')}</p>
-          ) : (
-            <ul className="m-0 flex list-none flex-col gap-2xs p-0">
-              {conversations.map((conversation) => {
-                const active = conversation.id === selected;
-                return (
-                  <li key={conversation.id}>
-                    <button
-                      type="button"
-                      aria-current={active ? 'true' : undefined}
-                      className={cn(
-                        'flex w-full cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit',
-                        active ? 'border-leaf bg-ok-soft' : 'border-line bg-paper hover:brightness-110',
-                      )}
-                      onClick={() => setSelected(conversation.id)}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={cn('size-2 shrink-0 rounded-[2px]', active ? 'bg-leaf' : 'bg-clay')}
-                      />
-                      <span className="truncate">{conversation.title}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
+        <div className="flex min-w-0 flex-col gap-sm">
+          <Card title={t('actionNewConversation')} className="self-start w-full" id={createPanelId} hidden={!creating}>
+            {creating && (
+              <NewConversation
+                agents={agents}
+                onCreated={(id) => {
+                  setSelected(id);
+                  setCreating(false);
+                  void refresh();
+                }}
+              />
+            )}
+          </Card>
+          <Card title={t('navConversations')} className="self-start w-full">
+            {loading && data === null ? (
+              <p className="m-0 font-body text-[13px] text-ink-soft" aria-live="polite">
+                {t('commonLoading')}
+              </p>
+            ) : conversations.length === 0 ? (
+              <p className="m-0 font-body text-[13px] leading-[19px] text-ink-soft">{t('conversationEmptyList')}</p>
+            ) : (
+              <ul className="m-0 flex list-none flex-col gap-2xs p-0">
+                {conversations.map((conversation) => {
+                  const active = conversation.id === selected;
+                  return (
+                    <li key={conversation.id}>
+                      <button
+                        type="button"
+                        aria-current={active ? 'true' : undefined}
+                        className={cn(
+                          'flex w-full cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit',
+                          active ? 'border-leaf bg-ok-soft' : 'border-line bg-paper hover:brightness-110',
+                        )}
+                        onClick={() => setSelected(conversation.id)}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn('size-2 shrink-0 rounded-[2px]', active ? 'bg-leaf' : 'bg-clay')}
+                        />
+                        <span className="truncate">{conversation.title}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+        </div>
         <Card className="min-h-[420px]">
           {selected === null ? (
             <div className="m-auto flex max-w-sm flex-col items-center gap-2xs text-center">
