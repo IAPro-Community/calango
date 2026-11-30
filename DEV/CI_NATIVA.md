@@ -51,7 +51,17 @@ runner não é homologação de performance. A metodologia está em
 |---|---|---|---|
 | `internal/vault.TestOSKeyringRoundTrip` | `CALANGO_TEST_OS_KEYRING=1` | Runners não têm sessão de usuário com keyring desbloqueado; no Linux não há Secret Service. Um resultado ali não provaria o comportamento real. | Rodar `CALANGO_TEST_OS_KEYRING=1 go test ./internal/vault -run TestOSKeyring` numa sessão real de cada sistema (Keychain, Credential Manager, Secret Service). |
 | `scripts/signature-check.test.mjs` | `CALANGO_SIGNED_ARTIFACT=<caminho>` | A cadeia de assinatura e notarização ainda não existe. | Apontar a variável para o binário ou app assinado: `codesign --verify --strict` no macOS, `Get-AuthenticodeSignature` = `Valid` no Windows. No Linux o teste é pulado: a verificação é por checksum e assinatura destacada. |
-| `internal/harness` (testes com `fakeCodex`) | sistema diferente de Windows | O codex falso é um script `sh`. | Cobertura do harness no Windows depende de um fake multiplataforma (pendente). |
+| `internal/harness` (testes com `fakeCodex`) | sistema diferente de Windows | O codex falso é um script `sh`. | Cobertura do harness no Windows depende de um fake multiplataforma (pendente). O encerramento de descendentes tem teste próprio no Windows, com `cmd.exe`. |
+
+### Descendentes do CLI no Windows
+
+O encerramento da árvore de processos no Windows usa job object
+(`internal/harness/process_group_windows.go`): o CLI nasce suspenso com
+`CREATE_SUSPENDED`, é atribuído ao job e só então é retomado, e o cancelamento
+chama `TerminateJobObject`. `TestWindowsJobKillsDescendants` roda no runner do
+Windows, usa `cmd.exe` no lugar do fake Codex e prova que o processo filho morre
+com o cancelamento. Continua pendente apenas o fake do Codex multiplataforma,
+que faria os demais testes do harness rodarem no Windows.
 
 ## Bugs encontrados pela matriz
 
