@@ -1,6 +1,5 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import '../../../../../packages/tokens/generated/tokens.css';
 import './catalog.css';
 import {
   ApprovalCard,

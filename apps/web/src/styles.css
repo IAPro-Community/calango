@@ -1,6 +1,5 @@
 /* Entrada de estilos do Web (#204). O tema, os tokens e as fontes oficiais vêm do kit
    compartilhado; este arquivo só completa a base da página e é escaneado pelo Tailwind. */
-@import "../../../packages/tokens/generated/tokens.css";
 @import "@calango/ui/styles/theme.css";
 
 @source "./";
