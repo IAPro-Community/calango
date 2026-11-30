@@ -127,6 +127,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		trusted: cfg.TrustedProxies, loc: cfg.Timezone, webSessions: newWebSessionStore(time.Now),
 		webLoginLimit: newFailureLimiter(webLoginFailureLimit, webLoginFailureWindow, time.Now),
 	}
+	h.webSessions.onEnd = h.revokeWebDevice
 	v1 := http.NewServeMux()
 	h.registerAgents(v1)
 	h.registerMemories(v1)
