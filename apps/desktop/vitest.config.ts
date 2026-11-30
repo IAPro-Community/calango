@@ -11,7 +11,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    include: ['src/renderer/**/*.test.{ts,tsx}', 'src/lib/**/*.test.{ts,tsx}'],
+    // Os testes do kit moram em packages/ui (fonte única do Design System).
+    include: ['src/renderer/**/*.test.{ts,tsx}'],
     setupFiles: ['src/renderer/test/setup.ts'],
     restoreMocks: true,
   },
