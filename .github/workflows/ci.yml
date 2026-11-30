@@ -36,7 +36,7 @@ jobs:
       - name: Check generated translations
         run: node scripts/generate-i18n.mjs --check
       - name: Test generated asset contracts
-        run: node --test scripts/generate-assets.test.mjs
+        run: node --test scripts/generate-assets.test.mjs scripts/design-contracts.test.mjs
 
   dart-packages:
     runs-on: ubuntu-latest
@@ -395,7 +395,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: web-design-evidence
-          path: apps/desktop/e2e-results/**/web-*.png
+          path: |
+            apps/desktop/e2e-results/**/web-*.png
+            apps/desktop/e2e-results/**/catalog-*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload traces and screenshots of failures

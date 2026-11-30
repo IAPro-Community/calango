@@ -11,4 +11,13 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: process.env.CI ? [['list'], ['html', { open: 'never', outputFolder: 'e2e-report' }]] : 'list',
   forbidOnly: !!process.env.CI,
+  // Servidor do catálogo para o teste visual. Porta dedicada (5199): a 5173 fica
+  // reservada ao servidor de desenvolvimento que o STYLEGUIDE manda abrir para
+  // navegar no catálogo, e o Playwright recusaria a porta ocupada, derrubando o
+  // desktop:e2e inteiro em vez de só o teste do catálogo.
+  webServer: {
+    command: 'npm exec -- vite --host 127.0.0.1 --port 5199 --strictPort',
+    url: 'http://127.0.0.1:5199/catalog.html',
+    reuseExistingServer: false,
+  },
 });

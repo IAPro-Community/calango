@@ -5,10 +5,18 @@ Aplica-se a qualquer mudança de UI/UX no Web, Electron, Flutter, catálogo ou s
 ## Fontes oficiais e precedência
 
 - Primitivos: [packages/tokens/tokens.json](packages/tokens/tokens.json), gerados pelo script existente; nunca editar saída gerada à mão.
-- Semântica, temas e componentes: [apps/desktop/src/lib](apps/desktop/src/lib), [theme.css](apps/desktop/src/lib/styles/theme.css), [ADR 0025](DEV/ADR/0025-ui-kit-desktop.md).
+- Semântica, temas e componentes: [packages/ui](packages/ui), [theme.css](packages/ui/src/styles/theme.css), [ADR 0025](DEV/ADR/0025-ui-kit-desktop.md).
 - Modelagem: [Design System V1](DEV/DESIGN_SYSTEM_V1.md), [manifesto Figma](packages/tokens/figma-manifest.json), [Figma oficial](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb), [FigJam](https://www.figma.com/board/1Ndfzz7qgPHxLFbA9iEDr6).
 - Marca: [BRAND](DEV/BRAND/BRAND.md); catálogo e procedimento: [STYLEGUIDE](DEV/STYLEGUIDE.md).
 - Contratos de dados e idiomas: [OpenAPI](api/openapi.yaml), [i18n](packages/i18n/messages.json).
+
+### Referência normativa de produto (confirmada pelo PO em 30/11/2026)
+
+- [Design System — 0:1](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=0-1): fundações e componentes.
+- [Desktop — 6:2](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=6-2): produto Electron e referência de adaptação Web.
+- [Mobile — 6:3](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=6-3): produto Flutter.
+
+As referências externas são conceituais; não autorizam redesign. Consulte a [matriz de rastreabilidade visual](DEV/DESIGN_TRACEABILITY.md). Para toda tela nova ou alterada, identifique o node-id do frame no PR; se não houver frame, registre proposta e obtenha validação de produto antes de consolidar a nova interface.
 
 Se o Figma não estiver acessível, usar o manifesto versionado e o catálogo local; registrar lacunas sem inventar aceite visual.
 
@@ -17,7 +25,7 @@ Em divergência, preservar o contrato funcional e a implementação compartilhad
 ## Reutilização obrigatória
 
 1. Procure componente/variante no catálogo antes de construir: Button, Badge, NodePill, NavItem, ApprovalCard, StatCard, PageHeader, Card, Field, Input, Select, Textarea e cn. Dentro do desktop use o alias @ conforme ADR 0025.
-2. Web deve consumir a mesma implementação React e os mesmos tokens. Se necessário extrair o kit para pacote compartilhado independente de Electron, preservando compatibilidade do import existente e testes; não copiar arquivos para um segundo kit. Flutter consome packages/theme-flutter e tokens gerados; não transcrever CSS ou valores à mão.
+2. Web e Electron consomem @calango/ui em packages/ui; o alias @ do desktop reexporta o pacote. Não copiar arquivos para um segundo kit. Flutter consome packages/theme-flutter e tokens gerados; não transcrever CSS ou valores à mão.
 3. Componentes são independentes de IPC, HTTP, SDK e regras de negócio. Adapters/containers de tela traduzem dados e ações para props; não colocar credenciais ou política de autorização no componente.
 4. Nova variante/componente somente se os existentes forem insuficientes: justificar, adicionar ao catálogo em ambos os temas, testar e reutilizar. Usar padrões shadcn/ui, Tailwind 4, cva, cn e as dependências já aprovadas. Não instalar outro framework de UI nem aplicar reset global sem ADR.
 5. Usar tokens semânticos --cl-* sobre --calango-*; evitar hex/RGB, cor arbitrária, tipografia, espaçamento, raio ou sombra hardcoded em telas. Ajuste semântico na fonte única quando faltar token. Preservar cascade layer legacy abaixo de utilities enquanto necessário.
@@ -41,7 +49,7 @@ Em divergência, preservar o contrato funcional e a implementação compartilhad
 - [ ] Testar estados, teclado, contraste, temas e layout responsivo.
 - [ ] Atualizar catálogo quando houver componente/variante novo.
 - [ ] Executar npm run contracts:check, npm run test:renderer -w apps/desktop, npm run quality e testes do cliente Web/Flutter afetado.
-- [ ] Anexar screenshots reais do catálogo ou tela (dark/light e tamanhos relevantes), sem dados pessoais ou segredos.
+- [ ] Anexar screenshots reais do catálogo ou tela (dark/light e tamanhos relevantes), sem dados pessoais ou segredos. Usar o [processo de baseline](DEV/DESIGN_TRACEABILITY.md#regressão-visual); capturas não aprovadas são evidência, não referência normativa.
 - [ ] Revisão técnica cruzada e gate humano conforme GOVERNANCE.md. Se ferramenta/ambiente impedir validação visual, registrar bloqueio: não declarar aceite #175.
 
 Não modificar marca, contratos de segurança, tokens compartilhados ou governança para tornar um teste verde. Nenhum agente pode implementar interface fora deste contrato sem justificativa registrada e decisão do responsável.

@@ -3,6 +3,7 @@
 ## Entrega e design
 
 - [Contrato obrigatório de Design System](../design.md)
+- [Matriz Figma, implementação e regressão visual](DESIGN_TRACEABILITY.md)
 - [Piloto Web: transporte, segurança e validação](WEB_PILOTO.md)
 - [Plano overnight do MVP com três subagentes](OVERNIGHT_MVP.md)
 - [Sprint de convergência até 02/12/2026](SPRINT_2026-12-02.md)

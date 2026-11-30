@@ -4,7 +4,8 @@ Documento de referência da modelagem visual e de produto do **Calango** no Figm
 
 ## Links Oficiais
 
-- **Figma Design (Design System + 21 telas):** <https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb>
+- **Figma Design — páginas normativas:** [Design System 0:1](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=0-1), [Desktop 6:2](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=6-2), [Mobile 6:3](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=6-3).
+- **Rastreabilidade e revisão:** [DESIGN_TRACEABILITY.md](DESIGN_TRACEABILITY.md); [design.md](../design.md) é o contrato de implementação.
 - **FigJam (Arquitetura + Fluxos críticos):** <https://www.figma.com/board/1Ndfzz7qgPHxLFbA9iEDr6>
 - **Manifesto de IDs e Tokens:** [packages/tokens/figma-manifest.json](../packages/tokens/figma-manifest.json)
 
