@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   BrandMark,
   Button,
+  Card,
   NavItem,
   NodePill,
   setThemePreference,
@@ -10,6 +11,7 @@ import {
 } from '@calango/ui';
 import { loadSession, logout, setUnauthorizedHandler, webClient, type WebSession } from './api';
 import { ConnectionProvider, useConnection } from './connection';
+import { errorKey } from './errors';
 import { LocaleProvider, useI18n } from './i18n';
 import { useResource } from './useResource';
 import { ApprovalsScreen } from './screens/ApprovalsScreen';
@@ -116,7 +118,7 @@ function Shell() {
 
 function Authenticated({ session, onLogout }: { session: WebSession; onLogout: () => void }) {
   const { t, locale, locales, setLocale } = useI18n();
-  const { state } = useConnection();
+  const { state, epoch } = useConnection();
   const theme = useThemePreference();
   const [section, setSection] = useState<Section>(readSection);
   const mainRef = useRef<HTMLElement>(null);
@@ -125,7 +127,11 @@ function Authenticated({ session, onLogout }: { session: WebSession; onLogout: (
   const client = useMemo(() => webClient(), []);
 
   const loadPending = useCallback(async () => (await client.listApprovals('pending')).length, [client]);
-  const { data: pending } = useResource(loadPending, [client], 10_000);
+  const {
+    data: pending,
+    error: pendingError,
+    refresh: refreshPending,
+  } = useResource(loadPending, [client, epoch, section], 10_000);
 
   useEffect(() => {
     const onHash = () => setSection(readSection());
@@ -217,8 +223,8 @@ function Authenticated({ session, onLogout }: { session: WebSession; onLogout: (
               <NavItem
                 className="w-auto shrink-0"
                 active={section === 'approvals'}
-                count={pending ?? 0}
-                countLabel={`${pending ?? 0} ${t('navPending')}`}
+                count={pendingError === null ? (pending ?? 0) : 0}
+                countLabel={`${pendingError === null ? (pending ?? 0) : 0} ${t('navPending')}`}
                 onClick={() => open('approvals')}
               >
                 {t('navApprovals')}
@@ -237,7 +243,31 @@ function Authenticated({ session, onLogout }: { session: WebSession; onLogout: (
         )}
 
         <main id={mainId} ref={mainRef} tabIndex={-1} className="min-w-0 flex-1 focus:outline-none">
-          {section === 'today' && <TodayScreen session={session} />}
+          {section === 'today' && (
+            <div className="flex flex-col gap-md">
+              <Card title={t('webApprovalsPendingTitle')}>
+                <div className="flex flex-wrap items-center justify-between gap-sm">
+                  <p className="m-0 font-body text-[14px] text-ink" aria-live="polite">
+                    {pendingError !== null
+                      ? t(errorKey(pendingError))
+                      : pending === null
+                        ? t('commonLoading')
+                        : pending === 0
+                          ? t('approvalEmpty')
+                          : `${pending.toLocaleString(locale)} ${t('navPending')}`}
+                  </p>
+                  {pendingError !== null ? (
+                    <Button variant="ghost" onClick={refreshPending}>
+                      {t('commonRetry')}
+                    </Button>
+                  ) : pending !== null && pending > 0 ? (
+                    <Button onClick={() => open('approvals')}>{t('navApprovals')}</Button>
+                  ) : null}
+                </div>
+              </Card>
+              <TodayScreen session={session} />
+            </div>
+          )}
           {section === 'conversations' && <ConversationsScreen />}
           {section === 'approvals' && <ApprovalsScreen />}
         </main>
