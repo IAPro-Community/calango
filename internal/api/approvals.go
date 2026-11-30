@@ -38,14 +38,20 @@ func sanitizeArgs(args json.RawMessage) json.RawMessage {
 	return clean
 }
 
-// maskArgs walks the argument object and masks sensitive values.
-func maskArgs(value map[string]any) {
-	for key, item := range value {
-		if sensitiveArgKey.MatchString(key) {
-			value[key] = redactedValue
-			continue
+// maskArgs walks the argument object and masks sensitive values. Lists are walked
+// too: a secret inside an array of objects must not reach a screen either.
+func maskArgs(value any) {
+	switch item := value.(type) {
+	case map[string]any:
+		for key, nested := range item {
+			if sensitiveArgKey.MatchString(key) {
+				item[key] = redactedValue
+				continue
+			}
+			maskArgs(nested)
 		}
-		if nested, ok := item.(map[string]any); ok {
+	case []any:
+		for _, nested := range item {
 			maskArgs(nested)
 		}
 	}

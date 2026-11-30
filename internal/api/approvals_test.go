@@ -185,6 +185,17 @@ func TestSanitizeArgsMasksSecrets(t *testing.T) {
 		t.Fatalf("sanitized args lost useful data: %s", text)
 	}
 
+	// Uma lista também é percorrida: um segredo dentro de um array de objetos não pode
+	// escapar para a tela só porque não está na raiz dos argumentos.
+	list := sanitizeArgs(json.RawMessage(`{"headers":[{"name":"ok","authorization":"Bearer s3cr3t"},{"name":"x"}]}`))
+	listText := string(list)
+	if strings.Contains(listText, "s3cr3t") {
+		t.Fatalf("sanitized args still carry a secret from a list: %s", listText)
+	}
+	if !strings.Contains(listText, "ok") || !strings.Contains(listText, "x") {
+		t.Fatalf("sanitized args lost useful list data: %s", listText)
+	}
+
 	// Um corpo que não é objeto de argumentos continua como veio.
 	if got := string(sanitizeArgs(json.RawMessage(`"text"`))); got != `"text"` {
 		t.Fatalf("non-object args changed: %s", got)

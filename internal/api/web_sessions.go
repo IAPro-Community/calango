@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -120,6 +121,9 @@ type webSessionStore struct {
 	idle     time.Duration
 	limit    int
 	sessions map[string]*webSession
+	// reserved counts slots taken by logins that are still pairing, so the limit is
+	// race-free: a slot is never given to two logins.
+	reserved int
 }
 
 func newWebSessionStore(now func() time.Time) *webSessionStore {
@@ -133,7 +137,9 @@ func newWebSessionStore(now func() time.Time) *webSessionStore {
 }
 
 // create registers a session for a paired device and returns the raw session id. Only its
-// digest is stored, so a memory dump of the map does not hand out usable cookies.
+// digest is stored, so a memory dump of the map does not hand out usable cookies. The
+// caller must hold a reservation (see reserve): the slot is taken by that reservation, so
+// two logins racing for the last slot cannot leave a paired device without a session.
 func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceScope, token string) (string, *webSession, error) {
 	sid, err := randomSecret(32)
 	if err != nil {
@@ -153,10 +159,38 @@ func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceS
 	defer s.mu.Unlock()
 	s.pruneLocked(now)
 	if len(s.sessions) >= s.limit {
+		// The reservation is not consumed here: the caller releases it.
 		return "", nil, errors.New("api: too many web sessions; pair again after signing out")
 	}
 	s.sessions[sess.digest] = sess
+	if s.reserved > 0 {
+		s.reserved--
+	}
 	return sid, sess, nil
+}
+
+// reserve takes one slot of the session limit before the device is paired. The
+// reservation is what makes the limit race-free: two logins cannot both pass the
+// capacity check and then fail, leaving a device without a session. The caller
+// releases it when the pairing fails.
+func (s *webSessionStore) reserve() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked(s.now())
+	if len(s.sessions)+s.reserved >= s.limit {
+		return false
+	}
+	s.reserved++
+	return true
+}
+
+// releaseReservation gives a reserved slot back when the login did not complete.
+func (s *webSessionStore) releaseReservation() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reserved > 0 {
+		s.reserved--
+	}
 }
 
 // hasRoom reports whether another session fits. The caller checks it before pairing, so a
@@ -165,7 +199,7 @@ func (s *webSessionStore) hasRoom() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked(s.now())
-	return len(s.sessions) < s.limit
+	return len(s.sessions)+s.reserved < s.limit
 }
 
 // lookup resolves a session id and slides its expiry. An expired or idle session is dropped.
@@ -283,7 +317,7 @@ func (h *handler) createWebSession(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
-	if !h.webSessions.hasRoom() {
+	if !h.webSessions.reserve() {
 		writeError(w, http.StatusTooManyRequests, codeRateLimited, "too many open sessions; sign out of another browser")
 		return
 	}
@@ -294,12 +328,19 @@ func (h *handler) createWebSession(w http.ResponseWriter, r *http.Request) {
 	paired, err := h.devices.Pair(r.Context(), body.PairingCode, name, "web")
 	if err != nil {
 		// Só a falha conta no limite: um código válido nunca gasta a cota de ninguém.
+		h.webSessions.releaseReservation()
 		h.webLoginLimit.record(origin)
 		writeServiceError(w, err)
 		return
 	}
 	sid, sess, err := h.webSessions.create(paired.DeviceID, name, paired.Scope, paired.Token)
 	if err != nil {
+		// A vaga reservada não foi usada: devolva-a e desfaça o pareamento, para o
+		// browser não ficar com um dispositivo órfão quando o limite é disputado.
+		h.webSessions.releaseReservation()
+		if revokeErr := h.devices.Revoke(r.Context(), h.ownerID, h.ownerID, paired.DeviceID); revokeErr != nil {
+			log.Printf("api: web login could not revoke the orphan device %s: %v", paired.DeviceID, revokeErr)
+		}
 		writeServiceError(w, err)
 		return
 	}

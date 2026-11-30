@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -262,6 +263,54 @@ func TestWebSessionStoreRespectsLimit(t *testing.T) {
 	}
 	if _, _, err := store.create("dev", "Navegador", "full", "token"); err == nil {
 		t.Fatal("store accepted a session past the limit")
+	}
+}
+
+// TestWebSessionReservationIsRaceFree proves the last slot cannot be handed to two
+// logins at once. Without the reservation both would pass the capacity check, one
+// would win the session and the other would leave a paired device behind with no way
+// to sign in again until the ticket expired.
+func TestWebSessionReservationIsRaceFree(t *testing.T) {
+	store := newWebSessionStore(nil)
+	for i := 0; i < webSessionLimit-1; i++ {
+		if _, _, err := store.create("dev", "Navegador", "full", "token"); err != nil {
+			t.Fatalf("create session %d: %v", i, err)
+		}
+	}
+
+	// Two logins race for the single remaining slot: exactly one must reserve it.
+	var granted atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if store.reserve() {
+				granted.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := granted.Load(); got != 1 {
+		t.Fatalf("reservations granted = %d, want exactly 1", got)
+	}
+	if store.hasRoom() {
+		t.Fatal("store still reports room while the last slot is reserved")
+	}
+
+	// The loser of the race gives the slot back and the store accepts the next login.
+	store.releaseReservation()
+	if !store.hasRoom() {
+		t.Fatal("released reservation did not free the slot")
+	}
+	if !store.reserve() {
+		t.Fatal("reserved slot was not available after release")
+	}
+	if _, _, err := store.create("dev", "Navegador", "full", "token"); err != nil {
+		t.Fatalf("create session on the reserved slot: %v", err)
+	}
+	if store.hasRoom() {
+		t.Fatal("store reports room after the limit was reached")
 	}
 }
 
