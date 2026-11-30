@@ -5,23 +5,43 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"calango/internal/core"
 )
 
 // approvalResponse is the Approval schema. Args is always a JSON object.
+//
+// Digest is the SHA-256 of the canonical action: it identifies the exact snapshot the
+// person approved (design.md). OutcomeReason is the reason recorded with the receipt,
+// bounded and stripped of control characters; the receipt state itself is the outcome
+// enum, so a decision is never presented as a completed execution.
 type approvalResponse struct {
-	ID      string          `json:"id"`
-	RunID   string          `json:"run_id,omitempty"`
-	AgentID string          `json:"agent_id"`
-	Action  string          `json:"action"`
-	Target  string          `json:"target"`
-	Args    json.RawMessage `json:"args"`
-	Status  string          `json:"status"`
-	Outcome string          `json:"outcome,omitempty"`
+	ID      string `json:"id"`
+	RunID   string `json:"run_id,omitempty"`
+	AgentID string `json:"agent_id"`
+	// Seq is the order of the request inside the run.
+	Seq int64 `json:"seq"`
+	// Action is the kind of the sensitive action, for example connector_write.
+	Action string `json:"action"`
+	// Target is what the action touches.
+	Target string `json:"target"`
+	// Args are the sanitized arguments of the action.
+	Args json.RawMessage `json:"args"`
+	// Digest identifies the approved snapshot.
+	Digest string `json:"digest"`
+	// Status is the decision state: pending, approved, denied or expired.
+	Status string `json:"status"`
+	// Outcome is the receipt after the decision: completed, failed or not_run. It is empty
+	// while the decision exists but the action has no receipt yet.
+	Outcome string `json:"outcome,omitempty"`
 	// OutcomeReason is the reason recorded with the receipt, truncated and stripped
 	// of control characters. It never carries a secret.
 	OutcomeReason string `json:"outcome_reason,omitempty"`
+	// DecidedAt is when the decision was taken; empty while pending.
+	DecidedAt string `json:"decided_at,omitempty"`
+	// ExpiresAt is when a pending request stops being decidable.
+	ExpiresAt string `json:"expires_at"`
 }
 
 // maxOutcomeReason bounds the reason returned to a client.
@@ -55,13 +75,25 @@ func approvalResponseOf(a core.Approval) approvalResponse {
 		ID:            a.ID,
 		RunID:         a.RunID,
 		AgentID:       a.AgentID,
+		Seq:           a.Seq,
 		Action:        string(a.Action.Kind),
 		Target:        a.Action.Target,
 		Args:          args,
+		Digest:        a.Digest,
 		Status:        string(a.Status),
 		Outcome:       string(a.Outcome),
 		OutcomeReason: sanitizeOutcomeReason(a.OutcomeReason),
+		DecidedAt:     formatTime(valueOrZero(a.DecidedAt)),
+		ExpiresAt:     formatTime(a.ExpiresAt),
 	}
+}
+
+// valueOrZero dereferences an optional time.
+func valueOrZero(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
 }
 
 func (h *handler) registerApprovals(mux *http.ServeMux) {
