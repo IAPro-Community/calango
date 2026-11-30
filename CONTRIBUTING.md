@@ -20,7 +20,7 @@ Para promover uma versão à main, siga o [guia de publicação de releases](DEV
 
 ## Ambiente
 
-Go 1.25+; Node.js 22.12+ para o workspace; Maestro conforme seus requisitos. Consulte package.json para comandos desktop.
+Go 1.26+; Node.js 22.12+ para o workspace; Maestro conforme seus requisitos. Consulte package.json para comandos desktop.
 
 ```bash
 go vet ./...

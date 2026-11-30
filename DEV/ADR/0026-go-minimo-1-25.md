@@ -1,6 +1,6 @@
 # ADR 0026 — Go mínimo 1.25 para o go-sdk MCP v1.4.1
 
-Status: aceito pelo PO (decisão registrada na [issue #193](https://github.com/IAPro-Community/calango/issues/193#issuecomment-7232059615)) · substitui a versão mínima de Go registrada no ADR 0018. A implementação permanece sujeita à CI, revisão independente e merge na develop.
+Status: aceito pelo PO (decisão registrada na [issue #193](https://github.com/IAPro-Community/calango/issues/193#issuecomment-7232059615)) · substitui a versão mínima de Go registrada no ADR 0018 · **substituído pelo [ADR 0027](0027-go-minimo-1-26.md) (Go mínimo 1.26, 30/11/2026)**. A implementação permanece sujeita à CI, revisão independente e merge na develop.
 
 ## Contexto
 
