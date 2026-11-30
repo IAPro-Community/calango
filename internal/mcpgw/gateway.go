@@ -275,6 +275,7 @@ func (g *Gateway) buildServer(ctx context.Context, t turn) *mcp.Server {
 			srv.AddTool(&mcp.Tool{
 				Name:        approvalResultTool,
 				Description: "Check an existing connector approval from this run. Never repeats the external action.",
+				Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 				InputSchema: map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -474,7 +475,7 @@ func (g *Gateway) settled(ap core.Approval) (*mcp.CallToolResult, bool) {
 			if res, ok := g.take(ap.ID); ok {
 				return res, true
 			}
-			return textResult("The action completed; its result was not kept (the daemon restarted or the result expired)."), true
+			return textResult("The action completed; its result is unavailable (already retrieved, expired, or the daemon restarted)."), true
 		case core.OutcomeFailed:
 			return errorResult("The action failed: " + ap.OutcomeReason), true
 		default:
