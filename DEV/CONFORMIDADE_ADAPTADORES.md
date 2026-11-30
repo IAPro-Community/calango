@@ -27,6 +27,15 @@ Nenhum outro provider tem adaptador no core. Adaptadores futuros (#110–#112,
 | Erros | rede, 429 e 5xx são indisponibilidade do provider | `TestUnavailableBeforeOutputEnablesFallback` | `TestCodexFailureAfterDispatchNeverFallsBack` |
 | Cancelamento | cancelamento encerra a tentativa e impede nova tentativa | `TestCancellationStopsTheStream` | `TestCodexCancellationNeverFallsBack`, `TestCodexCancellationStopsDescendants` |
 | Fallback | só antes da saída de texto, sem efeitos possíveis e sem cancelamento | `internal/conformance` + `internal/conversations` | `internal/conformance` + `internal/conversations` |
+| Orçamento | a estimativa é reservada antes do despacho e recusada quando excede o saldo; a reserva é liberada e a estimativa cobrada quando o provider falha | `TestCallRefusesBeforeProviderWhenEstimateExceedsRemainingBudget`, `TestCallChargesEstimateWhenProviderFailsAndReleasesReservation` | mesmo caminho do gateway (`internal/gateway`) |
+| Uso medido vs estimado | tokens medidos e estimados são distinguíveis no ledger; a estimativa nunca vira zero silencioso | `TestUsageConformance`, `TestCallMarksEstimatedTokensAsEstimatedCost`, `TestCallChargesTheEstimateWhenTheProviderReportsNothing` | `TestCodexMissingTerminalUsageIsEstimated`, `TestCodexPartialTurnDoesNotSucceedOrUnderreportUsage` |
+| Permissões | escrita exige grant e aprovação; negada não executa; grant revogado impede a escrita | `TestWriteGrantRoutesWritesThroughApproval`, `TestDeniedWriteReturnsRefusalAndDoesNotRun`, `TestRevokedGrantPreventsApprovedConnectorWrite` | o gateway MCP é por turno; o CLI nativo não passa pelo gateway (limite declarado no ADR 0021) |
+| Limite de admission | a liberação da reserva só ocorre depois da quiescência do turno | `TestAdmissionRunsAfterBudgetAndBeforeLedgerFinalization`, `TestAdmissionFinishRequiresQuiescence` | mesmo caminho do gateway (`internal/gateway`, `internal/providers`) |
+
+Os itens de orçamento, permissões e admission não são properties do adapter:
+valem para qualquer provider porque o gateway e o gateway MCP são o caminho
+único. Por isso a prova fica nos pacotes que os implementam, e não em uma
+cópia por adapter.
 
 ## Fixtures
 
@@ -40,7 +49,42 @@ As fixtures são sanitizadas e versionadas por protocolo:
   conflitantes, evento fora de ordem, payload malformado, turno sem evento
   terminal, turno com falha.
 
-Nenhuma fixture contém dado real, credencial ou saída de provider.
+O conjunto é versionado no repositório: cada protocolo tem o seu diretório
+próprio, e o diretório é o ponto de extensão quando o provider publica uma
+versão nova do protocolo. As fixtures descrevem o formato **atual** do
+protocolo; uma versão diferente do schema exige um conjunto novo, com o
+nome do diretório anterior preservado para comparação.
+
+Nenhuma fixture contém dado real, credencial ou saída de provider. Os valores
+de token, texto e identificador são sintéticos (`synthetic`, `message-1`).
+
+## Execução na CI
+
+A suíte roda para cada adaptador sem credenciais: os testes de
+`internal/anthropic`, `internal/harness` e `internal/conformance` entram em
+`go test ./...`, executado pelo workflow `ci` e pela matriz nativa
+(`go test ./... -race`) em Linux, Windows e macOS. Os providers são
+substituídos por servidor local (Anthropic) e binário falso (Codex), então
+nenhuma chamada real, nenhuma chave e nenhum orçamento externo é usado.
+
+A homologação contra Codex e Anthropic reais é separada e autorizada
+(#53, #201): exige credencial dedicada, orçamento explícito e perfil
+dedicado. Nada na suíte automática equivale a essa execução.
+
+### O contrato é executável
+
+`internal/conformance/contract_test.go` liga este documento ao código:
+
+- todo teste nomeado aqui precisa existir na árvore; renomear ou apagar um
+  teste quebra a suíte em vez de deixar o documento afirmar cobertura
+  inexistente;
+- o documento precisa ter uma linha para cada item do contrato
+  (disponibilidade, autenticação, eventos, streaming, uso, erros,
+  cancelamento, fallback, orçamento e permissões);
+- as fixtures de cada protocolo precisam existir, cobrir os casos de borda
+  (completo, incompleto, duplicado, fora de ordem) e não conter credencial;
+- o documento precisa declarar a homologação real como não executada e a
+  suíte automática como sem credenciais.
 
 ## Limitações conhecidas
 
