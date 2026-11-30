@@ -382,6 +382,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/provider-kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List enabled provider kinds */
+        get: operations["listProviderKinds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/provider-accounts": {
         parameters: {
             query?: never;
@@ -1069,6 +1086,11 @@ export interface components {
             /** @description The default label is the account that migrated agents use. */
             label: string;
         };
+        ProviderKindDescriptor: {
+            kind: string;
+            display_name: string;
+            auth_kind: string;
+        };
         ProviderAccount: {
             id: string;
             /** @enum {string} */
@@ -1083,6 +1105,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             capacity?: components["schemas"]["ProviderCapacity"];
+            /** @description Vault item name for an API-key account. Never the secret value. */
+            secret_item?: string;
         };
         ProviderCapacity: {
             account_id: string;
@@ -1299,17 +1323,34 @@ export interface components {
             id: string;
             run_id?: string;
             agent_id: string;
+            /** @description Order of the request inside its run. */
+            seq?: number;
             /** @example email.send */
             action: string;
             /** @example client@example.com */
             target: string;
+            /** @description Arguments of the action with sensitive names masked (token, secret, password, api_key, authorization, credential, private_key, session). Never the place to read a secret. */
             args?: {
                 [key: string]: unknown;
             };
+            /** @description SHA-256 of the canonical action. It identifies the exact snapshot the person approved and matches the audit entry. */
+            digest?: string;
             /** @enum {string} */
             status: "pending" | "approved" | "denied" | "expired";
             /** @enum {string} */
             outcome?: "completed" | "failed" | "not_run";
+            /** @description Reason recorded with the receipt, truncated and stripped of control characters. Never a secret; empty when there is none. */
+            outcome_reason?: string;
+            /**
+             * Format: date-time
+             * @description When the decision was taken; absent while pending.
+             */
+            decided_at?: string;
+            /**
+             * Format: date-time
+             * @description When a pending request stops being decidable.
+             */
+            expires_at?: string;
         };
         RoutineInput: {
             agent_id: string;
@@ -2105,6 +2146,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listProviderKinds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKindDescriptor"][];
+                };
             };
         };
     };

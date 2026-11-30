@@ -35,6 +35,7 @@ import (
 	"calango/internal/tools"
 	"calango/internal/usage"
 	"calango/internal/vault"
+	"calango/internal/webui"
 )
 
 const (
@@ -145,10 +146,49 @@ func main() {
 	if err != nil {
 		log.Fatalf("mcp endpoint: %v", err)
 	}
-	mcpGW, err := mcpgw.New(mcpgw.Config{Tools: toolsSvc, Approvals: approvalSvc, Runs: database, Memory: memorySvc, URL: mcpURL})
+	mcpResults, err := mcpgw.NewResults(database, keys, mcpgw.DefaultResultTTL, time.Now)
+	if err != nil {
+		log.Fatalf("mcp results: %v", err)
+	}
+	mcpGW, err := mcpgw.New(mcpgw.Config{Tools: toolsSvc, Approvals: approvalSvc, Runs: database, Memory: memorySvc, Results: mcpResults, URL: mcpURL})
 	if err != nil {
 		log.Fatalf("mcp gateway: %v", err)
 	}
+	rotated, unreadable, err := mcpResults.Rotate(ctx, localOwnerID)
+	if err != nil {
+		// A repository failure is fatal: nothing can be verified. An unreadable
+		// envelope is not, and comes back in unreadable instead.
+		log.Fatalf("approval result key rotation stopped after %d results: %v", rotated, err)
+	}
+	if rotated > 0 {
+		log.Printf("mcp: re-wrapped %d approval results under master key version %d", rotated, keys.Current())
+	}
+	for _, approvalID := range unreadable {
+		log.Printf("mcp: approval result %s cannot be opened and was not rotated; an operator must review it", approvalID)
+		at := time.Now().UTC()
+		id, idErr := core.NewID(at)
+		if idErr != nil {
+			log.Printf("mcp: audit id for skipped approval result %s: %v", approvalID, idErr)
+			continue
+		}
+		ev := core.AuditEvent{
+			ID: id, At: at, ActorKind: "system",
+			Action: "approval_result.rotation_skipped", Subject: approvalID,
+			Facts: map[string]any{"reason": "envelope_unreadable"},
+		}
+		if err := database.AppendAudit(ctx, ev); err != nil {
+			log.Printf("mcp: audit skipped approval result %s: %v", approvalID, err)
+		}
+	}
+	go mcpResults.RunPurge(ctx, func(removed int64, err error) {
+		if err != nil {
+			log.Printf("approval result purge: %v", err)
+			return
+		}
+		if removed > 0 {
+			log.Printf("approval result purge: removed %d expired results", removed)
+		}
+	})
 	approvalSvc.SetExecutor(core.ActionConnectorWrite, mcpGW.Execute)
 	devicesSvc, err := devices.NewService(database, time.Now, core.NewID)
 	if err != nil {
@@ -259,6 +299,15 @@ func main() {
 	} else if n > 0 {
 		log.Printf("approvals: closed %d approved actions without receipt", n)
 	}
+	go runApprovalSweep(ctx, approvalSvc, approvalSweepInterval, func(n int, err error) {
+		if err != nil {
+			log.Printf("approvals sweep: %v", err)
+			return
+		}
+		if n > 0 {
+			log.Printf("approvals: expired %d pending approvals", n)
+		}
+	})
 	if err := convSvc.Start(ctx); err != nil {
 		log.Fatalf("conversations start: %v", err)
 	}
@@ -314,6 +363,19 @@ func main() {
 	}
 	root := http.NewServeMux()
 	root.Handle(mcpgw.Path, mcpGW.Handler())
+	// O cliente Web é servido pelo próprio daemon, na mesma origem da API (#204). A rota
+	// é própria e o binário continua sendo um arquivo só: os assets vão embutidos. Só
+	// entra em serviço no loopback (ou com CALANGO_WEB=1), porque o Web espera um proxy
+	// com TLS na frente (DEV/WEB_PILOTO.md).
+	webOn, err := webEnabled(cfg.Addr)
+	if err != nil {
+		log.Fatalf("web ui: %v", err)
+	}
+	if webOn {
+		root.Handle("/web", http.RedirectHandler("/web/", http.StatusMovedPermanently))
+		root.Handle("/web/", http.StripPrefix("/web", webui.Handler()))
+		log.Printf("web client enabled at /web/ (same origin as the API)")
+	}
 	root.Handle("/", handler)
 
 	srv := &http.Server{

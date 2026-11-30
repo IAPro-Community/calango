@@ -1,0 +1,57 @@
+/* Entrada de estilos do Web (#204). O tema, os tokens e as fontes oficiais vêm do kit
+   compartilhado; este arquivo só completa a base da página e é escaneado pelo Tailwind. */
+@import "@calango/ui/styles/theme.css";
+
+@source "./";
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-width: 320px;
+  margin: 0;
+  background: var(--cl-bg);
+  color: var(--cl-ink);
+  font-family: var(--font-body);
+  /* O conteúdo rola dentro do shell; a página não cria scroll horizontal. */
+  overflow-x: hidden;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
+}
+
+/* Foco visível em qualquer elemento, com contraste nos dois temas (WCAG 2.4.11/1.4.11). */
+:focus-visible {
+  outline: 3px solid var(--calango-color-sand);
+  outline-offset: 2px;
+}
+
+[data-theme="light"] :focus-visible {
+  outline-color: var(--calango-color-postit-deep);
+}
+
+/* Movimento discreto: quem pede menos animação não recebe transição nenhuma. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

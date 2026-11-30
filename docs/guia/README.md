@@ -7,6 +7,7 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 
 | Página | Assunto |
 |---|---|
+| [Piloto Web](piloto-web.md) | jornada do candidato, aprovação e feedback; não é release pública |
 | [Primeiros passos](primeiros-passos.md) | instalar a partir do código, conectar um modelo, criar o primeiro agente |
 | [Pareamento de dispositivos](pareamento.md) | códigos de pareamento, escopos e revogação |
 | [Calango no VPS](vps.md) | imagem Docker, chave do cofre, volume de dados e TLS |
@@ -21,16 +22,19 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 | Contas Codex (login do Codex CLI) e Anthropic (chave de API) | disponível |
 | Conectores MCP com aprovação para ações de escrita | disponível por API, sem tela no app |
 | Cofre de segredos criptografado | disponível |
-| Pareamento de dispositivos por API | disponível, sem tela no app |
-| Imagem Docker para VPS | exemplo, parcialmente validado |
-| Instalador Windows | em validação interna (fase 1) |
-| Pacotes Linux e macOS | fase futura (v1.0.0) |
-| Pareamento por QR Code e app de celular | fase 2 (v0.3.0) |
-| Desktop conectado a um nó remoto, execução PC/VPS | fase 3 (v0.4.0) |
-| ADE, browser, computer use, canais com várias pessoas | fases 4 a 6 |
+| Pareamento de dispositivos por API e tela desktop com QR Code | integrado; cliente móvel pendente |
+| Imagem Docker para VPS | build, volume, instalador e Compose/Caddy testados em ambiente controlado; publicação e homologação pública pendentes |
+| Maestro no VPS | variante `maestro` validada para instalação e atualização; Codex CLI não incluído |
+| Instalador Windows | artefato interno não assinado; homologação final pendente |
+| Pacotes Linux e macOS | .deb/AppImage Linux integrados; DMG configurado, assinatura/notarização e homologação macOS pendentes |
+| Aplicativo de celular | fase 2 |
+| Desktop conectado a um nó remoto, execução PC/VPS | fase 3 |
+| Terminal, preview, browser interno e importação de skills | fundações integradas; controle por agente e ADE completo ainda pendentes |
+| Web pessoal | candidato #214 com conversa, rotina, aprovações e E2E; integração e homologação pendentes |
+| Canais e computer use | fases futuras; não são recursos do piloto |
 
 ## Como este guia é mantido
 
-- Os comandos foram executados no Linux em 25/11/2026, sobre o `develop` em `5a11c81`. Comandos de Windows e macOS que não foram executados estão marcados.
+- Os comandos originais foram executados no Linux em 25/11/2026, sobre `develop` em `5a11c81`. As atualizações deste guia refletem código e evidências integradas posteriores; não substituem uma nova execução dos comandos, nem a homologação Windows/macOS.
 - A cada milestone, quem fechar a milestone revisa a tabela acima e as seções "Fases futuras" de cada página.
 - Detalhes de engenharia ficam em [`DEV/`](../../DEV/INDEX.md). Este guia aponta para lá em vez de repetir.

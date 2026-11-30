@@ -48,6 +48,8 @@ jobs:
           node-version: "22.12.0"
           cache: npm
       - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
 
       - name: Testes Go com -race
         id: go
@@ -103,6 +105,41 @@ jobs:
           path: |
             ${{ runner.temp }}/go-test.json
             ${{ runner.temp }}/smoke.md
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Baseline de performance reproduzível (issue #126). Não bloqueia o gate: as
+  # medições reais ficam separadas dos checks obrigatórios e são publicadas
+  # como artefato por plataforma.
+  performance-baseline:
+    name: baseline de performance (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
+      - name: Medir baseline (cold start, latência, RSS, tamanho do binário)
+        shell: bash
+        run: node scripts/performance-baseline.mjs --samples 30 --out "baseline-${{ matrix.os }}.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-baseline-${{ matrix.os }}
+          path: baseline-${{ matrix.os }}.json
           if-no-files-found: ignore
           retention-days: 30
 

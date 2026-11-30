@@ -46,12 +46,53 @@ for image in $images; do
   if [[ -n "$previous" ]]; then
     docker_args+=(-v "$previous:/pkg/previous.deb:ro")
   fi
+  # As imagens base não trazem o pacote de certificados, então o apt não consegue
+  # validar um espelho em HTTPS. O conjunto de CA do runner é montado em /runner-ca.crt
+  # e copiado para o lugar canônico dentro do contêiner: montado direto no lugar
+  # canônico, o pacote ca-certificates não conseguiria reescrever o arquivo.
+  if [[ -f /etc/ssl/certs/ca-certificates.crt ]]; then
+    docker_args+=(-v /etc/ssl/certs/ca-certificates.crt:/runner-ca.crt:ro)
+  fi
   docker run "${docker_args[@]}" "$image" bash -s <<'IN_CONTAINER'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 fail() { echo "FALHOU: $*" >&2; exit 1; }
 
-apt-get update -qq
+# O espelho do apt pode ficar inalcançável no runner, e um update parcial sai com
+# código 0 mesmo sem índices utilizáveis. Por isso a checagem é feita pelo candidato do
+# curl, não pelo código do apt. As estratégias são tentadas em ordem: fontes como estão,
+# as mesmas em HTTPS (o 443 costuma responder quando o 80 não) e, por último, um espelho
+# alternativo. A instalação é só preparação do teste; a validação do .deb não muda.
+if [[ -f /runner-ca.crt ]]; then
+  mkdir -p /etc/ssl/certs
+  cp /runner-ca.crt /etc/ssl/certs/ca-certificates.crt
+fi
+apt_has_curl() {
+  apt-get update -qq >/dev/null 2>&1 || true
+  apt-cache show curl >/dev/null 2>&1
+}
+apt_sources_https() {
+  sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true
+}
+apt_sources_mirror() {
+  sed -i -E 's#https?://[a-z.]*archive\.ubuntu\.com/ubuntu/?#http://azure.archive.ubuntu.com/ubuntu/#g; s#https?://[a-z.]*security\.ubuntu\.com/ubuntu/?#http://azure.archive.ubuntu.com/ubuntu/#g' \
+    /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true
+}
+if ! apt_has_curl; then
+  apt_sources_https
+  for attempt in 1 2; do
+    if apt_has_curl; then break; fi
+    sleep 10
+  done
+fi
+if ! apt_has_curl; then
+  apt_sources_mirror
+  for attempt in 1 2; do
+    if apt_has_curl; then break; fi
+    sleep 10
+  done
+fi
+apt-cache show curl >/dev/null 2>&1 || fail "índices do apt indisponíveis: nenhum espelho respondeu"
 apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
 
 version="$(dpkg-deb -f /pkg/current.deb Version)"

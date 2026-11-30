@@ -37,13 +37,14 @@ type CapacityWindow struct {
 }
 
 type capacityEntry struct {
-	adapter  harness.QuotaAdapter
-	cache    *sdk.UsageCache
-	snapshot model.UsageSnapshot
-	view     CapacityView
-	next     time.Time
-	previous map[capacity.ObservationKey]capacity.State
-	failures int
+	adapter            harness.QuotaAdapter
+	cache              *sdk.UsageCache
+	snapshot           model.UsageSnapshot
+	view               CapacityView
+	next               time.Time
+	previous           map[capacity.ObservationKey]capacity.State
+	projectionPrevious map[capacity.ObservationKey]capacity.State
+	failures           int
 }
 
 type capacityMonitor struct {
@@ -87,7 +88,7 @@ func (s *Service) capacityView(a core.ProviderAccount) CapacityView {
 		m.mu.Unlock()
 		return emptyCapacity(a, string(model.UsageUnknown), "not_observed")
 	}
-	view, snap, adapter := e.view, e.snapshot, e.adapter
+	view, snap, adapter, previous := e.view, e.snapshot, e.adapter, e.projectionPrevious
 	m.mu.Unlock()
 	if snap.FetchedAt.IsZero() {
 		return view
@@ -97,13 +98,14 @@ func (s *Service) capacityView(a core.ProviderAccount) CapacityView {
 		return emptyCapacity(a, string(model.UsageUnknown), "identity_changed")
 	}
 	now := s.cfg.Now()
-	if view.ExpiresAt == nil || !now.Before(*view.ExpiresAt) {
+	if view.ExpiresAt == nil || !sdk.ObservationFresh(snap, now, s.cfg.CapacityInterval) {
 		view.Status, view.Reason = "STALE", "observation_expired"
 		view.Windows = []CapacityWindow{}
 		return view
 	}
-	// Reproject individual windows at read time: their resets can precede TTL.
-	return projectCapacity(a, snap, nil, now, s.cfg.CapacityInterval)
+	// Reproject with the same transition input used at refresh time. Using the
+	// current states (or nil) would turn RECOVERED into HEALTHY on every read.
+	return projectCapacity(a, snap, previous, now, s.cfg.CapacityInterval)
 }
 
 func projectCapacity(a core.ProviderAccount, snap model.UsageSnapshot, previous map[capacity.ObservationKey]capacity.State, now time.Time, ttl time.Duration) CapacityView {
@@ -115,7 +117,7 @@ func projectCapacity(a core.ProviderAccount, snap model.UsageSnapshot, previous 
 		expires = *snap.ExpiresAt
 	}
 	view.ExpiresAt = &expires
-	if !now.Before(expires) {
+	if !sdk.ObservationFresh(snap, now, ttl) {
 		view.Status, view.Reason = "STALE", "observation_expired"
 		return view
 	}
@@ -185,7 +187,7 @@ func (m *capacityMonitor) markLeaseFailure(a core.ProviderAccount, reason string
 		return
 	}
 	changed := capacityChanged(e.view, view)
-	e.view, e.snapshot, e.previous = view, model.UsageSnapshot{}, nil
+	e.view, e.snapshot, e.previous, e.projectionPrevious = view, model.UsageSnapshot{}, nil, nil
 	e.next = m.service.cfg.Now().Add(m.service.cfg.CapacityInterval)
 	m.mu.Unlock()
 	if changed && m.service.cfg.OnCapacity != nil {
@@ -283,7 +285,15 @@ func (m *capacityMonitor) refresh(ctx context.Context, a core.ProviderAccount) {
 			defer func() {
 				cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
 				defer stop()
+				// A canceled or failed probe does not prove that the
+				// app-server process tree stopped. Keep the fence.
+				if err != nil || ctx.Err() != nil {
+					m.invalidateIdentity(account.Scope)
+					m.markLeaseFailure(a, "lease_reconciliation_required")
+					return
+				}
 				if s.leases.Release(cleanup, key, reservation, true) != nil {
+					m.invalidateIdentity(account.Scope)
 					m.markLeaseFailure(a, "lease_release_failed")
 				}
 			}()
@@ -297,7 +307,7 @@ func (m *capacityMonitor) refresh(ctx context.Context, a core.ProviderAccount) {
 		err = ctx.Err()
 	}
 	now = s.cfg.Now()
-	view := emptyCapacity(a, string(model.UsageError), "probe_failed")
+	view := capacityProbeFailure(a, account.Scope, err)
 	states := make(map[capacity.ObservationKey]capacity.State)
 	if err == nil {
 		view = projectCapacity(a, snap, previous, now, s.cfg.CapacityInterval)
@@ -305,15 +315,13 @@ func (m *capacityMonitor) refresh(ctx context.Context, a core.ProviderAccount) {
 		for _, o := range observations {
 			states[o.Key] = o.State
 		}
-	} else if account.Scope == (model.AccountScope{}) {
-		view = emptyCapacity(a, string(model.UsageUnknown), "identity_unverified")
 	}
 	m.mu.Lock()
 	if m.entries[a.ID] != e {
 		m.mu.Unlock()
 		return
 	}
-	e.view, e.snapshot, e.previous = view, snap, states
+	e.view, e.snapshot, e.previous, e.projectionPrevious = view, snap, states, previous
 	e.next = now.Add(s.cfg.CapacityInterval)
 	if err != nil || view.Status == string(model.UsageError) {
 		e.failures++
@@ -327,7 +335,7 @@ func (m *capacityMonitor) refresh(ctx context.Context, a core.ProviderAccount) {
 	failures := e.failures
 	m.mu.Unlock()
 	persistentFailure := failures == 2
-	if s.cfg.OnCapacity != nil && (persistentFailure || (capacityChanged(oldView, view) && failures == 0)) {
+	if s.cfg.OnCapacity != nil && (persistentFailure || (capacityChanged(oldView, view) && (failures == 0 || view.Reason == "auth_required"))) {
 		s.cfg.OnCapacity(a.OwnerID, view)
 	}
 }
@@ -371,4 +379,17 @@ func (s *Service) RunCapacity(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// capacityProbeFailure projects the SDK's sanitized diagnostic. Local identity
+// uncertainty never becomes quota exhaustion or an automatic fallback signal.
+func capacityProbeFailure(a core.ProviderAccount, scope model.AccountScope, err error) CapacityView {
+	if scope == (model.AccountScope{}) {
+		return emptyCapacity(a, string(model.UsageUnknown), "identity_unverified")
+	}
+	var diagnostic *sdk.ProbeError
+	if errors.As(err, &diagnostic) && sdk.ClassifyProbeError(err) == sdk.ProbeAuthExpired {
+		return emptyCapacity(a, string(model.UsageError), "auth_required")
+	}
+	return emptyCapacity(a, string(model.UsageError), "probe_failed")
 }

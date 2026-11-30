@@ -34,7 +34,6 @@ const (
 	DefaultWaitWindow = 2 * time.Minute
 
 	nameSeparator = "__"
-	resultTTL     = time.Hour
 	pollInterval  = 250 * time.Millisecond
 )
 
@@ -44,6 +43,9 @@ var remoteNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // rememberTool is the built-in tool that saves a memory of the turn's agent.
 const rememberTool = "memory_save"
 
+// approvalResultTool reads an existing connector approval without dispatching it.
+const approvalResultTool = "approval_result"
+
 type turnKey struct{}
 
 // turn is the authority of one model run.
@@ -51,13 +53,6 @@ type turn struct {
 	ownerID string
 	agentID string
 	runID   string
-}
-
-// stored is the upstream result of an approved write, kept until it is read or
-// it is older than resultTTL. Results are in memory only.
-type stored struct {
-	result *mcp.CallToolResult
-	at     time.Time
 }
 
 // RunStatuses moves a run between running and waiting_approval. The store implements it.
@@ -77,10 +72,21 @@ type Config struct {
 	Approvals *approvals.Service
 	Runs      RunStatuses
 	Memory    Memories
-	URL       string
+	// Results seals and persists the payload of an approved write. Required.
+	Results *Results
+	// ResultAccess may allow a turn to read a result recorded for another run. Nil
+	// denies every cross-run read.
+	ResultAccess ResultAccess
+	URL          string
 	// WaitWindow bounds the wait for a write decision. Zero uses DefaultWaitWindow.
 	WaitWindow time.Duration
 	Logger     *slog.Logger
+}
+
+// ResultAccess decides whether a turn of another run may read a stored result. The
+// default policy denies; implement this only with an explicit product decision.
+type ResultAccess interface {
+	AllowCrossRun(ctx context.Context, ownerID, agentID, runID string, ap core.Approval) bool
 }
 
 // Gateway holds the live turns and serves the MCP endpoint for them.
@@ -90,9 +96,11 @@ type Gateway struct {
 	logger  *slog.Logger
 	handler http.Handler
 
-	mu      sync.Mutex
-	turns   map[[sha256.Size]byte]turn
-	results map[string]stored
+	mu    sync.Mutex
+	turns map[[sha256.Size]byte]turn
+
+	waitMu  sync.Mutex
+	waiting map[string]int
 }
 
 // New builds the gateway. Its Handler must be mounted at Path outside the
@@ -100,6 +108,9 @@ type Gateway struct {
 func New(cfg Config) (*Gateway, error) {
 	if cfg.Tools == nil || cfg.Approvals == nil || cfg.Runs == nil {
 		return nil, errors.New("mcp gateway needs a tools service, an approvals service and run statuses")
+	}
+	if cfg.Results == nil {
+		return nil, errors.New("mcp gateway needs a result store")
 	}
 	if cfg.URL == "" {
 		return nil, errors.New("mcp gateway needs its endpoint URL")
@@ -109,7 +120,7 @@ func New(cfg Config) (*Gateway, error) {
 		window:  cfg.WaitWindow,
 		logger:  cfg.Logger,
 		turns:   make(map[[sha256.Size]byte]turn),
-		results: make(map[string]stored),
+		waiting: make(map[string]int),
 	}
 	if g.window <= 0 {
 		g.window = DefaultWaitWindow
@@ -158,32 +169,60 @@ func (g *Gateway) Open(ctx context.Context, ownerID, agentID, runID string) (*ga
 
 // Execute runs an approved write. The snapshot binds connector name, immutable
 // connector ID and tool. Old snapshots without identity must be approved again.
-func (g *Gateway) Execute(ctx context.Context, ownerID, approvalID string, action core.Action) error {
+// The successful payload is sealed and returned for the receipt transaction. A
+// payload that cannot be retained still completes; the receipt says so, and the
+// connector is never called again.
+func (g *Gateway) Execute(ctx context.Context, ownerID, approvalID string, action core.Action) (approvals.Receipt, error) {
 	connName, rest, ok := strings.Cut(action.Target, "/")
 	connID, tool, hasID := strings.Cut(rest, "/")
 	if !ok || !hasID || !remoteNamePattern.MatchString(tool) {
-		return errors.New("connector approval lacks a bound connector identity; request a new approval")
+		return approvals.Receipt{}, errors.New("connector approval lacks a bound connector identity; request a new approval")
 	}
 	ap, err := g.cfg.Approvals.Get(ctx, ownerID, approvalID)
 	if err != nil {
-		return err
+		return approvals.Receipt{}, err
 	}
 	conn, err := g.cfg.Tools.Get(ctx, ownerID, connID)
 	if err != nil || conn.Name != connName {
-		return errors.New("approved connector no longer exists")
+		return approvals.Receipt{}, errors.New("approved connector no longer exists")
 	}
 	if err := g.checkGrant(ctx, ownerID, ap.AgentID, conn.ID, false); err != nil {
-		return err
+		return approvals.Receipt{}, err
 	}
 	res, err := g.cfg.Tools.CallRemote(ctx, conn, tool, action.Args)
 	if err != nil {
-		return errors.New("approved connector call failed; outcome may be unknown, do not retry automatically")
+		return approvals.Receipt{}, errors.New("approved connector call failed; outcome may be unknown, do not retry automatically")
 	}
 	if res.IsError {
-		return errors.New("approved connector reported an error; do not retry automatically")
+		return approvals.Receipt{}, errors.New("approved connector reported an error; do not retry automatically")
 	}
-	g.store(approvalID, res)
-	return nil
+	return g.keepResult(ownerID, ap, res), nil
+}
+
+// keepResult seals the upstream result for the approval. A result that cannot be
+// retained never turns the completed action into a failure and never triggers a
+// retry: the receipt records completion with the payload unavailable.
+func (g *Gateway) keepResult(ownerID string, ap core.Approval, res *mcp.CallToolResult) approvals.Receipt {
+	if _, ok := resultSize(res); !ok {
+		return approvals.Receipt{Reason: "the action completed; its result exceeds the retention limit and was not retained"}
+	}
+	payload, err := json.Marshal(res)
+	if err != nil {
+		g.logger.Warn("mcp result not serialized", "approval", ap.ID, "err", err)
+		return approvals.Receipt{Reason: "the action completed; its result could not be retained"}
+	}
+	if len(payload) > MaxResultBytes {
+		return approvals.Receipt{Reason: "the action completed; its result exceeds the retention limit and was not retained"}
+	}
+	result, err := g.cfg.Results.Seal(ownerID, ap.AgentID, ap.RunID, ap.ID, payload)
+	if errors.Is(err, ErrResultTooLarge) {
+		return approvals.Receipt{Reason: "the action completed; its result exceeds the retention limit and was not retained"}
+	}
+	if err != nil {
+		g.logger.Warn("mcp result not sealed", "approval", ap.ID, "err", err)
+		return approvals.Receipt{Reason: "the action completed; its result could not be retained"}
+	}
+	return approvals.Receipt{Result: result}
 }
 
 // checkGrant revalidates current authority at dispatch, rather than relying on
@@ -267,6 +306,23 @@ func (g *Gateway) buildServer(ctx context.Context, t turn) *mcp.Server {
 		g.logger.Warn("mcp grants unavailable", "agent", t.agentID, "error", err)
 		return srv
 	}
+	for _, grant := range grants {
+		if grant.Access == core.AccessWrite {
+			srv.AddTool(&mcp.Tool{
+				Name:        approvalResultTool,
+				Description: "Check an existing connector approval from this run. Never repeats the external action.",
+				Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+				InputSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"approval_id": map[string]any{"type": "string"},
+					},
+					"required": []string{"approval_id"},
+				},
+			}, g.approvalResult(t))
+			break
+		}
+	}
 	conns, err := g.cfg.Tools.List(ctx, t.ownerID)
 	if err != nil {
 		g.logger.Warn("mcp connectors unavailable", "error", err)
@@ -342,10 +398,55 @@ func (g *Gateway) remember(t turn) mcp.ToolHandler {
 			Scope: core.ScopeAgent, AgentID: t.agentID, Kind: core.MemoryKind(in.Kind), Text: in.Text,
 		})
 		if err != nil {
-			return errorResult("could not save memory: " + err.Error()), nil
+			g.logger.Warn("mcp memory not saved", "agent", t.agentID, "err", err)
+			return errorResult("could not save the memory"), nil
 		}
 		return textResult("Saved memory " + m.ID + "."), nil
 	}
+}
+
+// approvalResult only reads a receipt and its stored payload under the active turn's
+// authority. It never dispatches the connector and never consumes the payload.
+func (g *Gateway) approvalResult(t turn) mcp.ToolHandler {
+	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var in struct {
+			ID string `json:"approval_id"`
+		}
+		if err := json.Unmarshal(req.Params.Arguments, &in); err != nil || in.ID == "" {
+			return errorResult("approval_result needs an approval_id"), nil
+		}
+		ap, err := g.cfg.Approvals.Get(ctx, t.ownerID, in.ID)
+		if err != nil || ap.AgentID != t.agentID || ap.Action.Kind != core.ActionConnectorWrite {
+			return errorResult("approval unavailable in this run"), nil
+		}
+		if ap.RunID != t.runID && !g.crossRunAllowed(ctx, t, ap) {
+			return errorResult("approval unavailable in this run"), nil
+		}
+		_, rest, ok := strings.Cut(ap.Action.Target, "/")
+		connID, _, bound := strings.Cut(rest, "/")
+		if !ok || !bound || g.checkGrant(ctx, t.ownerID, t.agentID, connID, false) != nil {
+			return errorResult("approval unavailable in this run"), nil
+		}
+		if res, done := g.settled(ctx, t.ownerID, ap); done {
+			return res, nil
+		}
+		return unsettledResult(ap), nil
+	}
+}
+
+// crossRunAllowed asks the configured policy whether another run may read the result.
+// No policy means no cross-run access.
+func (g *Gateway) crossRunAllowed(ctx context.Context, t turn, ap core.Approval) bool {
+	return g.cfg.ResultAccess != nil && g.cfg.ResultAccess.AllowCrossRun(ctx, t.ownerID, t.agentID, t.runID, ap)
+}
+
+// unsettledResult distinguishes awaiting a decision from awaiting a receipt.
+// Both cases must forbid replay of the original tool call.
+func unsettledResult(ap core.Approval) *mcp.CallToolResult {
+	if ap.Status == core.ApprovalPending {
+		return textResult("Approval " + ap.ID + " is still pending. Do not repeat this call; check approval_result instead.")
+	}
+	return textResult("Approval " + ap.ID + " has no final receipt yet. Do not repeat this call; check approval_result instead.")
 }
 
 // callWithApproval requests an approval for the exact arguments and waits for the
@@ -356,18 +457,32 @@ func (g *Gateway) callWithApproval(ctx context.Context, t turn, conn core.Connec
 		args = json.RawMessage(`{}`)
 	}
 	action := core.Action{Kind: core.ActionConnectorWrite, Target: conn.Name + "/" + conn.ID + "/" + tool, Args: args}
-	ap, err := g.cfg.Approvals.Request(ctx, t.ownerID, t.agentID, t.runID, action)
+	ap, created, err := g.cfg.Approvals.RequestResult(ctx, t.ownerID, t.agentID, t.runID, action)
 	if err != nil {
-		return errorResult("could not request approval: " + err.Error())
+		return errorResult("could not request an approval")
 	}
 	if ap.Status == core.ApprovalPending {
-		// The run keeps its slot but waits for the person. It is running again once the
-		// decision settles or this call stops waiting, even if the request was cancelled.
-		bg := context.WithoutCancel(ctx)
-		g.moveRun(bg, t.runID, core.RunRunning, core.RunWaitingApproval)
-		defer g.moveRun(bg, t.runID, core.RunWaitingApproval, core.RunRunning)
+		// Keep the run waiting until its last concurrent approval call stops waiting.
+		defer g.beginWait(context.WithoutCancel(ctx), t.runID)()
 	}
-	return g.await(ctx, t.ownerID, ap.ID)
+	res := g.await(ctx, t.ownerID, ap.ID)
+	if !created && ap.Status != core.ApprovalPending {
+		return withDedupeNotice(res, ap)
+	}
+	return res
+}
+
+// withDedupeNotice marks a result that came from an approval the same run already held.
+// The model must not read it as a fresh execution.
+func withDedupeNotice(res *mcp.CallToolResult, ap core.Approval) *mcp.CallToolResult {
+	notice := "This exact action already has approval " + ap.ID + " in this run and was not dispatched again. Do not repeat it; to act differently, change the arguments or start a new run."
+	if res == nil {
+		return textResult(notice)
+	}
+	out := &mcp.CallToolResult{IsError: res.IsError, Content: make([]mcp.Content, 0, len(res.Content)+1)}
+	out.Content = append(out.Content, &mcp.TextContent{Text: notice})
+	out.Content = append(out.Content, res.Content...)
+	return out
 }
 
 func (g *Gateway) await(ctx context.Context, ownerID, approvalID string) *mcp.CallToolResult {
@@ -378,18 +493,44 @@ func (g *Gateway) await(ctx context.Context, ownerID, approvalID string) *mcp.Ca
 	for {
 		ap, err := g.cfg.Approvals.Get(ctx, ownerID, approvalID)
 		if err != nil {
-			return errorResult("could not read approval " + approvalID + ": " + err.Error())
+			g.logger.Warn("mcp approval not read", "approval", approvalID, "err", err)
+			return errorResult("could not read the approval; do not repeat the call automatically")
 		}
-		if res, done := g.settled(ap); done {
+		if res, done := g.settled(ctx, ownerID, ap); done {
 			return res
 		}
 		select {
 		case <-ctx.Done():
 			return errorResult("the call was cancelled; approval " + approvalID + " is still recorded")
 		case <-timer.C:
-			return textResult("Approval " + approvalID + " is still pending. Do not repeat this call; the person has not decided yet.")
+			return unsettledResult(ap)
 		case <-ticker.C:
 		}
+	}
+}
+
+// beginWait reference-counts concurrent approval waits per run. The first
+// waiter transitions to waiting_approval; only the last waiter restores running.
+// A separate lock serializes these transitions without blocking token checks.
+func (g *Gateway) beginWait(ctx context.Context, runID string) func() {
+	g.waitMu.Lock()
+	if g.waiting[runID] == 0 {
+		g.moveRun(ctx, runID, core.RunRunning, core.RunWaitingApproval)
+	}
+	g.waiting[runID]++
+	g.waitMu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			g.waitMu.Lock()
+			defer g.waitMu.Unlock()
+			g.waiting[runID]--
+			if g.waiting[runID] == 0 {
+				delete(g.waiting, runID)
+				g.moveRun(ctx, runID, core.RunWaitingApproval, core.RunRunning)
+			}
+		})
 	}
 }
 
@@ -406,8 +547,10 @@ func (g *Gateway) moveRun(ctx context.Context, runID string, from, to core.RunSt
 	}
 }
 
-// settled maps an approval to a tool result once it can no longer change.
-func (g *Gateway) settled(ap core.Approval) (*mcp.CallToolResult, bool) {
+// settled maps an approval to a tool result once it can no longer change. A completed
+// action reads its sealed payload from durable storage, so a reconnected turn or a
+// restarted daemon can still see it without repeating the write.
+func (g *Gateway) settled(ctx context.Context, ownerID string, ap core.Approval) (*mcp.CallToolResult, bool) {
 	switch ap.Status {
 	case core.ApprovalDenied:
 		return textResult("The person denied this action. Do not retry it."), true
@@ -418,10 +561,17 @@ func (g *Gateway) settled(ap core.Approval) (*mcp.CallToolResult, bool) {
 		case "":
 			return nil, false
 		case core.OutcomeCompleted:
-			if res, ok := g.take(ap.ID); ok {
+			res, state := g.storedResult(ctx, ownerID, ap.ID)
+			switch state {
+			case resultAvailable:
 				return res, true
+			case resultConsumed:
+				return textResult("The action completed; its result was already retrieved once. Do not repeat the action automatically."), true
+			default:
+				// The payload is delivered once: a later read finds either nothing or the
+				// consumed marker, and must never suggest the effect did not happen.
+				return textResult("The action completed; its result is not available anymore (it was already retrieved, expired, or was not retained). Do not repeat the action automatically."), true
 			}
-			return textResult("The action completed; its result was not kept (the daemon restarted or the result expired)."), true
 		case core.OutcomeFailed:
 			return errorResult("The action failed: " + ap.OutcomeReason), true
 		default:
@@ -431,27 +581,38 @@ func (g *Gateway) settled(ap core.Approval) (*mcp.CallToolResult, bool) {
 	return nil, false
 }
 
-func (g *Gateway) store(approvalID string, res *mcp.CallToolResult) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	now := time.Now()
-	for id, s := range g.results {
-		if now.Sub(s.at) > resultTTL {
-			delete(g.results, id)
-		}
-	}
-	g.results[approvalID] = stored{result: res, at: now}
-}
+// resultState says what happened to the payload recorded with a receipt.
+type resultState int
 
-func (g *Gateway) take(approvalID string) (*mcp.CallToolResult, bool) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	s, ok := g.results[approvalID]
-	delete(g.results, approvalID)
-	if !ok || time.Since(s.at) > resultTTL {
-		return nil, false
+const (
+	// resultAvailable: the payload was opened and delivered to this caller.
+	resultAvailable resultState = iota
+	// resultConsumed: another reader already took the payload.
+	resultConsumed
+	// resultUnavailable: nothing can be delivered (unknown, expired, corrupt, wrong owner).
+	resultUnavailable
+)
+
+// storedResult opens the payload recorded with the receipt and consumes it: the payload
+// is delivered at most once, as approved for #57. Every failure (unknown, expired,
+// corrupt, wrong owner) is the same unavailable answer; nothing is logged.
+func (g *Gateway) storedResult(ctx context.Context, ownerID, approvalID string) (*mcp.CallToolResult, resultState) {
+	if g.cfg.Results == nil {
+		return nil, resultUnavailable
 	}
-	return s.result, true
+	payload, err := g.cfg.Results.Consume(ctx, ownerID, approvalID)
+	if err != nil {
+		if errors.Is(err, ErrResultConsumed) {
+			return nil, resultConsumed
+		}
+		return nil, resultUnavailable
+	}
+	defer clear(payload)
+	var res mcp.CallToolResult
+	if err := json.Unmarshal(payload, &res); err != nil {
+		return nil, resultUnavailable
+	}
+	return &res, resultAvailable
 }
 
 func newToken() (string, error) {

@@ -8,9 +8,9 @@ Issue #120. Workflow: `.github/workflows/ci-nativa.yml`. Complementa o workflow 
 
 | Runner | Obrigatório | Go | Node |
 |---|---|---|---|
-| `ubuntu-latest` | sim | versão do `go.mod` | 22.12.0 (piso de `engines.node`) |
-| `windows-latest` | sim | versão do `go.mod` | 22.12.0 |
-| `macos-latest` | sim | versão do `go.mod` | 22.12.0 |
+| `ubuntu-latest` | sim | 1.25.0 (versão do `go.mod`) | 22.12.0 (piso de `engines.node`) |
+| `windows-latest` | sim | 1.25.0 (versão do `go.mod`) | 22.12.0 |
+| `macos-latest` | sim | 1.25.0 (versão do `go.mod`) | 22.12.0 |
 
 Cada plataforma é um job `Nativo <runner>` com `fail-fast: false`: uma falha não cancela as outras, e o resultado de cada sistema fica visível. O campo `obrigatoria` da matriz permite rebaixar uma plataforma para informativa (`continue-on-error`) sem mexer no gate; hoje as três são obrigatórias.
 
@@ -23,6 +23,15 @@ Cada plataforma é um job `Nativo <runner>` com `fail-fast: false`: uma falha n�
 5. `node --test scripts/signature-check.test.mjs`: verificação de assinatura, pulada sem artefato assinado.
 
 O checkout desativa `core.autocrlf` para que o Windows receba os arquivos com LF, como nos outros sistemas.
+
+### Job de baseline de performance
+
+O job `performance-baseline` roda `node scripts/performance-baseline.mjs` nas três
+plataformas e publica o JSON como artefato `performance-baseline-<runner>`. Ele
+mede cold start, latência do endpoint trivial, RSS de pico e tamanho do
+binário. É `continue-on-error` e não entra no gate `ci-nativa-gate`: medição de
+runner não é homologação de performance. A metodologia está em
+`DEV/PERFORMANCE_BASELINE.md`.
 
 ### Smoke do daemon
 
@@ -42,12 +51,31 @@ O checkout desativa `core.autocrlf` para que o Windows receba os arquivos com LF
 |---|---|---|---|
 | `internal/vault.TestOSKeyringRoundTrip` | `CALANGO_TEST_OS_KEYRING=1` | Runners não têm sessão de usuário com keyring desbloqueado; no Linux não há Secret Service. Um resultado ali não provaria o comportamento real. | Rodar `CALANGO_TEST_OS_KEYRING=1 go test ./internal/vault -run TestOSKeyring` numa sessão real de cada sistema (Keychain, Credential Manager, Secret Service). |
 | `scripts/signature-check.test.mjs` | `CALANGO_SIGNED_ARTIFACT=<caminho>` | A cadeia de assinatura e notarização ainda não existe. | Apontar a variável para o binário ou app assinado: `codesign --verify --strict` no macOS, `Get-AuthenticodeSignature` = `Valid` no Windows. No Linux o teste é pulado: a verificação é por checksum e assinatura destacada. |
-| `internal/harness` (testes com `fakeCodex`) | sistema diferente de Windows | O codex falso é um script `sh`. | Cobertura do harness no Windows depende de um fake multiplataforma (pendente). |
-| `internal/auth.TestImportFileToken*` (importação do `api-token` legado: move, conflito, importação interrompida) | sistema diferente de Windows | Bug real, descrito abaixo. | Corrigir a checagem de permissão no Windows e remover o skip. |
+| `internal/harness` (testes com `fakeCodex`) | sistema diferente de Windows | O codex falso é um script `sh`. | Cobertura do harness no Windows depende de um fake multiplataforma (pendente). O encerramento de descendentes tem teste próprio no Windows, com `cmd.exe`. |
+
+### Descendentes do CLI no Windows
+
+O encerramento da árvore de processos no Windows percorre a árvore de
+processos por PID pai
+(`internal/harness/process_group_windows.go`): o cancelamento mata o CLI
+primeiro, para que ele não crie novos filhos, e depois encerra cada processo
+abaixo dele, do mais fundo para o mais alto. A limpeza roda dentro do
+callback de cancelamento do `os/exec`, porque o `Start` é interno do
+IAPro-SDK: um watcher que esperasse `cmd.Process` leria o campo ao mesmo
+tempo em que o `os/exec` o escreve, e o detector de corrida da matriz nativa
+(`go test -race`) reprovaria o job.
+
+`TestWindowsCancellationKillsDescendants` roda no runner do Windows, usa
+`cmd.exe` no lugar do fake Codex e prova que o processo filho morre com o
+cancelamento. `TestWindowsDirectChildKillLeavesDescendant` é o controle
+negativo: matar apenas o CLI deixa o filho vivo, o que mostra que a
+assertão do teste principal não é vazia. Continua pendente apenas o fake do
+Codex multiplataforma, que faria os demais testes do harness rodarem no
+Windows.
 
 ## Bugs encontrados pela matriz
 
-**Windows: o `api-token` legado nunca é importado.** `internal/auth/token.go` (`readToken`) recusa o arquivo quando `Mode().Perm()&0o077 != 0`. No Windows, `os.Stat` reporta 0666 para qualquer arquivo gravável, porque as ACLs não viram bits POSIX. Resultado: um nó Windows que ainda tenha `<data dir>/api-token` de uma versão anterior não sobe (`local api token: api token import: ... readable by other users; run chmod 600`), e a instrução de `chmod` não resolve nada no Windows. A CI nativa pulou os três testes afetados no Windows com esse motivo; o teste de recusa por permissão continua rodando. A correção mexe numa checagem de segurança e fica para revisão própria: no Windows, validar a ACL do arquivo ou confiar no perfil do usuário, com teste específico.
+**Windows: o `api-token` legado nunca era importado (corrigido na #160).** `readToken` recusava o arquivo pelos bits POSIX, que no Windows sempre saem 0666. A checagem passou a valer só fora do Windows, onde o arquivo herda a ACL do perfil do usuário, e os três testes de importação voltaram a rodar nos três sistemas.
 
 Os testes de vault com keyring falso (`internal/vault/keys_test.go`, `bootstrap_test.go`) continuam rodando em todos os sistemas: eles cobrem a lógica de fallback e a recusa sem keyring.
 
@@ -64,7 +92,6 @@ Para reproduzir localmente: `go test ./... -race -count=1`, `npm run test:main -
 - Assinatura e notarização dos instaladores e do binário (macOS e Windows), com a verificação de `scripts/signature-check.test.mjs` rodando no pipeline de release.
 - Keyring real verificado em sessão de usuário de cada sistema (`CALANGO_TEST_OS_KEYRING=1`), incluindo Secret Service bloqueado no Linux.
 - Shutdown gracioso do daemon no Windows: hoje o desktop e o smoke encerram com TerminateProcess; não há sinal de console equivalente ao SIGTERM.
-- Correção da importação do `api-token` legado no Windows (seção de bugs acima).
 - Fake do codex multiplataforma para cobrir o harness no Windows.
 - Instalação limpa, atualização e desinstalação do app Electron empacotado em cada sistema; a CI testa só o processo principal compilado, sem abrir janela.
 - Arquiteturas: `ubuntu-latest` e `windows-latest` rodam em amd64 e `macos-latest` em arm64. Linux e Windows em arm64 e macOS em amd64 continuam cobertos só pelo build cruzado do workflow `ci`.

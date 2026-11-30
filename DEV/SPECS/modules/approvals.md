@@ -20,7 +20,7 @@ No sensitive action happens without a person approving it.
 - Every decision goes to `audit_log`.
 
 ## API
-`GET /v1/approvals?status=pending`, `POST /v1/approvals/{id}/decide` `{ decision: "approve"|"deny", remember: bool }`.
+`GET /v1/approvals?status=pending`, `POST /v1/approvals/{id}/decide` `{ decision: "approve"|"deny", remember: bool }`. The list and decision responses include `outcome_reason` (truncated, control characters stripped) when a receipt has one.
 
 ## Events
 `approval.requested`, `approval.decided`.
@@ -29,6 +29,9 @@ No sensitive action happens without a person approving it.
 - An approved action that fails shows `failed` with a reason, not "approved".
 - Changing the target or arguments after approval blocks execution and creates a new request.
 - With an "always approve" rule, the same action does not generate a card, but does generate an audit entry.
+- Repeating the same normalized action and target in the same run never creates a second approval or a second effect, with or without a rule. It returns the recorded state; a terminal one is not dispatched again.
+- A pending approval past its deadline becomes `expired` with its audit entry even when nobody opens it (startup and periodic sweep).
+- A panicking executor leaves a `failed` receipt with a fixed reason and is never retried.
 
 ## Status (F1-T08, partial)
 - Done: canonical action and SHA-256 digest (`internal/core/approval.go`); migration `0004_approvals.sql` (snapshot columns, status and outcome change once, `approval_rules`); store (`internal/store/approvals.go`); service `internal/approvals` (request, decide, execute, sweep, "always allow" rules, 24 h expiry enforced in `Decide` and `Sweep`).

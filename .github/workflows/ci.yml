@@ -84,7 +84,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - run: go vet ./...
       - run: go run honnef.co/go/tools/cmd/staticcheck@2025.1.1 ./...
       - run: go test ./... -count=1
@@ -103,7 +110,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - name: Build calango
         env:
           CGO_ENABLED: "0"
@@ -131,6 +145,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - name: Build the node image
         run: docker build -f deploy/Dockerfile.node -t calango/calango:ci .
       - name: Verify license files in node image
@@ -151,12 +172,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: "22.12.0"
           cache: npm
       - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - run: npm run desktop:package:linux
       - run: sha256sum apps/desktop/release/Calango-*-linux-*
       - run: npm run desktop:package:linux:test
@@ -165,6 +188,13 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - name: Build the node image (linux/arm64)
         run: docker build -f deploy/Dockerfile.node -t calango/calango:ci-arm64 .
       - name: Start the container and check /healthz
@@ -202,6 +232,13 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - name: Build the node image (maestro, linux/${{ matrix.arch }})
         run: docker build -f deploy/Dockerfile.node --target maestro -t calango/calango:ci-maestro .
       - name: Node.js, usuário e licenças
@@ -252,6 +289,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - name: Shellcheck
         run: shellcheck -s sh deploy/install.sh deploy/test/maestro-vps-e2e.sh
       - name: Compose e Caddyfile versionados batem com o instalador
@@ -308,12 +352,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: "22.12.0"
           cache: npm
       - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - run: npm run contracts:check
       - name: Check third-party license texts and NOTICE
         run: npm run licenses:check
@@ -331,15 +377,27 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: "22.12.0"
           cache: npm
       - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - run: npm run desktop:build
-      - name: Run Playwright Electron E2E
+      - name: Install Chromium for Web E2E
+        run: npm exec --workspace apps/desktop -- playwright install --with-deps chromium
+      - name: Run Playwright Electron and Web E2E
         run: xvfb-run -a npm run desktop:e2e
+      - name: Upload Web design evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-design-evidence
+          path: apps/desktop/e2e-results/**/web-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload traces and screenshots of failures
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
@@ -358,12 +416,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: "22.12.0"
           cache: npm
       - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - run: npm run desktop:package:win
       - name: Gerar checksum
         shell: pwsh
@@ -413,10 +473,30 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  # Cliente Web e kit compartilhado (issues #204/#205). O build do Web alimenta o
+  # `go:embed` do daemon; este job prova que os testes e o build do cliente rodam
+  # sozinhos, sem depender do build do desktop.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client
+        run: npm run web:build
+      - name: Test the shared UI kit
+        run: npm run test -w packages/ui
+      - name: Test the Web client
+        run: npm run test -w apps/web
+      - run: npm run typecheck
+
   quality-gate:
     name: quality-gate
     if: ${{ always() }}
-    needs: [openapi, generated-contracts, dart-packages, go, cross-build, site-image, node-image, node-image-arm64, node-image-maestro, vps-installer, source-quality, desktop]
+    needs: [openapi, generated-contracts, dart-packages, go, cross-build, site-image, node-image, node-image-arm64, node-image-maestro, vps-installer, source-quality, desktop, desktop-e2e, web]
     runs-on: ubuntu-latest
     steps:
       - name: Exigir sucesso de todos os checks

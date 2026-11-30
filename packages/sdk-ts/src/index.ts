@@ -12,12 +12,14 @@ export type Run = Schemas['Run'];
 export type RunDetail = Schemas['RunDetail'];
 export type Approval = Schemas['Approval'];
 export type ApprovalStatus = NonNullable<Approval['status']>;
+export type ProviderKindDescriptor = Schemas['ProviderKindDescriptor'];
 export type ProviderAccount = Schemas['ProviderAccount'];
 export type ProviderModel = Schemas['ProviderModel'];
 export type ProviderAccountInput = Schemas['ProviderAccountInput'];
 export type Routine = Schemas['Routine'];
 export type RoutineInput = Schemas['RoutineInput'];
 export type RoutinePatch = Schemas['RoutinePatch'];
+export type RoutineOccurrence = Schemas['RoutineOccurrence'];
 export type AuditVerification = Schemas['AuditVerification'];
 export type UsageRow = Schemas['UsageRow'];
 export type VaultItem = Schemas['VaultItem'];
@@ -37,10 +39,18 @@ export type DeviceScope = Schemas['DeviceScope'];
 export type PairingCode = Schemas['PairingCode'];
 
 export interface ClientOptions {
-  /** Base URL of the local daemon, for example http://127.0.0.1:7317. */
+  /** Base URL of the local daemon, for example http://127.0.0.1:7317. Empty means same origin. */
   baseUrl: string;
-  /** Local API token. Held in memory only; the client never stores or logs it. */
-  token: string;
+  /**
+   * Local API token. Held in memory only; the client never stores or logs it. The web
+   * client omits it: there the daemon authenticates an HttpOnly session cookie and the
+   * token never reaches the browser.
+   */
+  token?: string;
+  /** Sent to fetch; the web client uses "same-origin" so the session cookie travels. */
+  credentials?: RequestCredentials;
+  /** Extra headers per request; the web session adds its CSRF token here. */
+  headers?: () => Record<string, string>;
   fetch?: typeof fetch;
 }
 
@@ -68,6 +78,7 @@ export interface CalangoClient {
   pauseAll(): Promise<void>;
   resumeAll(): Promise<void>;
 
+  listProviderKinds(): Promise<ProviderKindDescriptor[]>;
   listProviderAccounts(): Promise<ProviderAccount[]>;
   /** Models one account can use; empty when the provider has no catalog endpoint. */
   listProviderModels(accountId: string): Promise<ProviderModel[]>;
@@ -86,6 +97,8 @@ export interface CalangoClient {
   sendMessage(conversationId: string, body: string, idempotencyKey: string): Promise<{ message: Message; run: Run }>;
   getRun(runId: string): Promise<RunDetail>;
   stopRun(runId: string): Promise<void>;
+  /** Admits a new run for a stopped or failed one; the same key returns the same run. */
+  retryRun(runId: string, instructions: string, idempotencyKey: string): Promise<Run>;
 
   listApprovals(status?: ApprovalStatus): Promise<Approval[]>;
   decideApproval(approvalId: string, decision: 'approve' | 'deny', remember?: boolean): Promise<Approval>;
@@ -93,6 +106,10 @@ export interface CalangoClient {
   listRoutines(): Promise<Routine[]>;
   createRoutine(input: RoutineInput): Promise<Routine>;
   updateRoutine(routineId: string, patch: RoutinePatch): Promise<Routine>;
+  /** Queues one extra occurrence; the run happens at the next scheduler tick. */
+  runRoutineNow(routineId: string): Promise<RoutineOccurrence>;
+  /** History of a routine, newest first as the daemon returns it. */
+  listRoutineRuns(routineId: string): Promise<RoutineOccurrence[]>;
   getUsage(query?: UsageQuery): Promise<UsageRow[]>;
 
   verifyAudit(): Promise<AuditVerification>;
@@ -135,9 +152,11 @@ export function createClient(options: ClientOptions): CalangoClient {
   ): Promise<T> {
     const response = await fetchImpl(base + path, {
       method,
+      credentials: options.credentials,
       headers: {
-        Authorization: `Bearer ${options.token}`,
+        ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...options.headers?.(),
         ...headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -163,7 +182,11 @@ export function createClient(options: ClientOptions): CalangoClient {
   async function requestText(path: string): Promise<string> {
     const response = await fetchImpl(base + path, {
       method: 'GET',
-      headers: { Authorization: `Bearer ${options.token}` },
+      credentials: options.credentials,
+      headers: {
+        ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+        ...options.headers?.(),
+      },
     });
     if (!response.ok) {
       let code = 'internal';
@@ -187,6 +210,7 @@ export function createClient(options: ClientOptions): CalangoClient {
     pauseAll: () => request<void>('POST', '/v1/agents/pause-all'),
     resumeAll: () => request<void>('POST', '/v1/agents/resume-all'),
 
+    listProviderKinds: () => request<ProviderKindDescriptor[]>('GET', '/v1/provider-kinds'),
     listProviderAccounts: () => request<ProviderAccount[]>('GET', '/v1/provider-accounts'),
     listProviderModels: (accountId) =>
       request<ProviderModel[]>('GET', `/v1/provider-accounts/${encodeURIComponent(accountId)}/models`),
@@ -211,6 +235,13 @@ export function createClient(options: ClientOptions): CalangoClient {
       ),
     getRun: (runId) => request<RunDetail>('GET', `/v1/runs/${encodeURIComponent(runId)}`),
     stopRun: (runId) => request<void>('POST', `/v1/runs/${encodeURIComponent(runId)}/stop`),
+    retryRun: (runId, instructions, idempotencyKey) =>
+      request<Run>(
+        'POST',
+        `/v1/runs/${encodeURIComponent(runId)}/retry`,
+        { instructions },
+        { 'Idempotency-Key': idempotencyKey },
+      ),
 
     listApprovals: (status) => request<Approval[]>('GET', `/v1/approvals${status ? `?status=${status}` : ''}`),
     decideApproval: (approvalId, decision, remember = false) =>
@@ -220,6 +251,10 @@ export function createClient(options: ClientOptions): CalangoClient {
     createRoutine: (input) => request<Routine>('POST', '/v1/routines', input),
     updateRoutine: (routineId, patch) =>
       request<Routine>('PATCH', `/v1/routines/${encodeURIComponent(routineId)}`, patch),
+    runRoutineNow: (routineId) =>
+      request<RoutineOccurrence>('POST', `/v1/routines/${encodeURIComponent(routineId)}/run`),
+    listRoutineRuns: (routineId) =>
+      request<RoutineOccurrence[]>('GET', `/v1/routines/${encodeURIComponent(routineId)}/runs`),
 
     getUsage: (query = {}) => {
       const params = new URLSearchParams();

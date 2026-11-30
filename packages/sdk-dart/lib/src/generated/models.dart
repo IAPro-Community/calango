@@ -333,6 +333,36 @@ final class ProviderAccountInput {
   }
 }
 
+final class ProviderKindDescriptor {
+  const ProviderKindDescriptor({
+    required this.kind,
+    required this.displayName,
+    required this.authKind,
+  });
+
+  factory ProviderKindDescriptor.fromJson(Map<String, Object?> json) {
+    return ProviderKindDescriptor(
+      kind: json['kind'] as String,
+      displayName: json['display_name'] as String,
+      authKind: json['auth_kind'] as String,
+    );
+  }
+
+  final String kind;
+
+  final String displayName;
+
+  final String authKind;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'kind': kind,
+      'display_name': displayName,
+      'auth_kind': authKind,
+    };
+  }
+}
+
 final class ProviderAccount {
   const ProviderAccount({
     required this.id,
@@ -343,6 +373,7 @@ final class ProviderAccount {
     required this.createdAt,
     required this.updatedAt,
     this.capacity,
+    this.secretItem,
   });
 
   factory ProviderAccount.fromJson(Map<String, Object?> json) {
@@ -355,6 +386,7 @@ final class ProviderAccount {
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
       capacity: json['capacity'] == null ? null : ProviderCapacity.fromJson(json['capacity'] as Map<String, Object?>),
+      secretItem: json['secret_item'] as String?,
     );
   }
 
@@ -376,6 +408,9 @@ final class ProviderAccount {
 
   final ProviderCapacity? capacity;
 
+  /// Vault item name for an API-key account. Never the secret value.
+  final String? secretItem;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'id': id,
@@ -386,6 +421,7 @@ final class ProviderAccount {
       'created_at': createdAt.toUtc().toIso8601String(),
       'updated_at': updatedAt.toUtc().toIso8601String(),
       'capacity': ?capacity?.toJson(),
+      'secret_item': ?secretItem,
     };
   }
 }
@@ -1462,11 +1498,16 @@ final class Approval {
     required this.id,
     this.runId,
     required this.agentId,
+    this.seq,
     required this.action,
     required this.target,
     this.args,
+    this.digest,
     required this.status,
     this.outcome,
+    this.outcomeReason,
+    this.decidedAt,
+    this.expiresAt,
   });
 
   factory Approval.fromJson(Map<String, Object?> json) {
@@ -1474,11 +1515,16 @@ final class Approval {
       id: json['id'] as String,
       runId: json['run_id'] as String?,
       agentId: json['agent_id'] as String,
+      seq: json['seq'] as int?,
       action: json['action'] as String,
       target: json['target'] as String,
       args: json['args'] as Map<String, Object?>?,
+      digest: json['digest'] as String?,
       status: ApprovalStatus.fromJson(json['status'] as String),
       outcome: json['outcome'] == null ? null : ApprovalOutcome.fromJson(json['outcome'] as String),
+      outcomeReason: json['outcome_reason'] as String?,
+      decidedAt: json['decided_at'] == null ? null : DateTime.parse(json['decided_at'] as String),
+      expiresAt: json['expires_at'] == null ? null : DateTime.parse(json['expires_at'] as String),
     );
   }
 
@@ -1488,26 +1534,47 @@ final class Approval {
 
   final String agentId;
 
+  /// Order of the request inside its run.
+  final int? seq;
+
   final String action;
 
   final String target;
 
+  /// Arguments of the action with sensitive names masked (token, secret, password, api_key, authorization, credential, private_key, session). Never the place to read a secret.
   final Map<String, Object?>? args;
+
+  /// SHA-256 of the canonical action. It identifies the exact snapshot the person approved and matches the audit entry.
+  final String? digest;
 
   final ApprovalStatus status;
 
   final ApprovalOutcome? outcome;
+
+  /// Reason recorded with the receipt, truncated and stripped of control characters. Never a secret; empty when there is none.
+  final String? outcomeReason;
+
+  /// When the decision was taken; absent while pending.
+  final DateTime? decidedAt;
+
+  /// When a pending request stops being decidable.
+  final DateTime? expiresAt;
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'id': id,
       'run_id': ?runId,
       'agent_id': agentId,
+      'seq': ?seq,
       'action': action,
       'target': target,
       'args': ?args,
+      'digest': ?digest,
       'status': status.toJson(),
       'outcome': ?outcome?.toJson(),
+      'outcome_reason': ?outcomeReason,
+      'decided_at': ?decidedAt?.toUtc().toIso8601String(),
+      'expires_at': ?expiresAt?.toUtc().toIso8601String(),
     };
   }
 }
