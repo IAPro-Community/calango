@@ -51,7 +51,14 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 fail() { echo "FALHOU: $*" >&2; exit 1; }
 
-apt-get update -qq
+# O espelho do apt pode falhar de forma transitória no runner. A instalação de curl é
+# só preparação do próprio teste: três tentativas antes de desistir evitam que um
+# timeout de rede do GitHub derrube a validação do pacote.
+for attempt in 1 2 3; do
+  if apt-get update -qq; then break; fi
+  if [[ "$attempt" == 3 ]]; then fail "apt-get update falhou após 3 tentativas"; fi
+  sleep 10
+done
 apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
 
 version="$(dpkg-deb -f /pkg/current.deb Version)"
