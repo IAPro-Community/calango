@@ -1,0 +1,114 @@
+# Piloto Web do Calango — contrato de transporte, segurança e validação
+
+Escopo: o cliente Web (`apps/web`) servido pelo próprio daemon em `/web/`, na mesma origem
+da API (`/v1`). Este documento registra o que o piloto exige do ambiente, o que o servidor
+impõe hoje e o que continua bloqueado para homologação. Não é aceite de piloto: as
+pendências abaixo são explícitas.
+
+## 1. Transporte e origem
+
+- O daemon escuta em `127.0.0.1` (`CALANGO_ADDR`). O piloto **precisa de um proxy TLS**
+  (terminação de TLS na borda) expondo um único host, por exemplo
+  `https://calango.<dominio>/`, encaminhando `/web/` e `/v1` para o daemon local.
+- **Por que o TLS é obrigatório**: o cookie de sessão (`calango_web_session`) é
+  `HttpOnly` e `SameSite=Strict`; o atributo `Secure` só é emitido quando a requisição
+  chega por HTTPS ou com `X-Forwarded-Proto: https` (`internal/api/web_sessions.go`).
+  Em HTTP simples o navegador receberia um cookie sem `Secure`, e o mesmo host poderia
+  ser interceptado em rede local.
+- O proxy deve encaminhar o cabeçalho `X-Forwarded-Proto: https` e o `Host` original. O
+  daemon compara `Origin` com `Host` em toda requisição com cookie e recusa origem
+  cruzada (403).
+- Não abrir a API do daemon direto na internet: o piloto usa o proxy, com o daemon
+  preso ao loopback.
+
+## 2. CSP e cabeçalhos atuais
+
+O handler estático (`internal/webui/webui.go`) responde com:
+
+```
+Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+  img-src 'self' data:; font-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none';
+  base-uri 'none'; form-action 'self'; object-src 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+X-Frame-Options: DENY
+```
+
+O índice é `Cache-Control: no-store`; os assets com hash são `immutable` por um ano.
+
+**O que estreitar quando houver domínio definido**: `connect-src 'self' ws: wss:` hoje
+aceita qualquer WebSocket. Com o host do piloto definido, trocar por
+`connect-src 'self' wss://calango.<dominio>` e remover `style-src 'unsafe-inline'` se a
+tela passar a não usar atributo de estilo. `script-src` já é `'self'` (o tema inicial é
+um script externo, `theme-boot.js`, justamente para não depender de script inline).
+
+## 3. Sessão
+
+- A sessão vive **na memória do processo**: um restart do daemon encerra todas as
+  sessões e o navegador precisa parear de novo (`POST /v1/web/session` com um código de
+  emparelhamento de uso único, gerado no desktop em Dispositivos).
+- Validade: 12 h desde a criação, 2 h sem uso, no máximo 32 sessões simultâneas.
+- O navegador nunca recebe o token do nó nem o token do dispositivo: só o id opaco da
+  sessão (no cookie) e o token CSRF (no corpo da resposta, em memória).
+- Encerrar: `DELETE /v1/web/session` (sai do servidor e limpa o cookie) ou revogar o
+  dispositivo no desktop (a sessão morre na chamada seguinte).
+
+## 4. Rotas permitidas e negadas ao navegador
+
+Permitidas (allowlist em `webRouteAllowed`, `internal/api/web_sessions.go`):
+
+```
+GET  /v1/agents                     GET  /v1/provider-accounts
+GET  /v1/conversations              GET  /v1/conversations/{id}/messages
+POST /v1/conversations              POST /v1/conversations/{id}/messages
+GET  /v1/runs/{id}                  POST /v1/runs/{id}/stop
+POST /v1/runs/{id}/retry            GET  /v1/approvals
+POST /v1/approvals/{id}/decide      GET  /v1/routines
+POST /v1/routines/{id}/run           PATCH /v1/routines/{id}
+GET  /v1/routines/{id}/runs          GET  /v1/usage
+GET  /v1/events (WebSocket)         GET  /v1/web/session
+```
+
+Negadas no servidor (403 para sessão de navegador, mesmo com escopo `full`):
+`/v1/auth/rotate-token`, `/v1/pairing-codes`, `/v1/devices`, `/v1/vault`,
+`/v1/provider-accounts/{id}/*`, `/v1/maestro/*`, `/v1/pty/*`, `/v1/skill-imports`,
+`/v1/audit/export`, `/v1/license` fora da allowlist.
+
+## 5. Roteiro de validação visual (obrigatório antes do piloto)
+
+Executar com o daemon servindo o build (`npm run web:build` antes de `go build`) e o
+navegador em três larguras — **390 px, 768 px e 1440 px** — nos **dois temas** (dark e
+solar claro, alternados no cabeçalho) e com a preferência "seguir o sistema" ativa:
+
+1. **Login**: código inválido mostra erro recuperável; código válido entra; o código não
+   aparece na URL, no `localStorage` nem no console.
+2. **Hoje**: criar a rotina “Planejar meu dia” com horário e fuso do nó explícitos;
+   executar agora; pausar/retomar; ler o último plano e o histórico.
+3. **Conversas**: enviar mensagem, ver o streaming, cancelar, reconectar (desligar a
+   rede) e confirmar que a mensagem não aparece duas vezes.
+4. **Aprovações**: ver ação, alvo, argumentos, digest e expiração; aprovar e conferir o
+   recibo (a decisão não aparece como execução concluída).
+5. **Teclado**: Tab percorre login → navegação → ações → conteúdo; o foco é visível
+   (contorno de 3 px) e nunca fica escondido; “pular para o conteúdo” funciona.
+6. **Leitor de tela**: mensagens com `role="log"` e `aria-live="polite"`; erros com
+   `role="alert"`; estados de conexão (“reconectando”, “offline”) anunciados.
+7. **Sem flash de tema** ao recarregar em tema claro; sem overflow horizontal em 390 px;
+   zoom 200 % sem corte de conteúdo.
+
+Capturar screenshots (dark e solar, 390/768/1440) sem dados pessoais: o gate de
+`design.md` para #175 exige evidência visual real. Sem ela, #175 **não** é aceito.
+
+## 6. Bloqueios de homologação (não contornar no piloto)
+
+1. **TLS não existe no daemon**: exige proxy; sem ele o cookie não tem `Secure`.
+2. **#175 sem aceite visual**: falta a captura de tela real (seção 5).
+3. **Criação de agente pelo Web não existe**: as rotas de conta de provedor são de
+   privilégio e estão negadas ao navegador; o agente é criado no desktop e o Web usa o
+   mesmo agente e o mesmo gateway.
+4. **Provider real não exercitado**: o piloto precisa de um perfil dedicado, com
+   orçamento aprovado e sem dados reais de participante (regra do plano overnight).
+5. **E2E de navegador (#187/#188)**: ainda não há suíte Playwright do Web; o gate de
+   homologação depende dela.
+6. **Contrato OpenAPI**: a resposta de `/v1/approvals` agora inclui `seq`, `digest`,
+   `decided_at` e `expires_at`, e o schema em `api/openapi.yaml` ainda não os descreve
+   (ver o relatório do subagente B).
