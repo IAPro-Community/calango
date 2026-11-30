@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { createFakeApi, sessionFixture } from './test/fakeApi';
@@ -36,6 +37,49 @@ describe('App', () => {
     const today = screen.getByRole('button', { name: t('webNavToday') });
     expect(today).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: t('webLogout') })).toBeInTheDocument();
+  });
+
+  it('mostra decisões reais na Home e abre a revisão sem aprovar automaticamente', async () => {
+    const api = createFakeApi({
+      session: sessionFixture(),
+      approvals: [
+        {
+          id: 'approval-attention',
+          run_id: 'run-1',
+          agent_id: 'agent-1',
+          action: 'connector.write',
+          target: 'repo:calango',
+          args: {},
+          status: 'pending',
+        },
+      ],
+    });
+    vi.stubGlobal('fetch', api.fetch);
+    window.location.hash = '#/today';
+    renderWithProviders(<App />);
+
+    const main = await screen.findByRole('main');
+    expect(await within(main).findByText(`1 ${t('navPending')}`)).toBeInTheDocument();
+    await userEvent.click(within(main).getByRole('button', { name: t('navApprovals') }));
+    expect(await screen.findByText('connector.write')).toBeInTheDocument();
+    expect(api.state.approvals[0].status).toBe('pending');
+    window.history.replaceState(null, '', '#/today');
+  });
+
+  it('não apresenta falha ao consultar aprovações como ausência de pendências', async () => {
+    const api = createFakeApi({
+      session: sessionFixture(),
+      failNext: { method: 'GET', path: '/v1/approvals', status: 503 },
+    });
+    vi.stubGlobal('fetch', api.fetch);
+    window.location.hash = '#/today';
+    renderWithProviders(<App />);
+
+    const main = await screen.findByRole('main');
+    expect(await within(main).findByText(t('webErrorServer'))).toBeInTheDocument();
+    expect(within(main).queryByText(t('approvalEmpty'))).not.toBeInTheDocument();
+    await userEvent.click(within(main).getByRole('button', { name: t('commonRetry') }));
+    expect(await within(main).findByText(t('approvalEmpty'))).toBeInTheDocument();
   });
 
   it('explica o erro de boot e oferece tentar de novo', async () => {
