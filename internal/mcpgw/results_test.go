@@ -127,11 +127,11 @@ func newTestResults(t *testing.T, repo ResultStore, keys vault.MasterKeys, ttl t
 
 func TestResultSizeRejectsOversizedContentBeforeMarshal(t *testing.T) {
 	huge := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strings.Repeat("x", 8<<20)}}}
-	if _, ok := resultSize(huge); ok {
+	if _, ok := rawResultSize(huge); ok {
 		t.Fatal("8 MiB of content was accepted")
 	}
 	fitting := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strings.Repeat("x", MaxResultBytes/2)}}}
-	size, ok := resultSize(fitting)
+	size, ok := rawResultSize(fitting)
 	if !ok || size != MaxResultBytes/2 {
 		t.Fatalf("fitting size = %d, %v", size, ok)
 	}
@@ -139,7 +139,7 @@ func TestResultSizeRejectsOversizedContentBeforeMarshal(t *testing.T) {
 		Content:           []mcp.Content{&mcp.TextContent{Text: "ok"}},
 		StructuredContent: map[string]any{"blob": strings.Repeat("y", MaxResultBytes)},
 	}
-	if _, ok := resultSize(structured); ok {
+	if _, ok := rawResultSize(structured); ok {
 		t.Fatal("oversized structured content was accepted")
 	}
 }
