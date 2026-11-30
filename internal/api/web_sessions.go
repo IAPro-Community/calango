@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -263,7 +264,11 @@ func (h *handler) registerWebSessions(mux *http.ServeMux) {
 // origin while a valid code never spends anybody's quota.
 func (h *handler) createWebSession(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !sameOriginRequest(r) {
+	if !h.webTransportAllowed(r) {
+		writeError(w, http.StatusForbidden, codeForbidden, "web sessions require HTTPS outside direct loopback")
+		return
+	}
+	if !h.sameOriginRequest(r) {
 		writeError(w, http.StatusForbidden, codeForbidden, "cross-origin session request refused")
 		return
 	}
@@ -317,7 +322,11 @@ func (h *handler) currentWebSession(w http.ResponseWriter, r *http.Request) {
 // write and asks for the CSRF token; without one it only clears the cookie, so a logout
 // still works after the session expired.
 func (h *handler) deleteWebSession(w http.ResponseWriter, r *http.Request) {
-	if !sameOriginRequest(r) {
+	if !h.webTransportAllowed(r) {
+		writeError(w, http.StatusForbidden, codeForbidden, "web sessions require HTTPS outside direct loopback")
+		return
+	}
+	if !h.sameOriginRequest(r) {
 		writeError(w, http.StatusForbidden, codeForbidden, "cross-origin session request refused")
 		return
 	}
@@ -360,7 +369,7 @@ func (h *handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sid s
 		Value:    sid,
 		Path:     "/v1",
 		HttpOnly: true,
-		Secure:   secureCookie(r),
+		Secure:   h.secureCookie(r),
 		SameSite: http.SameSiteStrictMode,
 		Expires:  expires,
 		MaxAge:   int(time.Until(expires).Seconds()),
@@ -373,45 +382,69 @@ func (h *handler) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 		Value:    "",
 		Path:     "/v1",
 		HttpOnly: true,
-		Secure:   secureCookie(r),
+		Secure:   h.secureCookie(r),
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})
 }
 
-// requestScheme is the scheme the browser actually used, as far as the node can tell.
-func requestScheme(r *http.Request) string {
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+// requestScheme accepts forwarded HTTPS only from an explicitly trusted proxy.
+func (h *handler) requestScheme(r *http.Request) string {
+	if r.TLS != nil {
 		return "https"
+	}
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil {
+		if ip, err := netip.ParseAddr(peer); err == nil {
+			for _, prefix := range h.trusted {
+				if prefix.Contains(ip.Unmap()) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+					return "https"
+				}
+			}
+		}
 	}
 	return "http"
 }
 
-// secureCookie reports whether the session cookie must carry Secure. HTTPS always does; a
-// plain HTTP request only escapes it on loopback, where the cookie cannot leave the
-// machine. A named host over HTTP therefore gets a Secure cookie, and the browser refuses
-// to store it until TLS is in place.
-func secureCookie(r *http.Request) bool {
-	if requestScheme(r) == "https" {
-		return true
-	}
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	host = strings.Trim(host, "[]")
-	if host == "" || strings.EqualFold(host, "localhost") {
+// directLoopback is the only cleartext exception. Host alone is attacker-controlled;
+// require the actual TCP peer and reject forwarded requests.
+func directLoopback(r *http.Request) bool {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
 		return false
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		return !ip.IsLoopback()
+	ip := net.ParseIP(peer)
+	if ip == nil || !ip.IsLoopback() {
+		return false
 	}
-	return true
+	if r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-For") != "" ||
+		r.Header.Get("X-Forwarded-Host") != "" || r.Header.Get("X-Forwarded-Proto") != "" {
+		return false
+	}
+	host := r.Host
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip = net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
-// sameOriginRequest refuses a browser request whose Origin names another site. Non-browser
-// clients send no Origin, and they still need the session cookie, which they cannot read.
-func sameOriginRequest(r *http.Request) bool {
+func (h *handler) webTransportAllowed(r *http.Request) bool {
+	return h.requestScheme(r) == "https" || directLoopback(r)
+}
+
+// secureCookie permits an insecure cookie only for direct HTTP loopback, for the
+// local desktop workflow. Remote plaintext requests are rejected before pairing.
+func (h *handler) secureCookie(r *http.Request) bool {
+	return h.requestScheme(r) == "https" || !directLoopback(r)
+}
+
+// sameOriginRequest refuses a browser request whose Origin names another site.
+func (h *handler) sameOriginRequest(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
 		return true
@@ -420,10 +453,7 @@ func sameOriginRequest(r *http.Request) bool {
 	if err != nil || u.Host == "" {
 		return false
 	}
-	if !strings.EqualFold(u.Host, r.Host) {
-		return false
-	}
-	return strings.EqualFold(u.Scheme, requestScheme(r)) || u.Scheme == ""
+	return strings.EqualFold(u.Host, r.Host) && strings.EqualFold(u.Scheme, h.requestScheme(r))
 }
 
 // webRouteAllowed is the allowlist of routes a cookie session may call. Everything else,
@@ -480,7 +510,11 @@ func (h *handler) webSessionFromRequest(r *http.Request) (*webSession, bool) {
 
 // authorizeWebSession enforces origin, CSRF and the route allowlist for a cookie session.
 func (h *handler) authorizeWebSession(w http.ResponseWriter, r *http.Request, sess *webSession) bool {
-	if !sameOriginRequest(r) {
+	if !h.webTransportAllowed(r) {
+		writeError(w, http.StatusForbidden, codeForbidden, "web sessions require HTTPS outside direct loopback")
+		return false
+	}
+	if !h.sameOriginRequest(r) {
 		writeError(w, http.StatusForbidden, codeForbidden, "cross-origin request refused")
 		return false
 	}
