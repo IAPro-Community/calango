@@ -398,7 +398,8 @@ func (g *Gateway) remember(t turn) mcp.ToolHandler {
 			Scope: core.ScopeAgent, AgentID: t.agentID, Kind: core.MemoryKind(in.Kind), Text: in.Text,
 		})
 		if err != nil {
-			return errorResult("could not save memory: " + err.Error()), nil
+			g.logger.Warn("mcp memory not saved", "agent", t.agentID, "err", err)
+			return errorResult("could not save the memory"), nil
 		}
 		return textResult("Saved memory " + m.ID + "."), nil
 	}
@@ -492,7 +493,8 @@ func (g *Gateway) await(ctx context.Context, ownerID, approvalID string) *mcp.Ca
 	for {
 		ap, err := g.cfg.Approvals.Get(ctx, ownerID, approvalID)
 		if err != nil {
-			return errorResult("could not read approval " + approvalID + ": " + err.Error())
+			g.logger.Warn("mcp approval not read", "approval", approvalID, "err", err)
+			return errorResult("could not read the approval; do not repeat the call automatically")
 		}
 		if res, done := g.settled(ctx, ownerID, ap); done {
 			return res

@@ -634,3 +634,28 @@ func TestApprovalResultRecoversAfterWaitWithoutRepeatingWrite(t *testing.T) {
 		t.Fatalf("lookup created another approval: %v, %v", all, err)
 	}
 }
+
+func TestInternalErrorsUseFixedCategories(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	gw := startGateway(t, e, 0)
+	ep, release, err := gw.Open(ctx, owner, e.agentID, e.runID)
+	if err != nil || ep == nil {
+		t.Fatalf("open turn: %v", err)
+	}
+	defer release()
+	sess := connect(t, ep.URL, ep.Token)
+
+	// A closed store makes the memory write fail; the model must see a category, not
+	// the database error.
+	if err := e.st.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "memory_save", Arguments: map[string]any{"text": "fact"}})
+	if err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	if !res.IsError || resultText(t, res) != "could not save the memory" {
+		t.Fatalf("error result = %+v", res)
+	}
+}
