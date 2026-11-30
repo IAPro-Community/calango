@@ -39,4 +39,6 @@ The payload of a completed write is sealed with the `internal/vault` envelope an
 
 Reading a result of another run is denied by default. Only an explicit `mcpgw.ResultAccess` policy can allow it. A write whose receipt cannot be committed stays fenced in-process and is reconciled as failed/unknown at startup, so a crash before or after the effect never causes an automatic retry.
 
+Repeating the same normalized action in the same run returns the approval the run already holds instead of creating another one, so a retried tool call never produces a second external effect. The answer carries the recorded result (or the pending/failed state) and states that nothing was dispatched again. Startup rotation of results is tolerant: an envelope that cannot be opened is skipped, logged by approval ID and audited, while healthy rows are re-wrapped, so one corrupt row never blocks the daemon. The retention limit is measured on the content before the result is serialized, so an oversized upstream payload is not copied again.
+
 Concurrent approval waits are reference-counted per run. A run remains `waiting_approval` until the last active wait returns; a timeout ends that wait without removing its durable pending approval. No run status is restored from a terminal state.
