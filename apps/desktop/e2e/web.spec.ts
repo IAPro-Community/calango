@@ -22,14 +22,17 @@ async function pair(page: Page, desktop: Desktop, baseUrl: string, name: string)
 }
 
 async function openConversation(page: Page, title: string) {
-  await page.getByRole('navigation').getByRole('button', { name: t('navConversations'), exact: true }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: t('navConversations'), exact: true })
+    .click();
   await page.getByLabel(t('conversationTitleLabel')).fill(title);
   await page.getByRole('button', { name: t('actionNewConversation'), exact: true }).click();
   await expect(page.getByRole('log')).toBeVisible();
 }
 
 async function sendWeb(page: Page, message: string) {
-  await page.getByLabel(t('conversationMessageLabel')).fill(message);
+  await page.getByRole('textbox', { name: t('conversationMessageLabel'), exact: true }).fill(message);
   await page.getByRole('button', { name: t('actionSend'), exact: true }).click();
 }
 
@@ -63,8 +66,9 @@ test('web: pareamento, cookie, CSRF, privilégio e revogação isolada', async (
     expect(csrf).toBeTruthy();
     const origin = new URL(first.baseUrl).origin;
     expect(
-      (await first.context.request.post(`${first.baseUrl}/v1/routines`, { data: {}, headers: { Origin: origin } }))
-        .status(),
+      (
+        await first.context.request.post(`${first.baseUrl}/v1/routines`, { data: {}, headers: { Origin: origin } })
+      ).status(),
     ).toBe(403);
     expect(
       (
@@ -133,11 +137,12 @@ test('web: rotina diária, conversa, aprovação e evidências responsivas', asy
     });
     await desktop.api('PUT', `/v1/agents/${agent.id}/tools/${connector.id}`, { access: 'write' });
     await sendWeb(page, 'Salve uma nota [e2e:tool]');
-    await expect
-      .poll(async () => (await desktop.api<unknown[]>('GET', '/v1/approvals?status=pending')).length)
-      .toBe(1);
+    await expect.poll(async () => (await desktop.api<unknown[]>('GET', '/v1/approvals?status=pending')).length).toBe(1);
     expect(existsSync(effects)).toBe(false);
-    await page.getByRole('navigation').getByRole('button', { name: t('navApprovals'), exact: true }).click();
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: t('navApprovals'), exact: true })
+      .click();
     await page.getByRole('button', { name: t('actionApprove'), exact: true }).click();
     await expect
       .poll(async () => {
