@@ -5,6 +5,7 @@
 - [Contrato obrigatório de Design System](../design.md)
 - [Plano overnight do MVP com três subagentes](OVERNIGHT_MVP.md)
 - [Ownership e integração da execução overnight](OVERNIGHT_OWNERSHIP.md)
+- [Relatório final da execução overnight do MVP](OVERNIGHT_REPORT.md)
 
 - [Ondas de entrega e sprints](ONDAS_DE_ENTREGA.md)
 - [Styleguide e catálogo executável](STYLEGUIDE.md)
