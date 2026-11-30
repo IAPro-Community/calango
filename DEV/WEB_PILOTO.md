@@ -33,8 +33,9 @@ O handler estático (`internal/webui/webui.go`) responde com:
 
 ```
 Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
-  img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none';
-  base-uri 'none'; form-action 'self'; object-src 'none'
+  img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none';
+  form-action 'self'; object-src 'none';
+  connect-src 'self' ws://<host-da-requisição> wss://<host-da-requisição>
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
 X-Frame-Options: DENY
@@ -42,10 +43,17 @@ X-Frame-Options: DENY
 
 O índice é `Cache-Control: no-store`; os assets com hash são `immutable` por um ano.
 
-`connect-src` é só `'self'`: o cliente fala apenas com a própria origem, e a CSP 3 conta
-o WebSocket do mesmo host (`ws://<host>`) como `'self'`. Se um navegador do piloto não
-tratar assim, a linha de fallback é `connect-src 'self' wss://calango.<dominio>` (host
-explícito, nada de `ws:`/`wss:` abertos) — registrar qual navegador exigiu.
+`connect-src` é `'self'` mais o `ws:`/`wss:` **da própria origem da requisição**: o
+cliente fala apenas com o host que serviu a página, nunca com outro. `'self'` já cobre o
+WebSocket same-origin na CSP 3 (o Chrome headless do piloto abriu `ws://127.0.0.1:7441`
+sem erro), mas o Safari não casa `ws:` com `'self'`; a linha explícita cobre esse caso
+sem abrir nada. O `Host` da requisição é validado por regexp antes de entrar na
+política: um `Host` hostil é descartado e a política fica só com `'self'`.
+
+`font-src` é `'self'` sem `data:`: por isso o build do Web não embute nada como data: URI
+(`assetsInlineLimit: 0` no `apps/web/vite.config.ts`) — toda fonte é um arquivo em
+`/web/assets/`. Uma fonte embutida seria bloqueada pelo navegador e o texto cairia na
+fonte do sistema.
 
 **O que estreitar quando houver domínio definido**: remover `style-src 'unsafe-inline'` se
 a tela passar a não usar atributo de estilo. `script-src` já é `'self'` (o tema inicial é
@@ -126,6 +134,26 @@ solar claro, alternados no cabeçalho) e com a preferência "seguir o sistema" a
 
 Capturar screenshots (dark e solar, 390/768/1440) sem dados pessoais: o gate de
 `design.md` para #175 exige evidência visual real. Sem ela, #175 **não** é aceito.
+
+### 5.1 O que já foi verificado no navegador real (automático)
+
+Uma sondagem com Chrome headless (Playwright), contra o binário do daemon com o build do
+Web embutido, confirmou:
+
+| Verificação | Resultado |
+|---|---|
+| `/web/theme-boot.js` | 200 `text/javascript` (o tema entra antes da primeira pintura) |
+| Login com código de pareamento | entra no shell; a sessão vem do cookie HttpOnly |
+| WebSocket same-origin `ws://<host>/v1/events` | **abriu** sob `connect-src 'self'` + host explícito |
+| `POST /v1/agents` com cookie + CSRF | **403** (o navegador não cria agente) |
+| `POST /v1/routines` com cookie + CSRF | **404** (rota permitida; erro de agente, não de rota) |
+| `DELETE /v1/web/session` sem CSRF, com sessão | **403** |
+| `DELETE /v1/web/session` sem sessão | **204** (idempotente) |
+| Fonte da UI | carregada do `/web/assets/` (sem `data:` bloqueado pelo CSP) |
+
+Ainda **não** verificado (exige o roteiro manual com agente e provider reais): streaming de
+uma conversa com texto, criação da rotina com agente de verdade, recibo de aprovação na
+tela e as três larguras com screenshot.
 
 ## 6. Bloqueios de homologação (não contornar no piloto)
 
