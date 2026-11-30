@@ -32,7 +32,7 @@ Site: `docker build -t calango-site .` e `docker run --rm -p 8080:8080 calango-s
 
 ## Regras técnicas
 
-Siga [DEV/CONVENTIONS.md](DEV/CONVENTIONS.md). Alterações de API começam em api/openapi.yaml. Migrações publicadas são imutáveis. Ações sensíveis exigem aprovação; nunca incluir segredos ou dados pessoais. Não copiar código de referências; respeitar ADR 0006 e exceções 0009/0011 e NOTICE.
+Siga [DEV/CONVENTIONS.md](DEV/CONVENTIONS.md). Alterações de API começam em api/openapi.yaml. Migrações publicadas são imutáveis. Ações sensíveis exigem aprovação; nunca incluir segredos ou dados pessoais. Não copiar código de referências; respeitar ADR 0006 e exceções 0009/0011 e NOTICE. Nunca replicar no Calango lógica que é do IAPro-SDK ou do Nexus: consumir via interface pública e propor patches conforme [DEV/REGRAS_SDK_NEXUS.md](DEV/REGRAS_SDK_NEXUS.md) e [DEV/SDK_PATCH_PROPOSALS.md](DEV/SDK_PATCH_PROPOSALS.md).
 
 ## Pull requests
 

@@ -124,6 +124,7 @@
 ## Governança e qualidade
 
 - [GOVERNANCE](../GOVERNANCE.md)
+- [Regras de responsabilidade: Calango × IAPro-SDK × Nexus](REGRAS_SDK_NEXUS.md) — nunca replicar no host lógica do SDK ou do Nexus; consumir, não duplicar.
 - [Implantação da governança](GOVERNANCE_BOOTSTRAP.md)
 - [Auditoria retroativa](AUDITORIA_RETROATIVA.md)
 - [Auditoria de acessibilidade](AUDITORIA_ACESSIBILIDADE.md) — desktop e site: teclado, árvore de acessibilidade e contraste (issue #48)
