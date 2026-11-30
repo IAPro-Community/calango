@@ -204,6 +204,7 @@ export function SettingsScreen({ client, t }: ScreenProps) {
         <Card title={t('maestroTitle')}>
           <p className="muted">{t('maestroDescription')}</p>
           <p className="muted">{t('maestroLoginNotice')}</p>
+          <p className="muted">{t('maestroBoundary')}</p>
           {maestroLoadError && (
             <p className="error" role="alert">
               {t('maestroLoadError')}
