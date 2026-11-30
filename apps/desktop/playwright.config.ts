@@ -11,4 +11,9 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: process.env.CI ? [['list'], ['html', { open: 'never', outputFolder: 'e2e-report' }]] : 'list',
   forbidOnly: !!process.env.CI,
+  webServer: {
+    command: 'npm exec -- vite --host 127.0.0.1 --port 5173 --strictPort',
+    url: 'http://127.0.0.1:5173/catalog.html',
+    reuseExistingServer: false,
+  },
 });

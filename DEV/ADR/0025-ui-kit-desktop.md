@@ -22,3 +22,7 @@ The desktop renderer is styled by one hand-written `styles.css` over the `--cala
 - The semantic theme values that are not primitives (for example the night text `#fff4da`) live in `theme.css` for now. Moving them into `packages/tokens/tokens.json` as themed tokens fits better once the Dart theme generator (#171) settles, so both apps read the same values.
 - Screens moved to the kit in #191, after the desktop PRs that touched the renderer had landed.
 - The theme is chosen in Settings → Appearance (dark, solar light or follow the system), saved per computer in `localStorage` and applied as `data-theme` on `<html>` before the first render.
+
+## Adendo — extração compartilhada (#214, 30/11/2026)
+
+A integração do MVP Web extraiu a implementação do kit para `packages/ui` (`@calango/ui`). O caminho anterior descreve a decisão original. `apps/desktop/src/lib/index.ts` agora reexporta o pacote para preservar `@`; Web importa `@calango/ui` diretamente. O tema canônico é `packages/ui/src/styles/theme.css`, com tokens gerados e fontes bundled; o catálogo permanece em `apps/desktop/catalog.html`. Não criar kit paralelo nem restaurar o caminho antigo. Os testes do pacote entram no quality gate. A extração não muda os temas ou autoriza redesign.
