@@ -74,7 +74,7 @@ describe('TodayScreen', () => {
   });
 
   it('mostra erro e permite tentar de novo quando a rotina não carrega', async () => {
-    const api = createFakeApi({ failNext: { method: 'GET', path: '/v1/routines', status: 503 } });
+    const api = createFakeApi({ failRoutes: [{ method: 'GET', path: '/v1/routines', status: 503 }] });
     await primeSession(api);
     renderWithProviders(<TodayScreen session={session} />);
 

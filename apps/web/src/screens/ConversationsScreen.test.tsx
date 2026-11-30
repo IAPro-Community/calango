@@ -91,7 +91,7 @@ describe('ConversationsScreen', () => {
   });
 
   it('mostra erro recuperável quando a lista falha', async () => {
-    const api = createFakeApi({ failNext: { method: 'GET', path: '/v1/conversations', status: 500 } });
+    const api = createFakeApi({ failRoutes: [{ method: 'GET', path: '/v1/conversations', status: 500 }] });
     await primeSession(api);
     renderWithProviders(<ConversationsScreen />);
 

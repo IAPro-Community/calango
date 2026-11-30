@@ -38,6 +38,11 @@ export interface FakeState {
   sendRun: Partial<RunDetail>;
   /** The next request with this method and path prefix fails once. */
   failNext: { method: string; path: string; status: number; code?: string } | null;
+  /**
+   * Routes that keep failing until the test clears them, like a node that is down. A
+   * screen that retries on its own must still show the error in this scenario.
+   */
+  failRoutes: { method: string; path: string; status: number; code?: string }[];
 }
 
 export interface RecordedCall {
@@ -160,6 +165,7 @@ export function createFakeApi(overrides: Partial<FakeState> = {}): FakeApi {
     usage: [],
     sendRun: {},
     failNext: null,
+    failRoutes: [],
     ...overrides,
   };
   const calls: RecordedCall[] = [];
@@ -178,11 +184,22 @@ export function createFakeApi(overrides: Partial<FakeState> = {}): FakeApi {
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
     calls.push({ method, path: `${path}${url.search}`, csrf: headers.get('X-CSRF-Token'), body });
 
-    // Uma falha injetada continua valendo até o teste limpá-la: o app ressincroniza ao
-    // conectar, e um erro que sumisse na segunda tentativa esconderia o estado de erro.
+    // Uma rota em failRoutes está fora do ar: toda requisição correspondente falha até o
+    // teste limpar a lista, então uma retentativa automática da tela não esconde o erro.
+    const down = state.failRoutes.find((rule) => method === rule.method && path.startsWith(rule.path));
+    if (down !== undefined) {
+      return json(down.status, {
+        error: { code: down.code ?? 'internal', message: 'falha simulada' },
+      });
+    }
+
+    // Uma falha injetada em failNext vale para a próxima requisição correspondente: depois ela
+    // é limpa, para que o teste prove a recuperação depois de tentar de novo.
     if (state.failNext !== null && method === state.failNext.method && path.startsWith(state.failNext.path)) {
-      return json(state.failNext.status, {
-        error: { code: state.failNext.code ?? 'internal', message: 'falha simulada' },
+      const failure = state.failNext;
+      state.failNext = null;
+      return json(failure.status, {
+        error: { code: failure.code ?? 'internal', message: 'falha simulada' },
       });
     }
 

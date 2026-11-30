@@ -94,7 +94,7 @@ describe('ApprovalsScreen', () => {
   });
 
   it('explica falha ao carregar e permite atualizar', async () => {
-    const api = createFakeApi({ failNext: { method: 'GET', path: '/v1/approvals', status: 500 } });
+    const api = createFakeApi({ failRoutes: [{ method: 'GET', path: '/v1/approvals', status: 500 }] });
     await primeSession(api);
     renderWithProviders(<ApprovalsScreen />);
 
