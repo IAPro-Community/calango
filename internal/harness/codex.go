@@ -17,6 +17,7 @@ import (
 	"github.com/IAPro-Community/IAPro-SDK/model"
 	"github.com/IAPro-Community/IAPro-SDK/providers"
 	sdkcodex "github.com/IAPro-Community/IAPro-SDK/providers/codex"
+	codexparser "github.com/IAPro-Community/IAPro-SDK/providers/parsers/codex"
 	"github.com/IAPro-Community/IAPro-SDK/providers/process"
 	sdkruntime "github.com/IAPro-Community/IAPro-SDK/runtime"
 )
@@ -72,7 +73,7 @@ func NewCodex(bin, workDir, home string) (*Codex, error) {
 	return &Codex{bin: bin, workDir: workDir, home: home}, nil
 }
 
-func (c *Codex) commandWithHome(ctx context.Context, home string, args ...string) *exec.Cmd {
+func (c *Codex) launchWithHome(ctx context.Context, home string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.bin, args...)
 	overrides := make(map[string]string)
 	if home != "" {
@@ -80,8 +81,14 @@ func (c *Codex) commandWithHome(ctx context.Context, home string, args ...string
 	}
 	// Allow only platform variables; never inherit a previous turn's token.
 	cmd.Env = sdkruntime.EnvSet(safeCLIEnv(os.Environ()), overrides, "CALANGO_MCP_TOKEN")
-	// The CLI runs in its own process group, and a canceled turn takes the
-	// whole group down: the CLI may have spawned descendants of its own.
+	return cmd
+}
+
+// commandWithHome retains cancellation for non-turn commands such as login status.
+// Model turns use the SDK process runner instead.
+func (c *Codex) commandWithHome(ctx context.Context, home string, args ...string) *exec.Cmd {
+	cmd := c.launchWithHome(ctx, home, args...)
+	// Non-turn commands retain their existing cancellation behavior.
 	configureProcessGroup(cmd)
 	cmd.Cancel = func() error {
 		killProcessGroup(cmd)
@@ -180,13 +187,13 @@ func (c *Codex) Complete(ctx context.Context, req gateway.Request, stream func(g
 	args = append(args, "-")
 	var textBytes int64
 	var messages int
-	result, err := sdkcodex.RunExec(ctx, func(runCtx context.Context) (*exec.Cmd, error) {
-		cmd := c.commandWithHome(runCtx, home, args...)
+	result, err := process.RunWithOptions(ctx, func(runCtx context.Context) (*exec.Cmd, error) {
+		cmd := c.launchWithHome(runCtx, home, args...)
 		if req.Tools != nil {
 			cmd.Env = sdkruntime.EnvSet(cmd.Env, map[string]string{mcpTokenEnv: req.Tools.Token})
 		}
 		return cmd, nil
-	}, req.Prompt, func(event providers.Event) error {
+	}, req.Prompt, codexparser.NewExecDecoder(func(event providers.Event) error {
 		if event.Kind != providers.EventText {
 			return nil
 		}
@@ -203,7 +210,7 @@ func (c *Codex) Complete(ctx context.Context, req gateway.Request, stream func(g
 			stream(gateway.Chunk{Text: text})
 		}
 		return nil
-	})
+	}), process.Options{ProcessGroup: true})
 	// The SDK classifies the failure; the host only names the ones that are
 	// safe to retry elsewhere. A model the account cannot use is a caller fix.
 	if err != nil && result.Failure.Kind == model.FailureModelUnsupported {
