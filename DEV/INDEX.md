@@ -5,6 +5,7 @@
 - [Contrato obrigatório de Design System](../design.md)
 - [Piloto Web: transporte, segurança e validação](WEB_PILOTO.md)
 - [Plano overnight do MVP com três subagentes](OVERNIGHT_MVP.md)
+- [Sprint de convergência até 02/12/2026](SPRINT_2026-12-02.md)
 - [Ownership e integração da execução overnight](OVERNIGHT_OWNERSHIP.md)
 - [Relatório final da execução overnight do MVP](OVERNIGHT_REPORT.md)
 
