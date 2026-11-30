@@ -19,6 +19,7 @@ import (
 	"calango/internal/memory"
 	"calango/internal/store"
 	"calango/internal/tools"
+	"calango/internal/vault"
 )
 
 const owner = "owner"
@@ -53,6 +54,8 @@ type env struct {
 	apps    *approvals.Service
 	tools   *tools.Service
 	mem     *memory.Service
+	results *mcpgw.Results
+	keys    vault.MasterKeys
 	agentID string
 	runID   string
 }
@@ -111,7 +114,11 @@ func newEnv(t *testing.T) *env {
 	}); err != nil {
 		t.Fatalf("admit run: %v", err)
 	}
-	return &env{st: st, apps: apps, tools: tsvc, mem: mem, agentID: view.ID, runID: runID}
+	keys, err := vault.NewMasterKeys(map[int][]byte{1: bytes.Repeat([]byte{0x5a}, 32)})
+	if err != nil {
+		t.Fatalf("master keys: %v", err)
+	}
+	return &env{st: st, apps: apps, tools: tsvc, mem: mem, keys: keys, agentID: view.ID, runID: runID}
 }
 
 // registerNotes adds the remote connector and grants the agent the given access.
@@ -131,9 +138,24 @@ func (e *env) registerNotes(t *testing.T, remoteURL string, access core.ToolAcce
 // the handler is wired, so the gateway can be configured with it.
 func startGateway(t *testing.T, e *env, window time.Duration) *mcpgw.Gateway {
 	t.Helper()
+	results, err := mcpgw.NewResults(e.st, e.keys, time.Hour, nil)
+	if err != nil {
+		t.Fatalf("new results: %v", err)
+	}
+	e.results = results
+	return startGatewayWith(t, e, window, results, nil)
+}
+
+// startGatewayWith builds a gateway over an explicit result store and access policy,
+// so a test can simulate a restart or another policy without changing the fixtures.
+func startGatewayWith(t *testing.T, e *env, window time.Duration, results *mcpgw.Results, access mcpgw.ResultAccess) *mcpgw.Gateway {
+	t.Helper()
 	ts := httptest.NewUnstartedServer(nil)
 	endpoint := "http://" + ts.Listener.Addr().String() + mcpgw.Path
-	gw, err := mcpgw.New(mcpgw.Config{Tools: e.tools, Approvals: e.apps, Runs: e.st, Memory: e.mem, URL: endpoint, WaitWindow: window})
+	gw, err := mcpgw.New(mcpgw.Config{
+		Tools: e.tools, Approvals: e.apps, Runs: e.st, Memory: e.mem,
+		Results: results, ResultAccess: access, URL: endpoint, WaitWindow: window,
+	})
 	if err != nil {
 		t.Fatalf("new gateway: %v", err)
 	}
@@ -545,5 +567,97 @@ func TestRevokedGrantPreventsApprovedConnectorWrite(t *testing.T) {
 	stored, err := e.apps.Get(ctx, owner, ap.ID)
 	if err != nil || stored.Outcome != core.OutcomeFailed {
 		t.Fatalf("revoked approval = %+v, %v", stored, err)
+	}
+}
+
+func TestApprovalResultRecoversAfterWaitWithoutRepeatingWrite(t *testing.T) {
+	ctx := context.Background()
+	remote := remoteServer(t)
+	e := newEnv(t)
+	e.registerNotes(t, remote.URL, core.AccessWrite)
+	gw := startGateway(t, e, 100*time.Millisecond)
+	ep, release, err := gw.Open(ctx, owner, e.agentID, e.runID)
+	if err != nil || ep == nil {
+		t.Fatalf("open turn: %v", err)
+	}
+	t.Cleanup(release)
+	sess := connect(t, ep.URL, ep.Token)
+	if !toolNames(t, sess)["approval_result"] {
+		t.Fatal("receipt lookup missing from write grant")
+	}
+	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "notes__create_note", Arguments: map[string]any{"title": "late"}})
+	if err != nil || res.IsError || !strings.Contains(resultText(t, res), "still pending") {
+		t.Fatalf("wait result: %v, %v", res, err)
+	}
+	ap := e.waitPending(t)
+	params := &mcp.CallToolParams{Name: "approval_result", Arguments: map[string]any{"approval_id": ap.ID}}
+	res, err = sess.CallTool(ctx, params)
+	if err != nil || res.IsError || !strings.Contains(resultText(t, res), "still pending") {
+		t.Fatalf("pending lookup: %v, %v", res, err)
+	}
+	if _, err := e.apps.Decide(ctx, owner, ap.ID, "dev-1", true, false); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		receipt, err := e.apps.Get(ctx, owner, ap.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if receipt.Outcome == core.OutcomeCompleted {
+			break
+		}
+		if receipt.Outcome != "" || time.Now().After(deadline) {
+			t.Fatalf("approval not completed: %+v", receipt)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	other, stop, err := gw.Open(ctx, owner, e.agentID, "another-run")
+	if err != nil || other == nil {
+		t.Fatalf("open other turn: %v", err)
+	}
+	t.Cleanup(stop)
+	res, err = connect(t, other.URL, other.Token).CallTool(ctx, params)
+	if err != nil || !res.IsError || resultText(t, res) != "approval unavailable in this run" {
+		t.Fatalf("cross-run lookup: %v, %v", res, err)
+	}
+	res, err = sess.CallTool(ctx, params)
+	if err != nil || res.IsError || resultText(t, res) != `created {"title":"late"}` {
+		t.Fatalf("completed lookup: %v, %v", res, err)
+	}
+	// The payload was delivered once: the single-consumption policy approved for #57
+	// does not hand the same result out again.
+	res, err = sess.CallTool(ctx, params)
+	if err != nil || res.IsError || !strings.Contains(resultText(t, res), "already retrieved") {
+		t.Fatalf("second lookup: %v, %v", res, err)
+	}
+	all, err := e.apps.List(ctx, owner, "")
+	if err != nil || len(all) != 1 {
+		t.Fatalf("lookup created another approval: %v, %v", all, err)
+	}
+}
+
+func TestInternalErrorsUseFixedCategories(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	gw := startGateway(t, e, 0)
+	ep, release, err := gw.Open(ctx, owner, e.agentID, e.runID)
+	if err != nil || ep == nil {
+		t.Fatalf("open turn: %v", err)
+	}
+	defer release()
+	sess := connect(t, ep.URL, ep.Token)
+
+	// A closed store makes the memory write fail; the model must see a category, not
+	// the database error.
+	if err := e.st.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "memory_save", Arguments: map[string]any{"text": "fact"}})
+	if err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	if !res.IsError || resultText(t, res) != "could not save the memory" {
+		t.Fatalf("error result = %+v", res)
 	}
 }

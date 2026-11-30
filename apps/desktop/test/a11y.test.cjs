@@ -98,8 +98,11 @@ test('o idioma do documento acompanha o idioma da interface', () => {
 });
 
 test('cada tela tem um título de nível 1', () => {
-  // O PageHeader do UI kit renderiza o <h1> da tela.
-  const pageHeader = readFileSync(path.join(rendererDir, '..', 'lib', 'components', 'ui', 'page-header.tsx'), 'utf8');
+  // O PageHeader do UI kit renderiza o <h1> da tela. O kit vive em packages/ui desde #175.
+  const pageHeader = readFileSync(
+    path.join(repoRoot, 'packages', 'ui', 'src', 'components', 'ui', 'page-header.tsx'),
+    'utf8',
+  );
   assert.match(pageHeader, /<h1\b/);
   for (const { name, source } of rendererSources()) {
     if (name.startsWith('screens') && name.endsWith('Screen.tsx')) {

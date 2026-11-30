@@ -10,8 +10,8 @@
 # Fase A (registro npm real): pasta de dados nova -> Maestro instalado sozinho; Atualizar agora
 # sem versão nova; reinício e reinstalação preservam a instalação; nada fora de /data.
 # Fase B (registro npm falso, deploy/test/fake-npm-registry.mjs, atrás do nome registry.npmjs.org
-# só na rede do Compose e com CA de teste): uma 1.1.2 boa (a 1.1.1 reempacotada) e uma 1.1.3 com
-# verify quebrado. Opt-out, atualização manual, verify, rollback e versão que falha no verify.
+# só na rede do Compose e com CA de teste): duas versões de teste acima da V1 estável
+# observada na fase A, uma boa e outra com verify quebrado. Opt-out, update, verify e rollback.
 #
 # Projeto do Compose próprio, único por execução (calango-e2e-*); recusa rodar se o volume
 # calango_calango-data (instalação real) existir. Remove tudo no fim (instalador --uninstall --purge). KEEP=1 mantém para inspeção.
@@ -35,7 +35,9 @@ FIX=$WORK/fixtures
 DOMAIN=calango.test
 NODE=${PROJECT}-calango-1
 PKG=@iapro/orquestrador-maestro-cli
-BASE_VERSION=1.1.1
+BASE_VERSION=""
+GOOD_VERSION=""
+BAD_VERSION=""
 TOKEN=""
 STEP=0
 
@@ -184,6 +186,15 @@ wait_ports_free() {
 # ---------------------------------------------------------------- fase A: registro real
 say "# Fase A: instalador, registro npm real ($IMAGE)"
 mkdir -p "$FIX"
+# Snapshot da mesma linha estável V1 que o manager aceita, sem depender de uma
+# versão histórica fixa. A fase B congela o packument e publica só as fixtures.
+BASE_VERSION=$(docker run --rm -e HOME=/tmp -e npm_config_cache=/tmp/npm --entrypoint npm "$IMAGE" \
+  view "$PKG" versions --json | jq -er '[.[] | select(test("^1[.][0-9]+[.][0-9]+$")) | select((split(".") | map(tonumber)) >= [1,1,1])] | sort_by(split(".") | map(tonumber)) | last')
+[ -n "$BASE_VERSION" ] && [ "$BASE_VERSION" != null ] || fail "nenhuma versão estável V1 disponível"
+minor=$(printf '%s' "$BASE_VERSION" | cut -d. -f2)
+patch=$(printf '%s' "$BASE_VERSION" | cut -d. -f3)
+GOOD_VERSION="1.$minor.$((patch + 1))"
+BAD_VERSION="1.$minor.$((patch + 2))"
 wait_ports_free
 if ! installer >"$WORK/install.log" 2>&1; then
 	# Porta tomada entre a checagem e o compose up: espera liberar e tenta uma vez mais.
@@ -233,7 +244,7 @@ sleep 5
 ok "reinício do contêiner e reinstalação preservam o Maestro sem reinstalar"
 
 # ---------------------------------------------------------------- fase B: registro falso
-say "# Fase B: registro npm falso com 1.1.2 (boa) e 1.1.3 (verify quebrado)"
+say "# Fase B: registro npm falso com $GOOD_VERSION (boa) e $BAD_VERSION (verify quebrado)"
 upstream_ip=$(getent ahostsv4 registry.npmjs.org | awk 'NR == 1 { print $1 }')
 [ -n "$upstream_ip" ] || fail "não resolvi registry.npmjs.org"
 mkdir -p "$FIX/extra" "$FIX/later"
@@ -245,7 +256,7 @@ openssl x509 -req -in "$FIX/tls.csr" -CA "$FIX/ca.pem" -CAkey "$FIX/ca.key" -CAc
 	-extfile "$FIX/san.ext" -out "$FIX/tls.pem" 2>/dev/null
 chmod 644 "$FIX/ca.pem" "$FIX/tls.pem" "$FIX/tls.key"
 cp "$REPO/deploy/test/fake-npm-registry.mjs" "$FIX/"
-# 1.1.2 = 1.1.1 com outra versão; 1.1.3 = idem, com o verify-install.sh saindo com erro.
+# Reempacota a versão real com os dois números de fixture, um com verify quebrado.
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm -v "$FIX:/w" -w /w \
 	--entrypoint sh "$IMAGE" -c '
 	set -e
@@ -257,8 +268,8 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp
 		[ -z "$3" ] || sed -i "2i echo \"verify quebrado de teste\" >\&2; exit 1" package/scripts/verify-install.sh
 		tar czf "$2/orquestrador-maestro-cli-$1.tgz" package
 	}
-	repack 1.1.2 extra ""
-	repack 1.1.3 later broken
+	repack '"$GOOD_VERSION"' extra ""
+	repack '"$BAD_VERSION"' later broken
 	rm -rf package'
 cat >"$FIX/override.yml" <<EOF
 # Só para o teste: registro npm falso atendendo como registry.npmjs.org na rede do Compose.
@@ -270,6 +281,7 @@ services:
     environment:
       UPSTREAM_IP: "$upstream_ip"
       EXTRA_DIR: /fixtures/extra
+      BASE_VERSION: "$BASE_VERSION"
       TLS_KEY: /fixtures/tls.key
       TLS_CERT: /fixtures/tls.pem
     volumes:
@@ -289,14 +301,14 @@ EOF
 
 body=$(api PATCH /v1/maestro/settings '{"auto_update": false}')
 printf '%s' "$body" | jq -e '.auto_update == false' >/dev/null || fail "PATCH auto_update=false: $body"
-# O npm guarda o packument da fase A por 5 minutos; sem isto a 1.1.2 só apareceria depois.
+# O npm guarda o packument da fase A por 5 minutos; sem isto a $GOOD_VERSION só apareceria depois.
 docker exec "$NODE" rm -rf /data/maestro/npm-cache
 compose_fake up -d --wait calango >/dev/null 2>&1 || compose_fake up -d calango >/dev/null
 wait_healthy
 TOKEN=""
-wait_for '.update_available.version == "1.1.2" and .version == "'"$BASE_VERSION"'" and .auto_update == false' 300 \
-	"com auto_update desligado, a 1.1.2 deveria só aparecer como disponível"
-ok "opt-out: com auto_update=false a 1.1.2 só aparece em update_available; continua $BASE_VERSION"
+wait_for '.update_available.version == "'"$GOOD_VERSION"'" and .version == "'"$BASE_VERSION"'" and .auto_update == false' 300 \
+	"com auto_update desligado, a $GOOD_VERSION deveria só aparecer como disponível"
+ok "opt-out: com auto_update=false a $GOOD_VERSION só aparece em update_available; continua $BASE_VERSION"
 restart_node fake
 sleep 10
 status | jq -e '.version == "'"$BASE_VERSION"'" and .auto_update == false' >/dev/null || fail "opt-out não sobreviveu ao reinício"
@@ -304,45 +316,45 @@ ok "opt-out persiste após reinício e o agendador não instala"
 
 body=$(api POST /v1/maestro/update)
 [ "$(http_code)" = 200 ] || fail "POST /v1/maestro/update: $(http_code) $body"
-printf '%s' "$body" | jq -e '.updated == true and .status.version == "1.1.2" and .status.rollback_available == true' >/dev/null || fail "update para 1.1.2: $body"
-verify_cli 1.1.2 || fail "verify da 1.1.2"
-ok "Atualizar agora: 1.1.2 instalada, verify passa, rollback disponível"
+printf '%s' "$body" | jq -e '.updated == true and .status.version == "'"$GOOD_VERSION"'" and .status.rollback_available == true' >/dev/null || fail "update para $GOOD_VERSION: $body"
+verify_cli "$GOOD_VERSION" || fail "verify da $GOOD_VERSION"
+ok "Atualizar agora: $GOOD_VERSION instalada, verify passa, rollback disponível"
 
 body=$(api POST /v1/maestro/rollback)
 [ "$(http_code)" = 200 ] || fail "POST /v1/maestro/rollback: $(http_code) $body"
 printf '%s' "$body" | jq -e '.version == "'"$BASE_VERSION"'"' >/dev/null || fail "rollback: $body"
 verify_cli "$BASE_VERSION" || fail "verify após rollback"
-switches | jq -e 'select(.from == "1.1.2" and .to == "'"$BASE_VERSION"'" and .result == "rollback")' >/dev/null ||
+switches | jq -e 'select(.from == "'"$GOOD_VERSION"'" and .to == "'"$BASE_VERSION"'" and .result == "rollback")' >/dev/null ||
 	fail "auditoria do rollback ausente"
 ok "Reverter versão: volta para $BASE_VERSION, verify passa, auditoria registra rollback"
 
 api PATCH /v1/maestro/settings '{"auto_update": true}' >/dev/null
 restart_node fake
-wait_for '.version == "1.1.2"' 300 "com auto_update ligado o agendador deveria instalar a 1.1.2"
-ok "auto_update ligado: o agendador instala a versão mais nova (1.1.2) no início, inclusive a revertida"
+wait_for '.version == "'"$GOOD_VERSION"'"' 300 "com auto_update ligado o agendador deveria instalar a $GOOD_VERSION"
+ok "auto_update ligado: o agendador instala a versão mais nova ($GOOD_VERSION) no início, inclusive a revertida"
 
-cp "$FIX/later/orquestrador-maestro-cli-1.1.3.tgz" "$FIX/extra/"
+cp "$FIX/later/orquestrador-maestro-cli-$BAD_VERSION.tgz" "$FIX/extra/"
 restart_node fake
 i=0
-until switches | jq -e 'select(.to == "1.1.3" and .result == "verify_failed")' >/dev/null 2>&1; do
+until switches | jq -e 'select(.to == "'"$BAD_VERSION"'" and .result == "verify_failed")' >/dev/null 2>&1; do
 	i=$((i + 3))
-	[ "$i" -lt 300 ] || fail "a 1.1.3 quebrada deveria falhar no verify"
+	[ "$i" -lt 300 ] || fail "a $BAD_VERSION quebrada deveria falhar no verify"
 	sleep 3
 done
-status | jq -e '.version == "1.1.2"' >/dev/null || fail "a 1.1.3 quebrada substituiu a ativa"
+status | jq -e '.version == "'"$GOOD_VERSION"'"' >/dev/null || fail "a $BAD_VERSION quebrada substituiu a ativa"
 docker logs "$NODE" 2>&1 | grep -q 'maestro automatic update failed' || fail "falha sem registro no log"
-verify_cli 1.1.2 || fail "verify da ativa após a falha"
-ok "1.1.3 com verify quebrado: falha registrada (auditoria verify_failed, log), 1.1.2 continua ativa"
+verify_cli "$GOOD_VERSION" || fail "verify da ativa após a falha"
+ok "$BAD_VERSION com verify quebrado: falha registrada (auditoria verify_failed, log), $GOOD_VERSION continua ativa"
 body=$(api POST /v1/maestro/update)
 code=$(http_code)
-[ "$code" != 200 ] || fail "update manual para a 1.1.3 quebrada deveria falhar: $body"
-status | jq -e '.version == "1.1.2"' >/dev/null || fail "update manual quebrado trocou a versão"
-ok "Atualizar agora com a 1.1.3 quebrada: HTTP $code $(printf '%s' "$body" | jq -c .error.code 2>/dev/null) e a 1.1.2 continua ativa"
+[ "$code" != 200 ] || fail "update manual para a $BAD_VERSION quebrada deveria falhar: $body"
+status | jq -e '.version == "'"$GOOD_VERSION"'"' >/dev/null || fail "update manual quebrado trocou a versão"
+ok "Atualizar agora com a $BAD_VERSION quebrada: HTTP $code $(printf '%s' "$body" | jq -c .error.code 2>/dev/null) e a $GOOD_VERSION continua ativa"
 
 isolation_check
 ok "nada escrito fora de /data/maestro depois de update, rollback e falha"
 restart_node fake
-wait_for '.installed == true and .version == "1.1.2"' 60 "reinício final perdeu a instalação"
+wait_for '.installed == true and .version == "'"$GOOD_VERSION"'"' 60 "reinício final perdeu a instalação"
 ok "reinício final preserva a instalação ($(status | jq -c '{installed, version, auto_update, rollback_available}'))"
 say "auditoria maestro.version_switch:"
 switches

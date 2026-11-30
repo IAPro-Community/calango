@@ -1,0 +1,101 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { ConversationsScreen } from './ConversationsScreen';
+import { conversationFixture, createFakeApi, messageFixture, runFixture } from '../test/fakeApi';
+import { t } from '../test/i18n';
+import { renderWithProviders } from '../test/render';
+import { primeSession } from '../test/session';
+
+describe('ConversationsScreen', () => {
+  it('lista conversas, mostra a conversa vazia e envia mensagem com uma única cópia', async () => {
+    const api = createFakeApi({
+      conversations: [conversationFixture({ id: 'conv-1', title: 'Plano de hoje' })],
+      messages: { 'conv-1': [messageFixture({ id: 'msg-1', body: 'Bom dia', author_kind: 'person' })] },
+    });
+    await primeSession(api);
+    const { stream } = renderWithProviders(<ConversationsScreen />);
+
+    const list = await screen.findByRole('list');
+    await userEvent.click(within(list).getByRole('button', { name: /Plano de hoje/ }));
+
+    expect(await screen.findByText('Bom dia')).toBeInTheDocument();
+    expect(screen.getByRole('log', { name: t('conversationMessagesLabel') })).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(t('conversationMessageLabel')), 'Qual é o plano?');
+    await user.click(screen.getByRole('button', { name: t('actionSend') }));
+
+    expect(await screen.findByText('Qual é o plano?')).toBeInTheDocument();
+    const sent = Object.values(api.state.messages['conv-1']).at(-1);
+    expect(sent?.body).toBe('Qual é o plano?');
+
+    // O mesmo frame entregue de novo não duplica a mensagem.
+    stream.emit({ type: 'message.created', data: sent });
+    await waitFor(() => expect(screen.getAllByText('Qual é o plano?')).toHaveLength(1));
+
+    // E o recarregamento por REST também não duplica o histórico.
+    stream.resync();
+    await waitFor(() => expect(screen.getAllByText('Qual é o plano?')).toHaveLength(1));
+    expect(screen.getAllByText('Bom dia')).toHaveLength(1);
+  });
+
+  it('mostra o estado da execução, permite cancelar e não repete o cancelamento', async () => {
+    const api = createFakeApi();
+    await primeSession(api);
+    renderWithProviders(<ConversationsScreen />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Conversa' }));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(t('conversationMessageLabel')), 'Rodar');
+    await user.click(screen.getByRole('button', { name: t('actionSend') }));
+
+    expect(await screen.findByText(t('runRunning'))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: t('actionStop') }));
+    await waitFor(() => expect(screen.getByText(t('runStopped'))).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: t('actionStop') })).not.toBeInTheDocument();
+    expect(api.calls.filter((call) => call.path.endsWith('/stop'))).toHaveLength(1);
+  });
+
+  it('atualiza o estado pelo stream sem polling extra', async () => {
+    const api = createFakeApi({
+      messages: { 'conv-1': [messageFixture({ id: 'msg-1', body: 'Oi' })] },
+      runs: { 'run-1': runFixture({ id: 'run-1', status: 'running', conversation_id: 'conv-1' }) },
+    });
+    await primeSession(api);
+    const { stream } = renderWithProviders(<ConversationsScreen />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Conversa' }));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(t('conversationMessageLabel')), 'Mensagem');
+    await user.click(screen.getByRole('button', { name: t('actionSend') }));
+
+    const runningRun = Object.values(api.state.runs).at(-1);
+    expect(runningRun).toBeDefined();
+    stream.emit({ type: 'run.finished', data: { ...runningRun, status: 'done' } });
+    expect(await screen.findByText(t('runDone'))).toBeInTheDocument();
+  });
+
+  it('traduz o código de erro da execução, sem despejar texto interno', async () => {
+    const api = createFakeApi({ sendRun: { status: 'failed', error_code: 'budget_exceeded' } });
+    await primeSession(api);
+    renderWithProviders(<ConversationsScreen />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Conversa' }));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(t('conversationMessageLabel')), 'Quebra o orçamento');
+    await user.click(screen.getByRole('button', { name: t('actionSend') }));
+
+    expect(await screen.findByText(t('webRunErrorBudgetExceeded'))).toBeInTheDocument();
+    expect(screen.queryByText(/budget_exceeded/)).not.toBeInTheDocument();
+  });
+
+  it('mostra erro recuperável quando a lista falha', async () => {
+    const api = createFakeApi({ failRoutes: [{ method: 'GET', path: '/v1/conversations', status: 500 }] });
+    await primeSession(api);
+    renderWithProviders(<ConversationsScreen />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('webErrorServer'));
+    expect(screen.getByRole('button', { name: t('commonRefresh') })).toBeInTheDocument();
+  });
+});

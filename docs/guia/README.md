@@ -7,6 +7,7 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 
 | Página | Assunto |
 |---|---|
+| [Piloto Web](piloto-web.md) | jornada do candidato, aprovação e feedback; não é release pública |
 | [Primeiros passos](primeiros-passos.md) | instalar a partir do código, conectar um modelo, criar o primeiro agente |
 | [Pareamento de dispositivos](pareamento.md) | códigos de pareamento, escopos e revogação |
 | [Calango no VPS](vps.md) | imagem Docker, chave do cofre, volume de dados e TLS |
@@ -29,7 +30,8 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 | Aplicativo de celular | fase 2 |
 | Desktop conectado a um nó remoto, execução PC/VPS | fase 3 |
 | Terminal, preview, browser interno e importação de skills | fundações integradas; controle por agente e ADE completo ainda pendentes |
-| Web pessoal, canais e computer use | implementação/homologação pendentes conforme gates do projeto |
+| Web pessoal | candidato #214 com conversa, rotina, aprovações e E2E; integração e homologação pendentes |
+| Canais e computer use | fases futuras; não são recursos do piloto |
 
 ## Como este guia é mantido
 

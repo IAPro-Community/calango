@@ -1482,11 +1482,29 @@ components:
         id: { type: string }
         run_id: { type: string }
         agent_id: { type: string }
+        seq: { type: integer, description: Order of the request inside its run. }
         action: { type: string, example: email.send }
         target: { type: string, example: client@example.com }
-        args: { type: object, additionalProperties: true }
+        args:
+          type: object
+          additionalProperties: true
+          description: Arguments of the action with sensitive names masked (token, secret, password, api_key, authorization, credential, private_key, session). Never the place to read a secret.
+        digest:
+          type: string
+          description: SHA-256 of the canonical action. It identifies the exact snapshot the person approved and matches the audit entry.
         status: { type: string, enum: [pending, approved, denied, expired] }
         outcome: { type: string, enum: [completed, failed, not_run] }
+        outcome_reason:
+          type: string
+          description: Reason recorded with the receipt, truncated and stripped of control characters. Never a secret; empty when there is none.
+        decided_at:
+          type: string
+          format: date-time
+          description: When the decision was taken; absent while pending.
+        expires_at:
+          type: string
+          format: date-time
+          description: When a pending request stops being decidable.
     RoutineInput:
       type: object
       required: [agent_id, name, prompt, trigger_kind, schedule]

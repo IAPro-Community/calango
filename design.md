@@ -1,0 +1,47 @@
+# design.md — Contrato obrigatório de interface Calango
+
+Aplica-se a qualquer mudança de UI/UX no Web, Electron, Flutter, catálogo ou site. Leia antes de criar ou modificar telas. Este documento é um contrato de adoção, não um novo Design System. Vinculado à issue #175 e ao ADR 0025.
+
+## Fontes oficiais e precedência
+
+- Primitivos: [packages/tokens/tokens.json](packages/tokens/tokens.json), gerados pelo script existente; nunca editar saída gerada à mão.
+- Semântica, temas e componentes: [apps/desktop/src/lib](apps/desktop/src/lib), [theme.css](apps/desktop/src/lib/styles/theme.css), [ADR 0025](DEV/ADR/0025-ui-kit-desktop.md).
+- Modelagem: [Design System V1](DEV/DESIGN_SYSTEM_V1.md), [manifesto Figma](packages/tokens/figma-manifest.json), [Figma oficial](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb), [FigJam](https://www.figma.com/board/1Ndfzz7qgPHxLFbA9iEDr6).
+- Marca: [BRAND](DEV/BRAND/BRAND.md); catálogo e procedimento: [STYLEGUIDE](DEV/STYLEGUIDE.md).
+- Contratos de dados e idiomas: [OpenAPI](api/openapi.yaml), [i18n](packages/i18n/messages.json).
+
+Se o Figma não estiver acessível, usar o manifesto versionado e o catálogo local; registrar lacunas sem inventar aceite visual.
+
+Em divergência, preservar o contrato funcional e a implementação compartilhada aprovada. Registrar discrepância com Figma e corrigir a fonte apropriada mediante revisão; não inventar uma terceira versão.
+
+## Reutilização obrigatória
+
+1. Procure componente/variante no catálogo antes de construir: Button, Badge, NodePill, NavItem, ApprovalCard, StatCard, PageHeader, Card, Field, Input, Select, Textarea e cn. Dentro do desktop use o alias @ conforme ADR 0025.
+2. Web deve consumir a mesma implementação React e os mesmos tokens. Se necessário extrair o kit para pacote compartilhado independente de Electron, preservando compatibilidade do import existente e testes; não copiar arquivos para um segundo kit. Flutter consome packages/theme-flutter e tokens gerados; não transcrever CSS ou valores à mão.
+3. Componentes são independentes de IPC, HTTP, SDK e regras de negócio. Adapters/containers de tela traduzem dados e ações para props; não colocar credenciais ou política de autorização no componente.
+4. Nova variante/componente somente se os existentes forem insuficientes: justificar, adicionar ao catálogo em ambos os temas, testar e reutilizar. Usar padrões shadcn/ui, Tailwind 4, cva, cn e as dependências já aprovadas. Não instalar outro framework de UI nem aplicar reset global sem ADR.
+5. Usar tokens semânticos --cl-* sobre --calango-*; evitar hex/RGB, cor arbitrária, tipografia, espaçamento, raio ou sombra hardcoded em telas. Ajuste semântico na fonte única quando faltar token. Preservar cascade layer legacy abaixo de utilities enquanto necessário.
+6. Usar fontes oficiais bundled: Bricolage Grotesque (títulos), Instrument Sans (corpo), JetBrains Mono (código e dados). Logo e assets oficiais; sem CDN de fontes, logotipo inventado ou mudança de marca.
+7. Temas dark, solar light e preferência do sistema; manter data-theme e evitar flash. Não duplicar estilos por tema. Motion discreto com prefers-reduced-motion. Usar ícones do padrão do repositório; rótulo acessível para ações sem texto.
+
+## Experiência de produto
+
+- Aplicação de trabalho, não landing page: hierarquia clara, densidade moderada, conteúdo em primeiro plano; sem excesso de cards, gradients, blur, sombras, decoração ou texto promocional.
+- Navegação consistente com D1/D2/D3/D4/D5/D6. Web MVP prioriza primeira execução e rotina Planejar meu dia; sem expor módulos incompletos. Mobile adapta layout, não reduz tela desktop.
+- Estados explícitos loading, vazio, erro, indisponível, reconexão, sucesso, cancelamento e desabilitado; sem spinner infinito; permitir recuperação segura. Não inventar quotas, custos, estados ou dados reais.
+- Aprovação mostra ação exata, alvo, argumentos sanitizados, digest e decisão/recibo distintos; ações destrutivas com confirmação e feedback; nunca apresentar decisão como execução concluída.
+- Texto de UI somente pelo catálogo i18n (pt-BR, en, es), incluindo estados e erros. Layout deve tolerar traduções longas.
+- WCAG 2.2 AA como alvo mínimo: contraste 4,5:1 para texto normal, 3:1 para texto grande/controles/foco quando aplicável; teclado, ordem de foco, semântica, labels, aria-live para estados, redução de movimento e alvo de toque adequado. Cor nunca é único indicador.
+- Testar viewport 390px, 768px e 1440px, zoom 200% e ambos os temas; sem overflow horizontal involuntário nem foco oculto. A área de scroll deve ser previsível.
+
+## Gate obrigatório para PR com UI
+
+- [ ] Referenciar issue e tela/componente Figma; explicar qualquer desvio.
+- [ ] Reusar kit/tokens/i18n; nenhuma duplicação de kit ou cor hardcoded.
+- [ ] Testar estados, teclado, contraste, temas e layout responsivo.
+- [ ] Atualizar catálogo quando houver componente/variante novo.
+- [ ] Executar npm run contracts:check, npm run test:renderer -w apps/desktop, npm run quality e testes do cliente Web/Flutter afetado.
+- [ ] Anexar screenshots reais do catálogo ou tela (dark/light e tamanhos relevantes), sem dados pessoais ou segredos.
+- [ ] Revisão técnica cruzada e gate humano conforme GOVERNANCE.md. Se ferramenta/ambiente impedir validação visual, registrar bloqueio: não declarar aceite #175.
+
+Não modificar marca, contratos de segurança, tokens compartilhados ou governança para tornar um teste verde. Nenhum agente pode implementar interface fora deste contrato sem justificativa registrada e decisão do responsável.

@@ -6,8 +6,8 @@
     "description": "Local control panel for Calango; agent execution remains in the Go daemon."
   },
   "designSystem": {
-    "provider": "Calango UI kit (apps/desktop/src/lib, shadcn + Tailwind 4) over the design tokens",
-    "packages": ["packages/tokens/tokens.json", "apps/desktop/src/lib"],
+    "provider": "Calango UI kit (@calango/ui, shadcn + Tailwind 4) over the design tokens",
+    "packages": ["packages/tokens/tokens.json", "packages/ui/src"],
     "themeDefault": "night",
     "metadataSource": "DEV/BRAND/BRAND.md, packages/tokens/tokens.json and the Figma Design System V1 (DEV/ADR/0025-ui-kit-desktop.md)"
   },
@@ -27,7 +27,7 @@
     "viewports": [390, 768, 1280, 1440]
   },
   "implementation": {
-    "componentLibrary": "Local UI kit in src/lib built on shadcn/ui; import from \"@\"",
+    "componentLibrary": "Shared UI kit in packages/ui built on shadcn/ui; the desktop imports it through the \"@\" alias",
     "styling": "tailwind",
     "importStyle": "namespace"
   },

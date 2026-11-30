@@ -6,7 +6,7 @@ Assistente pessoal com core Go, desktop Electron, mobile Flutter e execução em
 
 1. Leia GOVERNANCE.md e CONTRIBUTING.md.
 2. Leia issue atribuída, critérios, dependências e PRs.
-3. Consulte DEV/INDEX.md, arquitetura, ADRs e especificações do módulo relevante.
+3. Consulte DEV/INDEX.md, arquitetura, ADRs e especificações do módulo relevante. Para qualquer mudança de UI/UX, leia e cumpra design.md; reusar o Design System oficial é obrigatório. Para execução overnight delegada, siga DEV/OVERNIGHT_MVP.md.
 4. Confirme Ready e responsável humano. Use branch da issue a partir da develop e worktree isolada por sessão; PR para develop. Promoção develop → main por PR humano. Não carregue todo DEV/ nem assuma trabalho alheio.
 
 ## Regras obrigatórias

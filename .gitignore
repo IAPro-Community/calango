@@ -49,3 +49,8 @@ build/
 apps/desktop/release/
 apps/desktop/e2e-results/
 apps/desktop/e2e-report/
+
+# build do cliente web (gerado por npm run web:build; o README mantém o embed)
+apps/web/dist/
+internal/webui/assets/*
+!internal/webui/assets/README.md

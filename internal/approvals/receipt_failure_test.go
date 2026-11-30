@@ -15,11 +15,11 @@ type receiptFailureStore struct {
 	fail bool
 }
 
-func (s *receiptFailureStore) CompleteApproval(ctx context.Context, id string, outcome core.ApprovalOutcome, reason string, ev core.AuditEvent) error {
+func (s *receiptFailureStore) CompleteApproval(ctx context.Context, id string, outcome core.ApprovalOutcome, reason string, result *store.ApprovalResult, ev core.AuditEvent) error {
 	if s.fail {
 		return errors.New("injected receipt write failure")
 	}
-	return s.Store.CompleteApproval(ctx, id, outcome, reason, ev)
+	return s.Store.CompleteApproval(ctx, id, outcome, reason, result, ev)
 }
 
 func TestReceiptWriteFailureFencesExecutionUntilRestart(t *testing.T) {

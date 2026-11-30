@@ -1,0 +1,177 @@
+# Piloto Web do Calango — contrato de transporte, segurança e validação
+
+Escopo: o cliente Web (`apps/web`) servido pelo próprio daemon em `/web/`, na mesma origem
+da API (`/v1`). Este documento registra o que o piloto exige do ambiente, o que o servidor
+impõe hoje e o que continua bloqueado para homologação. Não é aceite de piloto: as
+pendências abaixo são explícitas.
+
+## 1. Transporte e origem
+
+- O daemon escuta em `127.0.0.1` (`CALANGO_ADDR`) e, nesse endereço, serve o cliente
+  Web em `/web/`. Em qualquer outro endereço (por exemplo `0.0.0.0`, como na imagem do
+  nó) o Web **fica desligado**, a menos que `CALANGO_WEB=1` seja definido: um nó
+  exposto na internet não deve publicar a tela de login sem proxy e TLS.
+- O piloto **precisa de um proxy TLS**
+  (terminação de TLS na borda) expondo um único host, por exemplo
+  `https://calango.<dominio>/`, encaminhando `/web/` e `/v1` para o daemon local.
+- **Por que o TLS é obrigatório**: o cookie de sessão (`calango_web_session`) é
+  `HttpOnly` e `SameSite=Strict`. Fora de HTTP direto no loopback, o servidor exige TLS
+  antes de consumir o código de pareamento ou aceitar a sessão e emite `Secure`.
+  A exceção local exige tanto o Host quanto o peer TCP em loopback, sem cabeçalhos
+  de encaminhamento (`internal/api/web_sessions.go`).
+- O proxy deve encaminhar o cabeçalho `X-Forwarded-Proto: https` e o `Host` original;
+  configure `CALANGO_TRUSTED_PROXIES` com a rede/endereço efetivo do proxy. O daemon
+  só confia no protocolo encaminhado por peers autorizados e compara o esquema e Host
+  de `Origin` com o transporte efetivo (403 para origem cruzada).
+- Não abrir a API do daemon direto na internet: o piloto usa o proxy, com o daemon
+  preso ao loopback. Se a terminação TLS acontecer em outra máquina, o daemon escuta
+  no loopback e o proxy encaminha; `CALANGO_WEB=1` só é necessário quando o daemon
+  escuta fora do loopback.
+
+## 2. CSP e cabeçalhos atuais
+
+O handler estático (`internal/webui/webui.go`) responde com:
+
+```
+Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+  img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none';
+  form-action 'self'; object-src 'none';
+  connect-src 'self' ws://<host-da-requisição> wss://<host-da-requisição>
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+X-Frame-Options: DENY
+```
+
+O índice é `Cache-Control: no-store`; os assets com hash são `immutable` por um ano.
+
+`connect-src` é `'self'` mais o `ws:`/`wss:` **da própria origem da requisição**: o
+cliente fala apenas com o host que serviu a página, nunca com outro. `'self'` já cobre o
+WebSocket same-origin na CSP 3 (o Chrome headless do piloto abriu `ws://127.0.0.1:7441`
+sem erro), mas o Safari não casa `ws:` com `'self'`; a linha explícita cobre esse caso
+sem abrir nada. O `Host` da requisição é validado por regexp antes de entrar na
+política: um `Host` hostil é descartado e a política fica só com `'self'`.
+
+`font-src` é `'self'` sem `data:`: por isso o build do Web não embute nada como data: URI
+(`assetsInlineLimit: 0` no `apps/web/vite.config.ts`) — toda fonte é um arquivo em
+`/web/assets/`. Uma fonte embutida seria bloqueada pelo navegador e o texto cairia na
+fonte do sistema.
+
+**O que estreitar quando houver domínio definido**: remover `style-src 'unsafe-inline'` se
+a tela passar a não usar atributo de estilo. `script-src` já é `'self'` (o tema inicial é
+um script externo, `theme-boot.js`, justamente para não depender de script inline).
+
+O handler serve arquivos reais da raiz do build (`/web/theme-boot.js` como
+`text/javascript`) e responde **404** para um caminho com extensão que não existe; o
+fallback para o `index.html` vale só para rotas sem extensão (rotas do cliente).
+
+## 3. Sessão
+
+- A sessão vive **na memória do processo**: um restart do daemon encerra todas as
+  sessões e o navegador precisa parear de novo (`POST /v1/web/session` com um código de
+  emparelhamento de uso único, gerado no desktop em Dispositivos).
+- Validade: 12 h desde a criação, 2 h sem uso, no máximo 32 sessões simultâneas.
+- O navegador nunca recebe o token do nó nem o token do dispositivo: só o id opaco da
+  sessão (no cookie) e o token CSRF (no corpo da resposta, em memória).
+- Encerrar: `DELETE /v1/web/session`. Com sessão válida, o logout exige o header
+  `X-CSRF-Token` (é uma escrita); sem sessão, só limpa o cookie. Revogar o dispositivo no
+  desktop derruba a sessão na chamada seguinte.
+- O cookie leva `Secure` em HTTPS. HTTP só é permitido diretamente no loopback; acesso
+  remoto sem TLS, inclusive com cabeçalho de proxy forjado, é recusado com 403.
+- O limite de tentativas de login conta **apenas falhas** (5 por minuto por origem); um
+  código válido não consome a cota.
+
+## 4. Rotas permitidas e negadas ao navegador
+
+Permitidas (allowlist em `webRouteAllowed`, `internal/api/web_sessions.go`):
+
+```
+GET  /v1/agents                     GET  /v1/provider-accounts
+GET  /v1/conversations              GET  /v1/conversations/{id}/messages
+POST /v1/conversations              POST /v1/conversations/{id}/messages
+GET  /v1/runs/{id}                  POST /v1/runs/{id}/stop
+POST /v1/runs/{id}/retry            GET  /v1/approvals
+POST /v1/approvals/{id}/decide      GET  /v1/routines
+POST /v1/routines                    PATCH /v1/routines/{id}
+POST /v1/routines/{id}/run           GET  /v1/routines/{id}/runs
+GET  /v1/usage                       GET  /v1/events (WebSocket)
+GET  /v1/web/session
+```
+
+Negadas no servidor (403 para sessão de navegador, mesmo com escopo `full`):
+`POST /v1/agents`, `/v1/auth/rotate-token`, `/v1/pairing-codes`, `/v1/devices`,
+`/v1/vault`, `/v1/provider-accounts/{id}/*`, `/v1/maestro/*`, `/v1/pty/*`,
+`/v1/skill-imports`, `/v1/audit/export`. O navegador **lista** agentes (`GET
+/v1/agents`) mas **não cria**: a criação de agente fica no desktop, onde há a conta de
+provedor e o portão de aprovação. Habilitar isso no Web é decisão pendente do maestro e
+exigiria um portão próprio; enquanto não houver decisão, o padrão é negar.
+
+### 4.1 Como ligar o Web
+
+| Ambiente | Endereço do daemon | Web em `/web/` |
+|---|---|---|
+| Piloto local (proxy na mesma máquina) | `127.0.0.1:7317` | ligado por padrão |
+| Imagem do nó (VPS) | `0.0.0.0:7317` | desligado; ligar com `CALANGO_WEB=1` **somente** atrás de proxy com TLS |
+
+## 5. Roteiro de validação visual (obrigatório antes do piloto)
+
+Executar com o daemon servindo o build (`npm run web:build` antes de `go build`) e o
+navegador em três larguras — **390 px, 768 px e 1440 px** — nos **dois temas** (dark e
+solar claro, alternados no cabeçalho) e com a preferência "seguir o sistema" ativa:
+
+1. **Login**: código inválido mostra erro recuperável; código válido entra; o código não
+   aparece na URL, no `localStorage` nem no console.
+2. **Hoje**: criar a rotina “Planejar meu dia” com horário e fuso do nó explícitos;
+   executar agora; pausar/retomar; ler o último plano e o histórico.
+3. **Conversas**: enviar mensagem, ver o streaming, cancelar, reconectar (desligar a
+   rede) e confirmar que a mensagem não aparece duas vezes.
+4. **Aprovações**: ver ação, alvo, argumentos, digest e expiração; aprovar e conferir o
+   recibo (a decisão não aparece como execução concluída).
+5. **Teclado**: Tab percorre login → navegação → ações → conteúdo; o foco é visível
+   (contorno de 3 px) e nunca fica escondido; “pular para o conteúdo” funciona.
+6. **Leitor de tela**: mensagens com `role="log"` e `aria-live="polite"`; erros com
+   `role="alert"`; estados de conexão (“reconectando”, “offline”) anunciados.
+7. **Sem flash de tema** ao recarregar em tema claro; sem overflow horizontal em 390 px;
+   zoom 200 % sem corte de conteúdo.
+
+Capturar screenshots (dark e solar, 390/768/1440) sem dados pessoais: o gate de
+`design.md` para #175 exige evidência visual real. Sem ela, #175 **não** é aceito.
+
+### 5.1 O que já foi verificado no navegador real (automático)
+
+Uma sondagem com Chrome headless (Playwright), contra o binário do daemon com o build do
+Web embutido, confirmou:
+
+| Verificação | Resultado |
+|---|---|
+| `/web/theme-boot.js` | 200 `text/javascript` (o tema entra antes da primeira pintura) |
+| Login com código de pareamento | entra no shell; a sessão vem do cookie HttpOnly |
+| WebSocket same-origin `ws://<host>/v1/events` | **abriu** sob `connect-src 'self'` + host explícito |
+| `POST /v1/agents` com cookie + CSRF | **403** (o navegador não cria agente) |
+| `POST /v1/routines` com cookie + CSRF | **404** (rota permitida; erro de agente, não de rota) |
+| `DELETE /v1/web/session` sem CSRF, com sessão | **403** |
+| `DELETE /v1/web/session` sem sessão | **204** (idempotente) |
+| Fonte da UI | carregada do `/web/assets/` (sem `data:` bloqueado pelo CSP) |
+
+Ainda **não** verificado (exige o roteiro manual com agente e provider reais): streaming de
+uma conversa com texto, criação da rotina com agente de verdade, recibo de aprovação na
+tela e as três larguras com screenshot.
+
+## 6. Bloqueios de homologação (não contornar no piloto)
+
+1. **TLS não existe no daemon**: exige proxy confiável. A aplicação recusa login remoto
+   em HTTP (403); a implantação real do piloto ainda exige homologação do proxy e TLS.
+2. **#175 sem aceite visual**: falta a captura de tela real (seção 5).
+3. **Criação de agente pelo Web não existe**: `POST /v1/agents` responde 403 para sessão
+   de navegador (o Web só lista), e as rotas de conta de provedor são de privilégio. O
+   agente é criado no desktop e o Web usa o mesmo agente e o mesmo gateway. **Decisão
+   pendente do maestro**: habilitar criação pelo Web exigiria um portão de aprovação
+   próprio; até a decisão, o padrão é negar.
+4. **Provider real não exercitado**: o piloto precisa de um perfil dedicado, com
+   orçamento aprovado e sem dados reais de participante (regra do plano overnight).
+5. **E2E de navegador (#187/#188)**: a suíte Playwright integrada ao CI passou no
+   candidato `4df0750f` (run 46400287179, 13 testes desktop/Web). Evidências visuais:
+   artefato `web-design-evidence` (15368739165). A execução usa provider fake; o novo
+   endurecimento de transporte requer nova validação. Aceite humano e piloto seguem pendentes.
+6. **Contrato OpenAPI**: a resposta de `/v1/approvals` agora inclui `seq`, `digest`,
+   `decided_at` e `expires_at`, e o schema em `api/openapi.yaml` ainda não os descreve
+   (ver o relatório do subagente B).
