@@ -203,10 +203,16 @@ func (g *Gateway) Execute(ctx context.Context, ownerID, approvalID string, actio
 // retained never turns the completed action into a failure and never triggers a
 // retry: the receipt records completion with the payload unavailable.
 func (g *Gateway) keepResult(ownerID string, ap core.Approval, res *mcp.CallToolResult) approvals.Receipt {
+	if _, ok := resultSize(res); !ok {
+		return approvals.Receipt{Reason: "the action completed; its result exceeds the retention limit and was not retained"}
+	}
 	payload, err := json.Marshal(res)
 	if err != nil {
 		g.logger.Warn("mcp result not serialized", "approval", ap.ID, "err", err)
 		return approvals.Receipt{Reason: "the action completed; its result could not be retained"}
+	}
+	if len(payload) > MaxResultBytes {
+		return approvals.Receipt{Reason: "the action completed; its result exceeds the retention limit and was not retained"}
 	}
 	result, err := g.cfg.Results.Seal(ownerID, ap.AgentID, ap.RunID, ap.ID, payload)
 	if errors.Is(err, ErrResultTooLarge) {

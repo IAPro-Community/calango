@@ -2,9 +2,12 @@ package mcpgw
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"calango/internal/approvals"
 	"calango/internal/store"
@@ -22,6 +25,46 @@ const (
 
 	resultScopePrefix = "approval-result"
 )
+
+// resultSize sums the bytes the wire payload needs without serializing the whole
+// result, so an oversized upstream response is rejected before a second full copy is
+// allocated. An unknown content type or structured value fails closed.
+func resultSize(res *mcp.CallToolResult) (int64, bool) {
+	var total int64
+	add := func(n int) bool {
+		total += int64(n)
+		return total <= MaxResultBytes
+	}
+	for _, c := range res.Content {
+		switch v := c.(type) {
+		case *mcp.TextContent:
+			if !add(len(v.Text)) {
+				return 0, false
+			}
+		case *mcp.ImageContent:
+			if !add(len(v.Data)) {
+				return 0, false
+			}
+		case *mcp.AudioContent:
+			if !add(len(v.Data)) {
+				return 0, false
+			}
+		case *mcp.EmbeddedResource:
+			if v.Resource != nil && !add(len(v.Resource.Text)+len(v.Resource.Blob)) {
+				return 0, false
+			}
+		default:
+			return 0, false
+		}
+	}
+	if res.StructuredContent != nil {
+		raw, err := json.Marshal(res.StructuredContent)
+		if err != nil || !add(len(raw)) {
+			return 0, false
+		}
+	}
+	return total, true
+}
 
 // ErrResultTooLarge is returned by Seal for a payload over MaxResultBytes.
 var ErrResultTooLarge = errors.New("mcp gateway: result exceeds the retention limit")
