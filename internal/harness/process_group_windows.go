@@ -26,6 +26,10 @@ func configureProcessGroup(cmd *exec.Cmd) {}
 // The CLI is killed first, so it cannot create new children while the tree is
 // collected. Windows keeps the creator PID in the process entry even after
 // the creator is gone, so the descendants are still reachable afterwards.
+//
+// Temporário no host: a morte de descendentes pertence ao IAPro-SDK
+// (providers/process). Enquanto o patch proposto em DEV/SDK_PATCH_PROPOSALS.md
+// não é integrado, o host mantém esta mecânica mínima. Ver DEV/REGRAS_SDK_NEXUS.md.
 func killProcessGroup(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
