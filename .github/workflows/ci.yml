@@ -386,8 +386,18 @@ jobs:
       - name: Build the Web client for the embedded assets
         run: npm run web:build
       - run: npm run desktop:build
-      - name: Run Playwright Electron E2E
+      - name: Install Chromium for Web E2E
+        run: npm exec --workspace apps/desktop -- playwright install --with-deps chromium
+      - name: Run Playwright Electron and Web E2E
         run: xvfb-run -a npm run desktop:e2e
+      - name: Upload Web design evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-design-evidence
+          path: apps/desktop/e2e-results/**/web-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload traces and screenshots of failures
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
