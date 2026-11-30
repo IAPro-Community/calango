@@ -28,8 +28,10 @@ func configureProcessGroup(cmd *exec.Cmd) {}
 // the creator is gone, so the descendants are still reachable afterwards.
 //
 // Temporário no host: a morte de descendentes pertence ao IAPro-SDK
-// (providers/process). Enquanto o patch proposto em DEV/SDK_PATCH_PROPOSALS.md
-// não é integrado, o host mantém esta mecânica mínima. Ver DEV/REGRAS_SDK_NEXUS.md.
+// (providers/process), que já a oferece para turnos de modelo com
+// process.Options{ProcessGroup: true}. Este caminho cobre o comando que não
+// é turno (codex login status): Proposta 4 em
+// DEV/SDK_PATCH_PROPOSALS.md. Ver DEV/REGRAS_SDK_NEXUS.md.
 func killProcessGroup(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return

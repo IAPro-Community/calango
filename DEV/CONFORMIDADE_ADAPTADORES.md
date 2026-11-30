@@ -94,18 +94,21 @@ dedicado. Nada na suíte automática equivale a essa execução.
    fica na homologação autorizada.
 2. **Ordem de eventos no Codex:** quem valida a ordem é o decoder do IAPro-SDK.
    O host consome o contrato e não reimplementa parsing.
-3. **Descendentes no Windows:** a limpeza usa grupo de processos (POSIX). No
-   Windows a árvore é percorrida por PID pai dentro do callback de
-   cancelamento do `os/exec`, com teste próprio na matriz nativa (#120);
-   processo que se desliga da árvore fica fora do alcance, como no POSIX.
+3. **Descendentes no Windows:** a limpeza do turno usa o job object do
+   IAPro-SDK (`providers/process`, `Options{ProcessGroup: true}`), com o CLI
+   iniciado suspenso e atribuído ao job antes de ser retomado. Para o comando
+   que não é turno (`codex login status`), a limpeza ainda é a do host, por
+   PID pai dentro do callback de cancelamento do `os/exec`. Processo que se
+   desliga da árvore ou sai do grupo fica fora do alcance, como no POSIX.
+   Ambas as mecânicas têm teste na matriz nativa (#120).
 4. **Homologação real:** nada aqui equivale a execução contra Codex ou
    Anthropic reais. Requer credencial autorizada, orçamento explícito e perfil
    dedicado; não foi executada.
 
 ## Relação com o IAPro-SDK
 
-O pacote `internal/conformance` delega a regra de cadeia ao SDK. As mudanças
-genéricas propostas ao SDK (limpeza de descendentes em `providers/process`,
-contrato de conformidade compartilhado, contagem de uso monotônica) estão
-descritas em `DEV/SDK_PATCH_PROPOSALS.md`. O pin consumido segue
-`github.com/IAPro-Community/IAPro-SDK v0.0.0-20261127235909-94e05c07c1e8`.
+O pacote `internal/conformance` delega ao SDK o vocabulário de desfecho e a
+regra de cadeia (`providers/conformance`), e o SDK é o dono da mecânica de
+processo (`providers/process`). As propostas ao SDK e o estado de cada uma
+estão em `DEV/SDK_PATCH_PROPOSALS.md`. O pin consumido segue
+`github.com/IAPro-Community/IAPro-SDK v0.0.0-20261130203255-7ff06ee54388`.
