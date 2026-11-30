@@ -48,6 +48,8 @@ jobs:
           node-version: "22.12.0"
           cache: npm
       - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
 
       - name: Testes Go com -race
         id: go
@@ -126,6 +128,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - name: Medir baseline (cold start, latência, RSS, tamanho do binário)
         shell: bash
         run: node scripts/performance-baseline.mjs --samples 30 --out "baseline-${{ matrix.os }}.json"
