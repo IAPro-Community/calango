@@ -547,3 +547,68 @@ func TestRevokedGrantPreventsApprovedConnectorWrite(t *testing.T) {
 		t.Fatalf("revoked approval = %+v, %v", stored, err)
 	}
 }
+
+func TestApprovalResultRecoversAfterWaitWithoutRepeatingWrite(t *testing.T) {
+	ctx := context.Background()
+	remote := remoteServer(t)
+	e := newEnv(t)
+	e.registerNotes(t, remote.URL, core.AccessWrite)
+	gw := startGateway(t, e, 100*time.Millisecond)
+	ep, release, err := gw.Open(ctx, owner, e.agentID, e.runID)
+	if err != nil || ep == nil {
+		t.Fatalf("open turn: %v", err)
+	}
+	t.Cleanup(release)
+	sess := connect(t, ep.URL, ep.Token)
+	if !toolNames(t, sess)["approval_result"] {
+		t.Fatal("receipt lookup missing from write grant")
+	}
+	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "notes__create_note", Arguments: map[string]any{"title": "late"}})
+	if err != nil || res.IsError || !strings.Contains(resultText(t, res), "still pending") {
+		t.Fatalf("wait result: %v, %v", res, err)
+	}
+	ap := e.waitPending(t)
+	params := &mcp.CallToolParams{Name: "approval_result", Arguments: map[string]any{"approval_id": ap.ID}}
+	res, err = sess.CallTool(ctx, params)
+	if err != nil || res.IsError || !strings.Contains(resultText(t, res), "still pending") {
+		t.Fatalf("pending lookup: %v, %v", res, err)
+	}
+	if _, err := e.apps.Decide(ctx, owner, ap.ID, "dev-1", true, false); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		receipt, err := e.apps.Get(ctx, owner, ap.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if receipt.Outcome == core.OutcomeCompleted {
+			break
+		}
+		if receipt.Outcome != "" || time.Now().After(deadline) {
+			t.Fatalf("approval not completed: %+v", receipt)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	other, stop, err := gw.Open(ctx, owner, e.agentID, "another-run")
+	if err != nil || other == nil {
+		t.Fatalf("open other turn: %v", err)
+	}
+	t.Cleanup(stop)
+	res, err = connect(t, other.URL, other.Token).CallTool(ctx, params)
+	if err != nil || !res.IsError || resultText(t, res) != "approval unavailable in this run" {
+		t.Fatalf("cross-run lookup: %v, %v", res, err)
+	}
+	res, err = sess.CallTool(ctx, params)
+	if err != nil || res.IsError || resultText(t, res) != `created {"title":"late"}` {
+		t.Fatalf("completed lookup: %v, %v", res, err)
+	}
+	res, err = sess.CallTool(ctx, params)
+	if err != nil || res.IsError || !strings.Contains(resultText(t, res), "action completed") {
+		t.Fatalf("second lookup: %v, %v", res, err)
+	}
+	all, err := e.apps.List(ctx, owner, "")
+	if err != nil || len(all) != 1 {
+		t.Fatalf("lookup created another approval: %v, %v", all, err)
+	}
+}

@@ -30,3 +30,7 @@ Agent tools via MCP, scoped per agent, with approval for anything that writes.
 ## Diagnostic boundary
 
 Transport and protocol errors are returned as fixed categories (`connector unavailable` or `connector call failed; outcome may be unknown`). Raw upstream error bodies, endpoint URLs and command diagnostics are not forwarded by the tools service. Stdio stderr is discarded rather than inherited by the daemon. Successful tool content is still data returned to the authorized agent; this is not a general content-redaction or connector-credential storage implementation. Do not retry ambiguous writes automatically.
+
+## Approval receipt lookup
+
+A turn with a write grant can call `approval_result` with an existing approval ID from that same run. Owner, agent, run, action kind and current connector write grant are checked; lookup never dispatches the connector or creates a new approval. The timeout message distinguishes a pending decision from an approved action without a final receipt. The existing result buffer is single-read, memory-only and expires after one hour; after loss the durable receipt can report completion, not reconstruct remote content. Restart persistence and cross-run recovery remain open in #57. Do not repeat the original write automatically.
