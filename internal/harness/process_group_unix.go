@@ -7,13 +7,15 @@ import (
 	"syscall"
 )
 
-// configureProcessGroup puts the CLI in its own process group. A canceled turn
-// can then take down the CLI and every process it spawned, instead of leaving
-// descendants running after the caller gave up.
+// configureProcessGroup puts the CLI in its own process group. A canceled
+// command can then take down the CLI and every process it spawned, instead of
+// leaving descendants running after the caller gave up.
 //
-// Temporário no host: a morte de descendentes pertence ao IAPro-SDK
-// (providers/process). Enquanto o patch proposto em DEV/SDK_PATCH_PROPOSALS.md
-// não é integrado, o host mantém esta mecânica mínima. Ver DEV/REGRAS_SDK_NEXUS.md.
+// Scope: commands that are not a model turn (codex login status). Model turns
+// run through the SDK runner with process.Options{ProcessGroup: true}, which
+// owns this mechanics (providers/process). Temporário no host até o SDK
+// expor a opção no caminho de login status: Proposta 4 em
+// DEV/SDK_PATCH_PROPOSALS.md. Ver DEV/REGRAS_SDK_NEXUS.md.
 func configureProcessGroup(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
