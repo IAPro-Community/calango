@@ -33,7 +33,7 @@ O handler estático (`internal/webui/webui.go`) responde com:
 
 ```
 Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
-  img-src 'self' data:; font-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none';
+  img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none';
   base-uri 'none'; form-action 'self'; object-src 'none'
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
@@ -42,11 +42,18 @@ X-Frame-Options: DENY
 
 O índice é `Cache-Control: no-store`; os assets com hash são `immutable` por um ano.
 
-**O que estreitar quando houver domínio definido**: `connect-src 'self' ws: wss:` hoje
-aceita qualquer WebSocket. Com o host do piloto definido, trocar por
-`connect-src 'self' wss://calango.<dominio>` e remover `style-src 'unsafe-inline'` se a
-tela passar a não usar atributo de estilo. `script-src` já é `'self'` (o tema inicial é
+`connect-src` é só `'self'`: o cliente fala apenas com a própria origem, e a CSP 3 conta
+o WebSocket do mesmo host (`ws://<host>`) como `'self'`. Se um navegador do piloto não
+tratar assim, a linha de fallback é `connect-src 'self' wss://calango.<dominio>` (host
+explícito, nada de `ws:`/`wss:` abertos) — registrar qual navegador exigiu.
+
+**O que estreitar quando houver domínio definido**: remover `style-src 'unsafe-inline'` se
+a tela passar a não usar atributo de estilo. `script-src` já é `'self'` (o tema inicial é
 um script externo, `theme-boot.js`, justamente para não depender de script inline).
+
+O handler serve arquivos reais da raiz do build (`/web/theme-boot.js` como
+`text/javascript`) e responde **404** para um caminho com extensão que não existe; o
+fallback para o `index.html` vale só para rotas sem extensão (rotas do cliente).
 
 ## 3. Sessão
 
@@ -56,8 +63,13 @@ um script externo, `theme-boot.js`, justamente para não depender de script inli
 - Validade: 12 h desde a criação, 2 h sem uso, no máximo 32 sessões simultâneas.
 - O navegador nunca recebe o token do nó nem o token do dispositivo: só o id opaco da
   sessão (no cookie) e o token CSRF (no corpo da resposta, em memória).
-- Encerrar: `DELETE /v1/web/session` (sai do servidor e limpa o cookie) ou revogar o
-  dispositivo no desktop (a sessão morre na chamada seguinte).
+- Encerrar: `DELETE /v1/web/session`. Com sessão válida, o logout exige o header
+  `X-CSRF-Token` (é uma escrita); sem sessão, só limpa o cookie. Revogar o dispositivo no
+  desktop derruba a sessão na chamada seguinte.
+- O cookie só leva `Secure` em HTTPS ou fora do loopback: um host nomeado em HTTP recebe
+  `Secure` e o navegador recusa guardar, o que força TLS antes de qualquer login.
+- O limite de tentativas de login conta **apenas falhas** (5 por minuto por origem); um
+  código válido não consome a cota.
 
 ## 4. Rotas permitidas e negadas ao navegador
 
@@ -70,15 +82,19 @@ POST /v1/conversations              POST /v1/conversations/{id}/messages
 GET  /v1/runs/{id}                  POST /v1/runs/{id}/stop
 POST /v1/runs/{id}/retry            GET  /v1/approvals
 POST /v1/approvals/{id}/decide      GET  /v1/routines
-POST /v1/routines/{id}/run           PATCH /v1/routines/{id}
-GET  /v1/routines/{id}/runs          GET  /v1/usage
-GET  /v1/events (WebSocket)         GET  /v1/web/session
+POST /v1/routines                    PATCH /v1/routines/{id}
+POST /v1/routines/{id}/run           GET  /v1/routines/{id}/runs
+GET  /v1/usage                       GET  /v1/events (WebSocket)
+GET  /v1/web/session
 ```
 
 Negadas no servidor (403 para sessão de navegador, mesmo com escopo `full`):
-`/v1/auth/rotate-token`, `/v1/pairing-codes`, `/v1/devices`, `/v1/vault`,
-`/v1/provider-accounts/{id}/*`, `/v1/maestro/*`, `/v1/pty/*`, `/v1/skill-imports`,
-`/v1/audit/export`, `/v1/license` fora da allowlist.
+`POST /v1/agents`, `/v1/auth/rotate-token`, `/v1/pairing-codes`, `/v1/devices`,
+`/v1/vault`, `/v1/provider-accounts/{id}/*`, `/v1/maestro/*`, `/v1/pty/*`,
+`/v1/skill-imports`, `/v1/audit/export`. O navegador **lista** agentes (`GET
+/v1/agents`) mas **não cria**: a criação de agente fica no desktop, onde há a conta de
+provedor e o portão de aprovação. Habilitar isso no Web é decisão pendente do maestro e
+exigiria um portão próprio; enquanto não houver decisão, o padrão é negar.
 
 ### 4.1 Como ligar o Web
 
@@ -113,11 +129,14 @@ Capturar screenshots (dark e solar, 390/768/1440) sem dados pessoais: o gate de
 
 ## 6. Bloqueios de homologação (não contornar no piloto)
 
-1. **TLS não existe no daemon**: exige proxy; sem ele o cookie não tem `Secure`.
+1. **TLS não existe no daemon**: exige proxy. Em host nomeado por HTTP o cookie sai
+   `Secure` e o navegador recusa guardá-lo — sem TLS o login simplesmente não persiste.
 2. **#175 sem aceite visual**: falta a captura de tela real (seção 5).
-3. **Criação de agente pelo Web não existe**: as rotas de conta de provedor são de
-   privilégio e estão negadas ao navegador; o agente é criado no desktop e o Web usa o
-   mesmo agente e o mesmo gateway.
+3. **Criação de agente pelo Web não existe**: `POST /v1/agents` responde 403 para sessão
+   de navegador (o Web só lista), e as rotas de conta de provedor são de privilégio. O
+   agente é criado no desktop e o Web usa o mesmo agente e o mesmo gateway. **Decisão
+   pendente do maestro**: habilitar criação pelo Web exigiria um portão de aprovação
+   próprio; até a decisão, o padrão é negar.
 4. **Provider real não exercitado**: o piloto precisa de um perfil dedicado, com
    orçamento aprovado e sem dados reais de participante (regra do plano overnight).
 5. **E2E de navegador (#187/#188)**: ainda não há suíte Playwright do Web; o gate de
