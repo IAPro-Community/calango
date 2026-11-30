@@ -15,13 +15,14 @@ pendências abaixo são explícitas.
   (terminação de TLS na borda) expondo um único host, por exemplo
   `https://calango.<dominio>/`, encaminhando `/web/` e `/v1` para o daemon local.
 - **Por que o TLS é obrigatório**: o cookie de sessão (`calango_web_session`) é
-  `HttpOnly` e `SameSite=Strict`; o atributo `Secure` só é emitido quando a requisição
-  chega por HTTPS ou com `X-Forwarded-Proto: https` (`internal/api/web_sessions.go`).
-  Em HTTP simples o navegador receberia um cookie sem `Secure`, e o mesmo host poderia
-  ser interceptado em rede local.
-- O proxy deve encaminhar o cabeçalho `X-Forwarded-Proto: https` e o `Host` original. O
-  daemon compara `Origin` com `Host` em toda requisição com cookie e recusa origem
-  cruzada (403).
+  `HttpOnly` e `SameSite=Strict`. Fora de HTTP direto no loopback, o servidor exige TLS
+  antes de consumir o código de pareamento ou aceitar a sessão e emite `Secure`.
+  A exceção local exige tanto o Host quanto o peer TCP em loopback, sem cabeçalhos
+  de encaminhamento (`internal/api/web_sessions.go`).
+- O proxy deve encaminhar o cabeçalho `X-Forwarded-Proto: https` e o `Host` original;
+  configure `CALANGO_TRUSTED_PROXIES` com a rede/endereço efetivo do proxy. O daemon
+  só confia no protocolo encaminhado por peers autorizados e compara o esquema e Host
+  de `Origin` com o transporte efetivo (403 para origem cruzada).
 - Não abrir a API do daemon direto na internet: o piloto usa o proxy, com o daemon
   preso ao loopback. Se a terminação TLS acontecer em outra máquina, o daemon escuta
   no loopback e o proxy encaminha; `CALANGO_WEB=1` só é necessário quando o daemon
@@ -74,8 +75,8 @@ fallback para o `index.html` vale só para rotas sem extensão (rotas do cliente
 - Encerrar: `DELETE /v1/web/session`. Com sessão válida, o logout exige o header
   `X-CSRF-Token` (é uma escrita); sem sessão, só limpa o cookie. Revogar o dispositivo no
   desktop derruba a sessão na chamada seguinte.
-- O cookie só leva `Secure` em HTTPS ou fora do loopback: um host nomeado em HTTP recebe
-  `Secure` e o navegador recusa guardar, o que força TLS antes de qualquer login.
+- O cookie leva `Secure` em HTTPS. HTTP só é permitido diretamente no loopback; acesso
+  remoto sem TLS, inclusive com cabeçalho de proxy forjado, é recusado com 403.
 - O limite de tentativas de login conta **apenas falhas** (5 por minuto por origem); um
   código válido não consome a cota.
 
@@ -157,8 +158,8 @@ tela e as três larguras com screenshot.
 
 ## 6. Bloqueios de homologação (não contornar no piloto)
 
-1. **TLS não existe no daemon**: exige proxy. Em host nomeado por HTTP o cookie sai
-   `Secure` e o navegador recusa guardá-lo — sem TLS o login simplesmente não persiste.
+1. **TLS não existe no daemon**: exige proxy confiável. A aplicação recusa login remoto
+   em HTTP (403); a implantação real do piloto ainda exige homologação do proxy e TLS.
 2. **#175 sem aceite visual**: falta a captura de tela real (seção 5).
 3. **Criação de agente pelo Web não existe**: `POST /v1/agents` responde 403 para sessão
    de navegador (o Web só lista), e as rotas de conta de provedor são de privilégio. O
@@ -167,8 +168,10 @@ tela e as três larguras com screenshot.
    próprio; até a decisão, o padrão é negar.
 4. **Provider real não exercitado**: o piloto precisa de um perfil dedicado, com
    orçamento aprovado e sem dados reais de participante (regra do plano overnight).
-5. **E2E de navegador (#187/#188)**: ainda não há suíte Playwright do Web; o gate de
-   homologação depende dela.
+5. **E2E de navegador (#187/#188)**: a suíte Playwright integrada ao CI passou no
+   candidato `4df0750f` (run 46400287179, 13 testes desktop/Web). Evidências visuais:
+   artefato `web-design-evidence` (15368739165). A execução usa provider fake; o novo
+   endurecimento de transporte requer nova validação. Aceite humano e piloto seguem pendentes.
 6. **Contrato OpenAPI**: a resposta de `/v1/approvals` agora inclui `seq`, `digest`,
    `decided_at` e `expires_at`, e o schema em `api/openapi.yaml` ainda não os descreve
    (ver o relatório do subagente B).
