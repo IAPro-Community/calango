@@ -26,3 +26,7 @@ Agent tools via MCP, scoped per agent, with approval for anything that writes.
 - Not built: connector credentials; Calango's own tools other than `memory_save` (`next_steps`, `ask_person`, `routine_finish`, `task_update`); the MCP server for external clients (phase 4); the MCP server's `instructions`; a custom refusal for hidden tools; a cached tool list; restart durability for approved results.
 - Anthropic direct and other non-Codex providers ignore the gateway in V1.
 - Live check still open: Codex 0.171 with `sandbox: workspace-write` reaching the loopback gateway and the `mcp_servers` keys. Needs owner authorisation for a model call.
+
+## Diagnostic boundary
+
+Transport and protocol errors are returned as fixed categories (`connector unavailable` or `connector call failed; outcome may be unknown`). Raw upstream error bodies, endpoint URLs and command diagnostics are not forwarded by the tools service. Stdio stderr is discarded rather than inherited by the daemon. Successful tool content is still data returned to the authorized agent; this is not a general content-redaction or connector-credential storage implementation. Do not retry ambiguous writes automatically.

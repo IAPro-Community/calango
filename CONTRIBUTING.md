@@ -16,9 +16,11 @@ O idioma operacional é **português brasileiro**: issues, PRs, revisões, descr
 
 O TODO V1 e roadmap antigos são referências históricas até migração completa. Não assumir atividades sem coordenação.
 
+Para promover uma versão à main, siga o [guia de publicação de releases](DEV/RELEASE.md).
+
 ## Ambiente
 
-Go 1.23+; Node.js 22.12+ para o workspace; Maestro conforme seus requisitos. Consulte package.json para comandos desktop.
+Go 1.25+; Node.js 22.12+ para o workspace; Maestro conforme seus requisitos. Consulte package.json para comandos desktop.
 
 ```bash
 go vet ./...

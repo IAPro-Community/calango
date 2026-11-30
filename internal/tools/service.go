@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"sync"
@@ -130,6 +131,10 @@ func (s *Service) Grants(ctx context.Context, ownerID, agentID string) ([]core.A
 // Its message is fixed: the underlying error can name a command or a URL.
 var ErrUnavailable = errors.New("tools: connector unavailable")
 
+// ErrCallFailed deliberately excludes remote error bodies, URLs and arguments.
+// The caller must not assume a failed transport means a write did not happen.
+var ErrCallFailed = errors.New("tools: connector call failed; outcome may be unknown")
+
 // ToolInfo describes one tool a connector advertises.
 type ToolInfo struct {
 	Name        string `json:"name"`
@@ -162,13 +167,13 @@ func (s *Service) Catalog(ctx context.Context, ownerID, id string) ([]ToolInfo, 
 func (s *Service) RemoteTools(ctx context.Context, c core.Connector) ([]*mcp.Tool, error) {
 	sess, err := s.session(ctx, c)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, ErrUnavailable
 	}
 	var out []*mcp.Tool
 	for t, err := range sess.Tools(ctx, nil) {
 		if err != nil {
 			s.drop(c.ID)
-			return nil, fmt.Errorf("%w: list tools: %v", ErrUnavailable, err)
+			return nil, ErrUnavailable
 		}
 		out = append(out, t)
 	}
@@ -181,7 +186,7 @@ func (s *Service) RemoteTools(ctx context.Context, c core.Connector) ([]*mcp.Too
 func (s *Service) CallRemote(ctx context.Context, c core.Connector, tool string, args json.RawMessage) (*mcp.CallToolResult, error) {
 	sess, err := s.session(ctx, c)
 	if err != nil {
-		return nil, err
+		return nil, ErrUnavailable
 	}
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
@@ -189,7 +194,7 @@ func (s *Service) CallRemote(ctx context.Context, c core.Connector, tool string,
 	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
 		s.drop(c.ID)
-		return nil, fmt.Errorf("call %s/%s: %w", c.Name, tool, err)
+		return nil, ErrCallFailed
 	}
 	return res, nil
 }
@@ -262,6 +267,9 @@ func transportFor(c core.Connector) (mcp.Transport, error) {
 	case core.TransportStdio:
 		cmd := exec.Command(c.Command, c.Args...)
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
+		// A connector can print credentials or arbitrary data to stderr. Do not
+		// inherit the daemon log as a destination for untrusted diagnostics.
+		cmd.Stderr = io.Discard
 		return &mcp.CommandTransport{Command: cmd}, nil
 	case core.TransportHTTP:
 		return &mcp.StreamableClientTransport{Endpoint: c.URL}, nil

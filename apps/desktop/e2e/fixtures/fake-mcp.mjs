@@ -2,7 +2,11 @@
 // Minimal stdio MCP server for the desktop E2E tests: one write tool, create_note,
 // so the MCP gateway asks for an approval before it runs. Messages are newline
 // delimited JSON-RPC, as the MCP stdio transport specifies.
+import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+
+// Optional per-test file: records actual tool invocations, not approval requests.
+const effects = process.argv[2];
 
 const tools = [
   {
@@ -37,6 +41,9 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply(msg.id, { tools });
       break;
     case 'tools/call':
+      if (effects) {
+        appendFileSync(effects, `${msg.params.arguments?.text ?? ''}\n`);
+      }
       reply(msg.id, { content: [{ type: 'text', text: `nota salva: ${msg.params.arguments?.text ?? ''}` }] });
       break;
     case 'ping':

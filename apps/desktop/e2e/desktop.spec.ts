@@ -1,5 +1,6 @@
 // Desktop E2E: the packaged-shape app (dist/) with the real daemon and the fake
 // Codex CLI. Each test gets a fresh profile, database and port.
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, FAKE_REPLY, fixturesDir, onboard, send, startConversation, t, test } from './app';
 
@@ -87,8 +88,10 @@ test('cancelar interrompe uma execução em andamento', async ({ desktop }) => {
   await expect(page.locator('.message').filter({ hasText: FAKE_REPLY })).toHaveCount(0);
 });
 
-test('escrita por conector espera aprovação e segue depois de aprovada', async ({ desktop }) => {
+test('escrita por conector espera aprovação e segue depois de aprovada', async ({ desktop }, testInfo) => {
   const { page, api } = desktop;
+  const effects = testInfo.outputPath('connector-effects.txt');
+  mkdirSync(path.dirname(effects), { recursive: true });
   await onboard(page);
 
   // Connector setup has no screen yet, so it goes through the same local API the app uses.
@@ -97,7 +100,7 @@ test('escrita por conector espera aprovação e segue depois de aprovada', async
     name: 'notas',
     transport: 'stdio',
     command: process.execPath,
-    args: [path.join(fixturesDir, 'fake-mcp.mjs')],
+    args: [path.join(fixturesDir, 'fake-mcp.mjs'), effects],
   });
   await api('PUT', `/v1/agents/${agent.id}/tools/${connector.id}`, { access: 'write' });
 
@@ -110,14 +113,95 @@ test('escrita por conector espera aprovação e segue depois de aprovada', async
   await expect(approvalsNav).toHaveAccessibleDescription(`1 ${t('navPending')}`);
   const approval = page.locator('li.approval');
   await expect(approval).toContainText(/notas\/.*\/create_note/);
+  const [pending] = await api<{ id: string }[]>('GET', '/v1/approvals?status=pending');
+  expect(pending).toBeDefined();
+  expect(existsSync(effects)).toBe(false);
   await approval.getByRole('button', { name: t('actionApprove'), exact: true }).click();
 
   await expect(page.locator('.message').filter({ hasText: 'nota salva: nota do teste E2E' })).toBeVisible();
   await expect(page.locator('.run')).toContainText(t('runDone'));
+  const [approved] = await api<{ id: string; outcome: string }[]>('GET', '/v1/approvals?status=approved');
+  expect(approved).toMatchObject({ id: pending.id, outcome: 'completed' });
+  expect(readFileSync(effects, 'utf8')).toBe('nota do teste E2E\n');
+  await expect(api('POST', `/v1/approvals/${pending.id}/decide`, { decision: 'approve' })).rejects.toThrow(/409/);
+  expect(readFileSync(effects, 'utf8')).toBe('nota do teste E2E\n');
 
   await approvalsNav.click();
   await expect(page.getByText(t('approvalEmpty'))).toBeVisible();
   await expect(approvalsNav).toHaveAccessibleDescription('');
+});
+
+test('recusar ação externa não executa o conector e impede segunda decisão', async ({ desktop }, testInfo) => {
+  const { page, api } = desktop;
+  const effects = testInfo.outputPath('connector-effects.txt');
+  mkdirSync(path.dirname(effects), { recursive: true });
+  await onboard(page);
+
+  const [agent] = await api<{ id: string }[]>('GET', '/v1/agents');
+  const connector = await api<{ id: string }>('POST', '/v1/connectors', {
+    name: 'notas',
+    transport: 'stdio',
+    command: process.execPath,
+    args: [path.join(fixturesDir, 'fake-mcp.mjs'), effects],
+  });
+  await api('PUT', `/v1/agents/${agent.id}/tools/${connector.id}`, { access: 'write' });
+
+  await startConversation(page, 'Recusa');
+  await send(page, 'Salve uma nota [e2e:tool]');
+  await expect(page.locator('.run')).toContainText(t('runWaitingApproval'));
+
+  const [pending] = await api<{ id: string }[]>('GET', '/v1/approvals?status=pending');
+  expect(pending).toBeDefined();
+  expect(existsSync(effects)).toBe(false);
+  await page
+    .locator('li.approval')
+    .getByRole('button', { name: t('actionDeny'), exact: true })
+    .click();
+
+  await expect(page.locator('.message').filter({ hasText: 'The person denied this action.' })).toBeVisible();
+  await expect(page.locator('.run')).toContainText(t('runDone'));
+  const [denied] = await api<{ id: string; status: string; outcome: string }[]>('GET', '/v1/approvals?status=denied');
+  expect(denied).toMatchObject({ id: pending.id, status: 'denied', outcome: 'not_run' });
+  await expect(api('POST', `/v1/approvals/${pending.id}/decide`, { decision: 'approve' })).rejects.toThrow(/409/);
+  expect(existsSync(effects)).toBe(false);
+});
+
+test('decisões concorrentes de aprovação produzem um único efeito', async ({ desktop }, testInfo) => {
+  const { page, api } = desktop;
+  const effects = testInfo.outputPath('connector-effects.txt');
+  mkdirSync(path.dirname(effects), { recursive: true });
+  await onboard(page);
+
+  const [agent] = await api<{ id: string }[]>('GET', '/v1/agents');
+  const connector = await api<{ id: string }>('POST', '/v1/connectors', {
+    name: 'notas',
+    transport: 'stdio',
+    command: process.execPath,
+    args: [path.join(fixturesDir, 'fake-mcp.mjs'), effects],
+  });
+  await api('PUT', `/v1/agents/${agent.id}/tools/${connector.id}`, { access: 'write' });
+
+  await startConversation(page, 'Decisões concorrentes');
+  await send(page, 'Salve uma nota [e2e:tool]');
+  await expect(page.locator('.run')).toContainText(t('runWaitingApproval'));
+
+  const [pending] = await api<{ id: string }[]>('GET', '/v1/approvals?status=pending');
+  expect(pending).toBeDefined();
+  expect(existsSync(effects)).toBe(false);
+
+  const decide = () => api('POST', `/v1/approvals/${pending.id}/decide`, { decision: 'approve' });
+  const decisions = await Promise.allSettled([decide(), decide()]);
+  expect(decisions.map((decision) => decision.status).sort()).toEqual(['fulfilled', 'rejected']);
+  for (const decision of decisions) {
+    if (decision.status === 'rejected') {
+      expect(String(decision.reason)).toMatch(/409/);
+    }
+  }
+
+  await expect(page.locator('.run')).toContainText(t('runDone'));
+  const [approved] = await api<{ id: string; outcome: string }[]>('GET', '/v1/approvals?status=approved');
+  expect(approved).toMatchObject({ id: pending.id, outcome: 'completed' });
+  expect(readFileSync(effects, 'utf8')).toBe('nota do teste E2E\n');
 });
 
 test('tema escolhido nas configurações vale na hora e depois de recarregar', async ({ desktop }) => {
@@ -206,10 +290,10 @@ test('segredos não chegam ao renderer nem aos logs', async ({ desktop }) => {
   await page.getByRole('button', { name: t('navAgents'), exact: true }).click();
   const accountForm = page.locator('form').filter({ has: page.getByLabel(t('accountKind')) });
   await accountForm.getByLabel(t('accountKind')).selectOption('anthropic');
-  await accountForm.getByLabel(t('accountAnthropicKey')).fill(providerKey);
+  await accountForm.getByLabel(t('accountApiKey')).fill(providerKey);
   await accountForm.getByRole('button', { name: t('accountCreate') }).click();
   await expect(page.locator('.list li').filter({ hasText: 'anthropic/default' })).toBeVisible();
-  await expect(accountForm.getByLabel(t('accountAnthropicKey'))).toHaveValue('');
+  await expect(accountForm.getByLabel(t('accountApiKey'))).toHaveValue('');
 
   // The API lists the vault item by name only.
   const items = await api<unknown[]>('GET', '/v1/vault');

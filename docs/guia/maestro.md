@@ -23,10 +23,10 @@ A tela mostra a **Versão ativa** e o crédito com a licença.
 
 O Maestro é opcional por agente. Na tela **Agentes**, use **Vincular ao Maestro** ou **Desvincular do Maestro**.
 
-O Maestro usa um login do Codex **separado** do seu. O perfil fica em `maestro/versions/<versão>/home/.codex`, um por versão instalada. Seu login pessoal do Codex não é copiado. Depois de instalar, faça o login nesse perfil:
+O Maestro usa um login do Codex **separado** do seu. O perfil ativo fica em `maestro/.codex` dentro da pasta de dados do Calango e é compartilhado pelas versões verificadas do Maestro; os diretórios de versão são usados para preparar e verificar uma atualização. O login pessoal do Codex não é copiado. Em ambiente autorizado, após instalar, faça o login nesse perfil:
 
 ```bash
-CODEX_HOME="<pasta de dados>/maestro/versions/<versão>/home/.codex" codex login
+CODEX_HOME="<pasta de dados>/maestro/.codex" codex login
 ```
 
 A pasta de dados está em [Privacidade](privacidade.md#onde-ficam-os-dados).
@@ -39,18 +39,16 @@ A pasta de dados está em [Privacidade](privacidade.md#onde-ficam-os-dados).
 
 ## Limitações conhecidas
 
-- A consulta ao npm falha hoje: o aviso de versão nova do próprio npm se mistura com a resposta, e numa instalação nova a pasta do Maestro ainda não existe. O log mostra `maestro automatic update failed` ou `maestro registry check failed`. Na prática:
-  - o Maestro não se instala sozinho na primeira abertura;
-  - o aviso de versão nova não aparece, e **Atualizar agora** pode falhar.
-
-  Instale pelo botão **Instalar versão V1**, que funciona.
-- O perfil do Codex do Maestro muda a cada versão instalada; depois de uma atualização, pode ser preciso fazer o login de novo.
-- A imagem Docker do VPS não traz Node.js; o Maestro não funciona lá.
+- A consulta ao npm foi corrigida no PR #159 e validada com instalação automática em volume novo no PR #174. Falhas de rede ou verificação ainda podem impedir uma atualização; consulte o estado e a auditoria.
+- O perfil ativo é estável; a migração de logins antigos e a execução real do Codex ainda dependem da homologação #59. Não copie credenciais entre perfis.
+- A variante Docker `maestro` inclui Node.js e npm. A variante `minimal` não instala o Maestro. Nenhuma dessas variantes inclui por padrão o Codex CLI; instalar o Maestro não comprova execução de agentes Codex no VPS.
+- O rollback pode ser revertido pela próxima atualização automática; desligue a atualização automática antes de reverter quando precisar manter a versão anterior.
+- Windows e macOS ainda exigem homologação específica.
 
 ## Fases futuras
 
-- Validação da atualização automática no VPS (fase 3, v0.4.0).
-- Importar skills do Claude Code e do Codex (fase 4, v0.5.0).
+- Homologação com sessão Codex real e política de migração de logins antigos (#59).
+- A descoberta e importação de skills já existem (#88); conectar skills importadas às execuções é evolução posterior.
 
 ## Veja também
 
