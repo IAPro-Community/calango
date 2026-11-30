@@ -145,10 +145,28 @@ func main() {
 	if err != nil {
 		log.Fatalf("mcp endpoint: %v", err)
 	}
-	mcpGW, err := mcpgw.New(mcpgw.Config{Tools: toolsSvc, Approvals: approvalSvc, Runs: database, Memory: memorySvc, URL: mcpURL})
+	mcpResults, err := mcpgw.NewResults(database, keys, mcpgw.DefaultResultTTL, time.Now)
+	if err != nil {
+		log.Fatalf("mcp results: %v", err)
+	}
+	mcpGW, err := mcpgw.New(mcpgw.Config{Tools: toolsSvc, Approvals: approvalSvc, Runs: database, Memory: memorySvc, Results: mcpResults, URL: mcpURL})
 	if err != nil {
 		log.Fatalf("mcp gateway: %v", err)
 	}
+	if rotated, err := mcpResults.Rotate(ctx, localOwnerID); err != nil {
+		log.Fatalf("approval result key rotation stopped after %d results: %v", rotated, err)
+	} else if rotated > 0 {
+		log.Printf("mcp: re-wrapped %d approval results under master key version %d", rotated, keys.Current())
+	}
+	go mcpResults.RunPurge(ctx, func(removed int64, err error) {
+		if err != nil {
+			log.Printf("approval result purge: %v", err)
+			return
+		}
+		if removed > 0 {
+			log.Printf("approval result purge: removed %d expired results", removed)
+		}
+	})
 	approvalSvc.SetExecutor(core.ActionConnectorWrite, mcpGW.Execute)
 	devicesSvc, err := devices.NewService(database, time.Now, core.NewID)
 	if err != nil {

@@ -169,8 +169,18 @@ func (s *Store) DecideApproval(ctx context.Context, d ApprovalDecision) error {
 }
 
 // CompleteApproval records the receipt of an approved action that has no
-// outcome yet, with its audit entry. It returns core.ErrConflict otherwise.
-func (s *Store) CompleteApproval(ctx context.Context, id string, outcome core.ApprovalOutcome, reason string, ev core.AuditEvent) error {
+// outcome yet, with its audit entry. result, when set, is sealed payload that must
+// land in the same transaction, so a receipt never loses a result it promised. It
+// returns core.ErrConflict otherwise.
+func (s *Store) CompleteApproval(ctx context.Context, id string, outcome core.ApprovalOutcome, reason string, result *ApprovalResult, ev core.AuditEvent) error {
+	if result != nil {
+		if outcome != core.OutcomeCompleted {
+			return fmt.Errorf("approval %s: only a completed action can store a result", id)
+		}
+		if result.ApprovalID != id {
+			return fmt.Errorf("approval %s: result belongs to %s", id, result.ApprovalID)
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin approval receipt: %w", err)
@@ -185,6 +195,11 @@ func (s *Store) CompleteApproval(ctx context.Context, id string, outcome core.Ap
 	}
 	if err := requireTransition(res, "approved approval "+id+" without outcome"); err != nil {
 		return err
+	}
+	if result != nil {
+		if err := insertApprovalResult(ctx, tx, *result); err != nil {
+			return err
+		}
 	}
 	if err := insertAudit(ctx, tx, ev); err != nil {
 		return err

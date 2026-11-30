@@ -19,6 +19,7 @@ import (
 	"calango/internal/memory"
 	"calango/internal/store"
 	"calango/internal/tools"
+	"calango/internal/vault"
 )
 
 const owner = "owner"
@@ -53,6 +54,8 @@ type env struct {
 	apps    *approvals.Service
 	tools   *tools.Service
 	mem     *memory.Service
+	results *mcpgw.Results
+	keys    vault.MasterKeys
 	agentID string
 	runID   string
 }
@@ -111,7 +114,11 @@ func newEnv(t *testing.T) *env {
 	}); err != nil {
 		t.Fatalf("admit run: %v", err)
 	}
-	return &env{st: st, apps: apps, tools: tsvc, mem: mem, agentID: view.ID, runID: runID}
+	keys, err := vault.NewMasterKeys(map[int][]byte{1: bytes.Repeat([]byte{0x5a}, 32)})
+	if err != nil {
+		t.Fatalf("master keys: %v", err)
+	}
+	return &env{st: st, apps: apps, tools: tsvc, mem: mem, keys: keys, agentID: view.ID, runID: runID}
 }
 
 // registerNotes adds the remote connector and grants the agent the given access.
@@ -131,9 +138,24 @@ func (e *env) registerNotes(t *testing.T, remoteURL string, access core.ToolAcce
 // the handler is wired, so the gateway can be configured with it.
 func startGateway(t *testing.T, e *env, window time.Duration) *mcpgw.Gateway {
 	t.Helper()
+	results, err := mcpgw.NewResults(e.st, e.keys, time.Hour, nil)
+	if err != nil {
+		t.Fatalf("new results: %v", err)
+	}
+	e.results = results
+	return startGatewayWith(t, e, window, results, nil)
+}
+
+// startGatewayWith builds a gateway over an explicit result store and access policy,
+// so a test can simulate a restart or another policy without changing the fixtures.
+func startGatewayWith(t *testing.T, e *env, window time.Duration, results *mcpgw.Results, access mcpgw.ResultAccess) *mcpgw.Gateway {
+	t.Helper()
 	ts := httptest.NewUnstartedServer(nil)
 	endpoint := "http://" + ts.Listener.Addr().String() + mcpgw.Path
-	gw, err := mcpgw.New(mcpgw.Config{Tools: e.tools, Approvals: e.apps, Runs: e.st, Memory: e.mem, URL: endpoint, WaitWindow: window})
+	gw, err := mcpgw.New(mcpgw.Config{
+		Tools: e.tools, Approvals: e.apps, Runs: e.st, Memory: e.mem,
+		Results: results, ResultAccess: access, URL: endpoint, WaitWindow: window,
+	})
 	if err != nil {
 		t.Fatalf("new gateway: %v", err)
 	}

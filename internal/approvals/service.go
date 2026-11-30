@@ -29,7 +29,7 @@ type Repository interface {
 	ListUnreceiptedApprovals(ctx context.Context) ([]core.Approval, error)
 	NextApprovalSeq(ctx context.Context, runID string) (int64, error)
 	DecideApproval(ctx context.Context, d store.ApprovalDecision) error
-	CompleteApproval(ctx context.Context, id string, outcome core.ApprovalOutcome, reason string, ev core.AuditEvent) error
+	CompleteApproval(ctx context.Context, id string, outcome core.ApprovalOutcome, reason string, result *store.ApprovalResult, ev core.AuditEvent) error
 	HasRule(ctx context.Context, agentID string, kind core.ActionKind) (bool, error)
 	AppendAudit(ctx context.Context, ev core.AuditEvent) error
 }
@@ -88,7 +88,25 @@ func (s *Service) Request(ctx context.Context, ownerID, agentID, runID string, a
 
 // Executor runs one approved snapshot. It records its own result; a returned error
 // becomes the receipt's failed outcome. It runs in its own goroutine.
-type Executor func(ctx context.Context, ownerID, approvalID string, action core.Action) error
+type Executor func(ctx context.Context, ownerID, approvalID string, action core.Action) (Receipt, error)
+
+// Receipt is what an executor reports on success: an optional sealed result to keep
+// next to the receipt, or the reason there is none. Either way the outcome is
+// completed, so a missing payload never looks like a missing effect.
+type Receipt struct {
+	Result *Result
+	Reason string
+}
+
+// Result is the sealed payload of one execution. The approvals service does not
+// interpret Ciphertext; it stores it in the receipt transaction under OwnerID,
+// AgentID, RunID and ApprovalID.
+type Result struct {
+	Ciphertext string
+	KeyVersion int
+	SizeBytes  int64
+	ExpiresAt  time.Time
+}
 
 // SetExecutor registers the executor for one kind of action. Approved actions of
 // that kind run through it, both when a person approves and when a rule approves.
@@ -108,8 +126,8 @@ func (s *Service) dispatch(ownerID string, a core.Approval) {
 		return
 	}
 	go func() {
-		_, err := s.Execute(context.Background(), ownerID, a.ID, a.Action,
-			func(ctx context.Context, act core.Action) error {
+		_, err := s.ExecuteReceipt(context.Background(), ownerID, a.ID, a.Action,
+			func(ctx context.Context, act core.Action) (Receipt, error) {
 				return fn(ctx, ownerID, a.ID, act)
 			})
 		if err != nil {
@@ -229,6 +247,15 @@ func (s *Service) decide(ctx context.Context, ownerID, id, deviceID string, appr
 // approval is requested for the presented action, and ErrDigestMismatch is returned.
 // The receipt is completed or failed (with the error text) and is written once.
 func (s *Service) Execute(ctx context.Context, ownerID, id string, presented core.Action, run func(context.Context, core.Action) error) (core.Approval, error) {
+	return s.ExecuteReceipt(ctx, ownerID, id, presented, func(ctx context.Context, act core.Action) (Receipt, error) {
+		return Receipt{}, run(ctx, act)
+	})
+}
+
+// ExecuteReceipt is Execute with a payload: the sealed result of the run is stored in
+// the same transaction as the receipt and its audit entry. When the run reports no
+// result, the receipt says so explicitly instead of implying the action did not run.
+func (s *Service) ExecuteReceipt(ctx context.Context, ownerID, id string, presented core.Action, run func(context.Context, core.Action) (Receipt, error)) (core.Approval, error) {
 	presentedNorm, err := presented.Normalize()
 	if err != nil {
 		return core.Approval{}, err
@@ -278,25 +305,37 @@ func (s *Service) Execute(ctx context.Context, ownerID, id string, presented cor
 	s.executing[id] = struct{}{}
 	s.mu.Unlock()
 
-	runErr := run(ctx, a.Action)
+	receipt, runErr := run(ctx, a.Action)
 
 	// Keep the execution fenced until its receipt is durably stored. If
 	// recording fails, startup reconciliation must mark the outcome unknown;
 	// never allow the same action to execute twice in this process.
 	s.mu.Lock()
-	outcome, reason := core.OutcomeCompleted, ""
+	outcome, reason, resultStatus := core.OutcomeCompleted, "", "unavailable"
+	var result *store.ApprovalResult
 	if runErr != nil {
 		outcome, reason = core.OutcomeFailed, runErr.Error()
+	} else if receipt.Result != nil {
+		now := s.now()
+		result = &store.ApprovalResult{
+			ApprovalID: id, OwnerID: ownerID, AgentID: a.AgentID, RunID: a.RunID,
+			Ciphertext: receipt.Result.Ciphertext, KeyVersion: receipt.Result.KeyVersion,
+			SizeBytes: receipt.Result.SizeBytes, CreatedAt: now, ExpiresAt: receipt.Result.ExpiresAt,
+		}
+		resultStatus = "stored"
+	} else {
+		reason = receipt.Reason
 	}
 	ev, evErr := s.event(id, s.now(), "approval.executed", map[string]any{
-		"outcome": string(outcome), "digest": a.Digest,
+		"outcome": string(outcome), "digest": a.Digest, "result": resultStatus,
 	})
 	if evErr != nil {
 		s.mu.Unlock()
 		return core.Approval{}, evErr
 	}
-	// Persist the receipt even if ctx was cancelled during the run.
-	persistErr := s.repo.CompleteApproval(context.WithoutCancel(ctx), id, outcome, reason, ev)
+	// Persist the receipt even if ctx was cancelled during the run. The result, when
+	// there is one, is part of the same transaction.
+	persistErr := s.repo.CompleteApproval(context.WithoutCancel(ctx), id, outcome, reason, result, ev)
 	if persistErr == nil {
 		delete(s.executing, id)
 	}
@@ -361,7 +400,7 @@ func (s *Service) Reconcile(ctx context.Context) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if err := s.repo.CompleteApproval(ctx, a.ID, core.OutcomeFailed, reconcileReason, ev); err != nil {
+		if err := s.repo.CompleteApproval(ctx, a.ID, core.OutcomeFailed, reconcileReason, nil, ev); err != nil {
 			return 0, fmt.Errorf("reconcile approval %s: %w", a.ID, err)
 		}
 	}
