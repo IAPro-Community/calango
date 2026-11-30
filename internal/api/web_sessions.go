@@ -56,6 +56,9 @@ type failureLimiter struct {
 	max    int
 	window time.Duration
 	hits   map[string][]time.Time
+	// lastPrune marks the last sweep, so the map of origins does not grow forever
+	// with origins that never come back.
+	lastPrune time.Time
 }
 
 func newFailureLimiter(max int, window time.Duration, now func() time.Time) *failureLimiter {
@@ -77,7 +80,32 @@ func (l *failureLimiter) record(origin string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
+	l.pruneLocked(now)
 	l.hits[origin] = append(l.recentLocked(origin), now)
+}
+
+// pruneLocked drops the origins whose attempts are all outside the window. An origin
+// that never comes back would otherwise keep its entry in the map forever, and a burst
+// of origins is exactly what an attacker produces.
+func (l *failureLimiter) pruneLocked(now time.Time) {
+	if !l.lastPrune.IsZero() && now.Sub(l.lastPrune) < l.window {
+		return
+	}
+	l.lastPrune = now
+	cutoff := now.Add(-l.window)
+	for origin, ats := range l.hits {
+		kept := ats[:0]
+		for _, at := range ats {
+			if at.After(cutoff) {
+				kept = append(kept, at)
+			}
+		}
+		if len(kept) == 0 {
+			delete(l.hits, origin)
+			continue
+		}
+		l.hits[origin] = kept
+	}
 }
 
 // recentLocked drops attempts outside the window and returns the kept ones.

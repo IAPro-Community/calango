@@ -576,3 +576,26 @@ func TestWebLoginRejectsPlaintextBeforeConsumingPairingCode(t *testing.T) {
 	}
 	loginWeb(t, h, code)
 }
+
+// TestFailureLimiterPrunesOriginsThatDoNotComeBack proves the map of failed origins
+// does not grow forever: an origin that never comes back leaves no entry behind.
+func TestFailureLimiterPrunesOriginsThatDoNotComeBack(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	limiter := newFailureLimiter(5, time.Minute, func() time.Time { return now })
+	for i := 0; i < 20; i++ {
+		limiter.record(fmt.Sprintf("origin-%d", i))
+	}
+	if len(limiter.hits) != 20 {
+		t.Fatalf("origins recorded = %d, want 20", len(limiter.hits))
+	}
+
+	now = now.Add(2 * time.Minute)
+	limiter.record("origin-new")
+
+	if len(limiter.hits) != 1 {
+		t.Fatalf("origins kept = %d, want only the one just recorded", len(limiter.hits))
+	}
+	if _, ok := limiter.hits["origin-new"]; !ok {
+		t.Fatalf("the new origin is missing: %v", limiter.hits)
+	}
+}
