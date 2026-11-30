@@ -16,6 +16,7 @@
     "desktop:package:mac": "npm run package:mac -w apps/desktop",
     "desktop:package:linux:test": "bash scripts/test-linux-package.sh",
     "desktop:e2e": "npm run test:e2e -w apps/desktop",
+    "desktop:e2e:headless": "bash scripts/e2e-headless.sh",
     "web:dev": "npm run dev -w apps/web",
     "web:build": "npm run build -w apps/web && node scripts/build-web.mjs",
     "web:test": "npm run test -w apps/web",

@@ -7,10 +7,13 @@ Issue #119. Os testes abrem o app desktop compilado (`apps/desktop/dist`) com o 
 ```bash
 npm ci
 npm run desktop:build
-xvfb-run -a npm run desktop:e2e
+npm run desktop:e2e:headless
 ```
 
-Sem `xvfb-run`, o Electron abre janelas na sessão gráfica atual. A CI roda o job `desktop-e2e` em `ubuntu-latest` com Xvfb.
+Sem `xvfb-run`, o Electron abre janelas na sessão gráfica atual. A CI roda o job
+`desktop-e2e` em `ubuntu-latest` com Xvfb. Use `npm run desktop:e2e` só quando quiser
+ver a interface; em máquina de trabalho, prefira o script headless para as janelas não
+atrapalharem quem está usando o computador.
 
 ## Isolamento
 
