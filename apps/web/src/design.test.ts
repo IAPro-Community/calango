@@ -46,6 +46,7 @@ describe('Design System do Web', () => {
 
   it('usa os tokens semânticos do tema compartilhado', () => {
     const css = stripComments(readFileSync(path.join(root, 'styles.css'), 'utf8'));
+    expect(css).toContain('@import "../../../packages/tokens/generated/tokens.css"');
     expect(css).toContain('@import "@calango/ui/styles/theme.css"');
     expect(css).not.toMatch(HEX);
     // Toda cor da base vem de --cl-* / --calango-*.
