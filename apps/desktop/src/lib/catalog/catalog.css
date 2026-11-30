@@ -1,0 +1,27 @@
+/*
+ * Entrada de estilos do catálogo (#175).
+ *
+ * O tema canônico vem do kit compartilhado (@calango/ui/styles/theme.css), cujo
+ * @source varre apenas packages/ui/src. O catálogo mora em
+ * apps/desktop/src/lib/catalog, fora do varredimento do app.css do renderer
+ * (apps/desktop/src/renderer), então precisa do seu próprio @source: sem ele as
+ * classes utilitárias do catálogo não são geradas e a página renderiza sem
+ * layout, fundo ou espaçamento.
+ *
+ * Biome não parseia @source, então biome.json deixa este arquivo de fora.
+ */
+@import "@calango/ui/styles/theme.css";
+
+@source "./";
+
+/* O catálogo usa a altura mínima de uma tela, então a captura de página inteira
+   expõe o canvas do navegador abaixo do conteúdo. O canvas segue o
+   color-scheme (branco no tema claro), o que destoa da paleta do kit; aqui ele
+   passa a usar o token de fundo do próprio tema. */
+html {
+  background: var(--cl-bg);
+}
+
+body {
+  margin: 0;
+}

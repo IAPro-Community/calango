@@ -1,7 +1,7 @@
-import { StrictMode, useState } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../../../packages/tokens/generated/tokens.css';
-import '@calango/ui/styles/theme.css';
+import './catalog.css';
 import {
   ApprovalCard,
   Badge,
@@ -31,8 +31,14 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function Catalog() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [active, setActive] = useState('para-voce');
+  // O kit lê data-theme no <html> (packages/ui/src/theme.ts e styles/theme.css).
+  // Aplicar no <div> da página deixava o canvas do navegador no tema escuro
+  // (color-scheme) e o catálogo saía com o fundo errado no tema claro.
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
   return (
-    <div data-theme={theme} className="min-h-screen bg-bg p-2xl font-body text-ink">
+    <div className="min-h-screen bg-bg p-2xl font-body text-ink">
       <header className="mb-lg flex items-center justify-between">
         <h1 className="m-0 font-display text-[28px] font-bold">Calango UI kit</h1>
         <Button variant="ghost" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>

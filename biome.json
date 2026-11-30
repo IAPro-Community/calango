@@ -17,6 +17,7 @@
       "!packages/sdk-ts/src/schema.ts",
       "!apps/desktop/src/main/trayMessages.ts",
       "!apps/desktop/src/renderer/app.css",
+      "!apps/desktop/src/lib/catalog/catalog.css",
       "!packages/ui/src/styles/theme.css",
       "!apps/web/src/styles.css"
     ]
