@@ -51,7 +51,9 @@ Nenhuma fixture contém dado real, credencial ou saída de provider.
 2. **Ordem de eventos no Codex:** quem valida a ordem é o decoder do IAPro-SDK.
    O host consome o contrato e não reimplementa parsing.
 3. **Descendentes no Windows:** a limpeza usa grupo de processos (POSIX). No
-   Windows depende de job object e segue pendente na matriz nativa (#120).
+   Windows a árvore é percorrida por PID pai dentro do callback de
+   cancelamento do `os/exec`, com teste próprio na matriz nativa (#120);
+   processo que se desliga da árvore fica fora do alcance, como no POSIX.
 4. **Homologação real:** nada aqui equivale a execução contra Codex ou
    Anthropic reais. Requer credencial autorizada, orçamento explícito e perfil
    dedicado; não foi executada.

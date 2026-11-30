@@ -55,13 +55,23 @@ runner não é homologação de performance. A metodologia está em
 
 ### Descendentes do CLI no Windows
 
-O encerramento da árvore de processos no Windows usa job object
-(`internal/harness/process_group_windows.go`): o CLI nasce suspenso com
-`CREATE_SUSPENDED`, é atribuído ao job e só então é retomado, e o cancelamento
-chama `TerminateJobObject`. `TestWindowsJobKillsDescendants` roda no runner do
-Windows, usa `cmd.exe` no lugar do fake Codex e prova que o processo filho morre
-com o cancelamento. Continua pendente apenas o fake do Codex multiplataforma,
-que faria os demais testes do harness rodarem no Windows.
+O encerramento da árvore de processos no Windows percorre a árvore de
+processos por PID pai
+(`internal/harness/process_group_windows.go`): o cancelamento mata o CLI
+primeiro, para que ele não crie novos filhos, e depois encerra cada processo
+abaixo dele, do mais fundo para o mais alto. A limpeza roda dentro do
+callback de cancelamento do `os/exec`, porque o `Start` é interno do
+IAPro-SDK: um watcher que esperasse `cmd.Process` leria o campo ao mesmo
+tempo em que o `os/exec` o escreve, e o detector de corrida da matriz nativa
+(`go test -race`) reprovaria o job.
+
+`TestWindowsCancellationKillsDescendants` roda no runner do Windows, usa
+`cmd.exe` no lugar do fake Codex e prova que o processo filho morre com o
+cancelamento. `TestWindowsDirectChildKillLeavesDescendant` é o controle
+negativo: matar apenas o CLI deixa o filho vivo, o que mostra que a
+assertão do teste principal não é vazia. Continua pendente apenas o fake do
+Codex multiplataforma, que faria os demais testes do harness rodarem no
+Windows.
 
 ## Bugs encontrados pela matriz
 
