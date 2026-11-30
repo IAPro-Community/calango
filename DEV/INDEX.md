@@ -2,8 +2,8 @@
 
 ## Entrega e design
 
-- [DESIGN.md — contrato obrigatório de interface](../DESIGN.md)
-- [Plano executável overnight do MVP](OVERNIGHT_MVP.md)
+- [Contrato obrigatório de Design System](../design.md)
+- [Plano overnight do MVP com três subagentes](OVERNIGHT_MVP.md)
 
 - [Ondas de entrega e sprints](ONDAS_DE_ENTREGA.md)
 - [Styleguide e catálogo executável](STYLEGUIDE.md)
