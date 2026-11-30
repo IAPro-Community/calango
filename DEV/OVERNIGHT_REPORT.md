@@ -37,6 +37,7 @@ A execução integrou na branch única o máximo verificável do MVP v0.2.0 sem 
 - PR #213: superseded pelo #214 (contrato corrigido para consumo único) e **fechado** com o registro do que entrou e do que foi superado.
 - PR do IAPro-SDK: ver seção 6.
 - Rodada de revisão humana sobre o PR: `CHANGES_REQUESTED` com quatro bloqueios (máscara de argumentos em listas, contrato de `failNext`, contrato de leitura repetível contra a política da #57, corrida na vaga de sessão Web). Os quatro foram corrigidos, as threads foram respondidas e fechadas, e o PR saiu de draft com **34/34 checks verdes**.
+- PRs que entraram na `develop` depois do candidato: **#221** (resgate do estado solto: código de erro `model_not_supported`, tolerância a aviso do npm e asserções de conta), **#223** (revogação do dispositivo `web` quando a sessão termina, poda das origens do limitador de login e limite de 256 KiB medido no payload serializado), **#222** (fake do Codex em Go, com o harness rodando também no Windows) e **#225** (achados de acessibilidade D13, D15, S3 e S4).
 - Nenhum commit em `main`, nenhum release, nenhuma alteração de ruleset. As branches remotas já mergeadas ou superadas foram removidas depois do merge (ver seção 10).
 
 ## 4. Verificação executada (resultados reais)
@@ -122,7 +123,7 @@ Limitação de empacotamento: `deploy/Dockerfile.node` compila o binário a part
 ## 9. Próximas atividades estritamente necessárias para o piloto
 
 1. ~~Mergear o PR #214 em `develop`~~ — **feito** (`2303e5d`); o #213 foi fechado como superado.
-2. Revogar o dispositivo `web` no logout e no prune, podar entradas do `failureLimiter` e registrar que o limite de 256 KiB é medido no conteúdo bruto (achados não bloqueantes da revisão de segurança).
+2. ~~Revogar o dispositivo `web` no logout e no prune, podar entradas do `failureLimiter` e registrar o limite de 256 KiB~~ — **feito** no #223 (`c1271f7`).
 3. Rodar o E2E Web com navegador real e anexar as evidências de #188.
 4. Capturar os screenshots de #175 e obter o aceite de styleguide.
 5. Provisionar o nó de referência com TLS e validar o cookie `Secure` + CSP com domínio fixo.
@@ -133,10 +134,10 @@ Limitação de empacotamento: `deploy/Dockerfile.node` compila o binário a part
 
 ## 10. Reconciliação do repositório (branch, worktree e resgate)
 
-**Estado do `origin` após o merge:** restam apenas `main`, `develop` e `docs/1-ondas-entrega` (PR #190, decisão de governança do PO em aberto). Foram removidas 53 branches remotas já mergeadas ou superadas, depois de uma auditoria que comparou, arquivo a arquivo, o conteúdo de cada branch com o histórico da `develop`. As cópias dos ponteiros foram guardadas em um bundle local (`/tmp/opencode/calango-remote-backup-20261130.bundle`) antes da remoção.
+**Estado do `origin`:** restam apenas `main` e `develop`. Foram removidas 59 branches remotas já mergeadas ou superadas, depois de uma auditoria que comparou, arquivo a arquivo, o conteúdo de cada branch com o histórico da `develop`. As cópias dos ponteiros ficaram em um bundle local (`/tmp/opencode/calango-remote-backup-20261130.bundle`) e em `/tmp/opencode/calango-remote-backup-post-merge-20261130.bundle`.
 
-**Branches locais:** 40 → 9. As 31 removidas eram `reso/*`, `res-feat/*`, `res-fix/*`, `verify/*`, `probebr/*` e remanescentes de issues antigas; nenhuma tinha commit exclusivo (verificado com `git rev-list <branch> --not --all`). Sobraram as branches com trabalho vivo: `develop`, `main`, `docs/1-ondas-entrega`, `integration/overnight-mvp` (histórico do candidato), `overnight/a-core|b-web|c-sdk` (recortes da execução), a branch de resgate e `salvage/main-local-20261130` (arquivo do estado que estava solto no checkout).
+**Branches locais:** 40 → 3 (`develop`, `main` e `salvage/main-local-20261130`, que guarda o estado que estava solto no checkout). As demais foram removidas depois de conferir, com `git rev-list <branch> --not --all`, que nenhuma tinha commit exclusivo.
 
-**Worktrees:** o checkout principal saiu de `main` sujo e passou para `develop` limpo (`/projetos/kiver/calango` @ `2557e23` → `2303e5d`); 24 entradas de worktree mortas foram podadas.
+**Worktrees:** o checkout principal saiu de `main` sujo e passou para `develop` limpo (`/projetos/kiver/calango` @ `2557e23` → `5c3e0a1`); 24 entradas de worktree mortas foram podadas e os worktrees de trabalho foram removidos no fim.
 
 **Resgate do estado solto:** as 16 modificações não commitadas do checkout principal foram preservadas em `salvage/main-local-20261130` e reavaliadas arquivo a arquivo contra a `develop`. O que já tinha entrado por outra via foi descartado (leitura de volta do agente, `MkdirAll` do home do Maestro, correção do log do agendador, classificação de "modelo não suportado" feita pelo SDK) e o bump de `vite` foi deixado de fora, por ser ruído de dependência. O que era único entrou na branch de resgate: código de erro `model_not_supported`, tolerância a aviso do npm na consulta de versões e asserções de conta devolvida na criação e substituição de agente.
