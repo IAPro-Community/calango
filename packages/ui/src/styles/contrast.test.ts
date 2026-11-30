@@ -4,10 +4,10 @@
 // fails here. Soft backgrounds are the color-mix() of theme.css over the card.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import tokens from '../../../../../packages/tokens/tokens.json' with { type: 'json' };
+import tokens from '../../../tokens/tokens.json' with { type: 'json' };
 
 // Read from disk (relative to apps/desktop, the Vitest root): Vitest does not load CSS, not even with ?raw.
-const css = readFileSync('src/lib/styles/theme.css', 'utf8');
+const css = readFileSync('src/styles/theme.css', 'utf8');
 
 type Theme = 'dark' | 'light';
 type RGB = [number, number, number];

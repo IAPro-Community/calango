@@ -1,6 +1,6 @@
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient, type CalangoClient } from '@calango/sdk-ts';
-import { NavItem, NodePill, type NodeState } from '@';
+import { BrandMark, NavItem, NodePill, type NodeState } from '@';
 import type { DaemonState } from '../shared/ipc';
 import { bridge } from './bridge';
 import { detectLocale, translator, type Translate, type MessageKey } from './i18n';
@@ -173,22 +173,6 @@ function NavGroup({ title, children }: { title: string; children: ReactNode }) {
       </h2>
       <ul className="m-0 flex list-none flex-col gap-2xs p-0">{children}</ul>
     </section>
-  );
-}
-
-// BrandMark is the post-it square of the Figma brand block; decorative, the name is next to it.
-function BrandMark() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 32 32" className="size-8 shrink-0">
-      <rect width="32" height="32" rx="8" fill="var(--calango-color-postit)" />
-      <path
-        d="M8 22c3-1 4-4 7-6s6-1 8-4M19 9l3 3M12 21l-2 3M17 17l1 3"
-        fill="none"
-        stroke="var(--calango-color-leaf)"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-      />
-    </svg>
   );
 }
 

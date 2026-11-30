@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { cn } from '@/utils';
+import { cn } from '../../utils';
 
 // Figma "StatCard" (7:206): metric or budget card (monthly cost, tokens, active routines).
 export type StatCardProps = ComponentProps<'section'> & {

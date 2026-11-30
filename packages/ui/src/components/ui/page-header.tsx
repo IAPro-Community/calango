@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { cn } from '@/utils';
+import { cn } from '../../utils';
 
 // Figma screen header (D1–D6): display title, mono context line and actions on the right.
 export type PageHeaderProps = Omit<ComponentProps<'header'>, 'title'> & {

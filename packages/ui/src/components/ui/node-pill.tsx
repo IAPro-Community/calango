@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react';
-import { cn } from '@/utils';
+import { cn } from '../../utils';
 
 // Figma "NodePill" (7:169): state of a node (local PC or VPS), used in the sidebar and on mobile.
 export type NodeKind = 'pc' | 'vps';

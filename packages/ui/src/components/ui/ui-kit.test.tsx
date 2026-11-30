@@ -13,7 +13,7 @@ import {
   PageHeader,
   Select,
   StatCard,
-} from '@/index';
+} from '../../index';
 
 describe('Button', () => {
   it('is a non-submitting button by default and calls onClick', async () => {

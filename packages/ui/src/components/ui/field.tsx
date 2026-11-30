@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { cn } from '@/utils';
+import { cn } from '../../utils';
 
 // Form controls of the Figma composer (D1) and settings panels. The clay border keeps the
 // 3:1 contrast that WCAG 1.4.11 asks of input boundaries.

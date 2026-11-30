@@ -1,7 +1,7 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../../../packages/tokens/generated/tokens.css';
-import '@/styles/theme.css';
+import '@calango/ui/styles/theme.css';
 import {
   ApprovalCard,
   Badge,
@@ -15,7 +15,7 @@ import {
   Select,
   StatCard,
   Textarea,
-} from '@/index';
+} from '@calango/ui';
 
 // Development catalog of the UI kit: `npx vite` in apps/desktop, then open /catalog.html.
 // It is not part of the production build, which only bundles index.html.

@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode, useId } from 'react';
-import { cn } from '@/utils';
+import { cn } from '../../utils';
 
 // Figma panels (D1 "Conversas & rotinas", D5 cards): card surface with an optional mono eyebrow.
 // With a title the section is named by it, so screen readers list it as a region.

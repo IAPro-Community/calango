@@ -1,5 +1,5 @@
 import { type ComponentProps, useId } from 'react';
-import { cn } from '@/utils';
+import { cn } from '../../utils';
 
 // Figma "NavItem" (7:180): side navigation item of the desktop shell.
 export type NavItemProps = ComponentProps<'button'> & {

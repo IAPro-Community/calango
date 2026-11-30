@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps } from 'react';
-import { cn } from '@/utils';
+import { cn } from '../../utils';
 
 // Figma "Badge" (7:144): status and metadata label in JetBrains Mono.
 export const badgeVariants = cva(

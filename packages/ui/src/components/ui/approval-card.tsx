@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { cn } from '@/utils';
+import { cn } from '../../utils';
 
 // Figma "ApprovalCard" (7:205): immutable approval (ADR 0011). It shows the exact action, the
 // target and the SHA-256 digest, and keeps the receipt apart from the decision.
