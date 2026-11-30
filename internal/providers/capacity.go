@@ -37,13 +37,14 @@ type CapacityWindow struct {
 }
 
 type capacityEntry struct {
-	adapter  harness.QuotaAdapter
-	cache    *sdk.UsageCache
-	snapshot model.UsageSnapshot
-	view     CapacityView
-	next     time.Time
-	previous map[capacity.ObservationKey]capacity.State
-	failures int
+	adapter            harness.QuotaAdapter
+	cache              *sdk.UsageCache
+	snapshot           model.UsageSnapshot
+	view               CapacityView
+	next               time.Time
+	previous           map[capacity.ObservationKey]capacity.State
+	projectionPrevious map[capacity.ObservationKey]capacity.State
+	failures           int
 }
 
 type capacityMonitor struct {
@@ -87,7 +88,7 @@ func (s *Service) capacityView(a core.ProviderAccount) CapacityView {
 		m.mu.Unlock()
 		return emptyCapacity(a, string(model.UsageUnknown), "not_observed")
 	}
-	view, snap, adapter := e.view, e.snapshot, e.adapter
+	view, snap, adapter, previous := e.view, e.snapshot, e.adapter, e.projectionPrevious
 	m.mu.Unlock()
 	if snap.FetchedAt.IsZero() {
 		return view
@@ -102,8 +103,9 @@ func (s *Service) capacityView(a core.ProviderAccount) CapacityView {
 		view.Windows = []CapacityWindow{}
 		return view
 	}
-	// Reproject individual windows at read time: their resets can precede TTL.
-	return projectCapacity(a, snap, nil, now, s.cfg.CapacityInterval)
+	// Reproject with the same transition input used at refresh time. Using the
+	// current states (or nil) would turn RECOVERED into HEALTHY on every read.
+	return projectCapacity(a, snap, previous, now, s.cfg.CapacityInterval)
 }
 
 func projectCapacity(a core.ProviderAccount, snap model.UsageSnapshot, previous map[capacity.ObservationKey]capacity.State, now time.Time, ttl time.Duration) CapacityView {
@@ -185,7 +187,7 @@ func (m *capacityMonitor) markLeaseFailure(a core.ProviderAccount, reason string
 		return
 	}
 	changed := capacityChanged(e.view, view)
-	e.view, e.snapshot, e.previous = view, model.UsageSnapshot{}, nil
+	e.view, e.snapshot, e.previous, e.projectionPrevious = view, model.UsageSnapshot{}, nil, nil
 	e.next = m.service.cfg.Now().Add(m.service.cfg.CapacityInterval)
 	m.mu.Unlock()
 	if changed && m.service.cfg.OnCapacity != nil {
@@ -319,7 +321,7 @@ func (m *capacityMonitor) refresh(ctx context.Context, a core.ProviderAccount) {
 		m.mu.Unlock()
 		return
 	}
-	e.view, e.snapshot, e.previous = view, snap, states
+	e.view, e.snapshot, e.previous, e.projectionPrevious = view, snap, states, previous
 	e.next = now.Add(s.cfg.CapacityInterval)
 	if err != nil || view.Status == string(model.UsageError) {
 		e.failures++
