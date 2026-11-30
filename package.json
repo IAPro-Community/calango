@@ -2,8 +2,10 @@
   "name": "calango-workspace",
   "private": true,
   "workspaces": [
+    "packages/ui",
     "packages/sdk-ts",
-    "apps/desktop"
+    "apps/desktop",
+    "apps/web"
   ],
   "scripts": {
     "sdk:generate": "openapi-typescript api/openapi.yaml -o packages/sdk-ts/src/schema.ts",
@@ -14,6 +16,10 @@
     "desktop:package:mac": "npm run package:mac -w apps/desktop",
     "desktop:package:linux:test": "bash scripts/test-linux-package.sh",
     "desktop:e2e": "npm run test:e2e -w apps/desktop",
+    "web:dev": "npm run dev -w apps/web",
+    "web:build": "npm run build -w apps/web && node scripts/build-web.mjs",
+    "web:test": "npm run test -w apps/web",
+    "ui:test": "npm run test -w packages/ui",
     "format:go": "gofmt -w cmd internal",
     "format:go:check": "node scripts/check-go-format.mjs",
     "format:web": "npx --yes @biomejs/biome@2.2.6 format --write .",
@@ -25,7 +31,7 @@
     "format:check": "npm run format:go:check && npm run format:web:check",
     "lint": "npm run lint:go && npm run lint:web",
     "contracts:check": "node scripts/generate-tokens.mjs --check && node scripts/generate-i18n.mjs --check && node --test scripts/generate-assets.test.mjs scripts/verify-desktop-package.test.mjs && npm run sdk:generate -- --check && node scripts/generate-sdk-dart.mjs --check",
-    "test": "go test ./... -count=1 && npm run test:main -w apps/desktop && npm run test:renderer -w apps/desktop",
+    "test": "go test ./... -count=1 && npm run test:main -w apps/desktop && npm run test:renderer -w apps/desktop && npm run ui:test && npm run web:test",
     "typecheck": "npm run typecheck -w apps/desktop && npm run build:main -w apps/desktop",
     "quality": "npm run format:check && npm run lint && npm run contracts:check && npm run licenses:check && npm run typecheck && npm test && npm run desktop:build",
     "licenses:check": "node scripts/third-party-licenses.mjs"
