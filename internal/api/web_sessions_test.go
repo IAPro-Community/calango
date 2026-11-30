@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -17,7 +18,7 @@ import (
 
 // webTestOrigin is the origin the test browser uses. httptest sets Host to example.com, and
 // the session refuses a cookie request whose Origin names another site.
-const webTestOrigin = "http://example.com"
+const webTestOrigin = "https://example.com"
 
 var webTestPeers int64
 
@@ -26,7 +27,7 @@ var webTestPeers int64
 func loginWeb(t *testing.T, h http.Handler, code string) (*http.Cookie, webSessionResponse) {
 	t.Helper()
 	body := `{"pairing_code":"` + code + `","device_name":"Navegador de teste"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/web/session", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, webTestOrigin+"/v1/web/session", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", webTestOrigin)
 	req.RemoteAddr = "198.51.100." + strconv.Itoa(int(atomic.AddInt64(&webTestPeers, 1)%250)+1) + ":4321"
@@ -58,7 +59,7 @@ func sessionCookieOf(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie 
 // webCall sends a request as the browser: cookie, same-origin header and optional CSRF.
 func webCall(t *testing.T, h http.Handler, method, path, body string, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req := httptest.NewRequest(method, webTestOrigin+path, strings.NewReader(body))
 	req.Header.Set("Origin", webTestOrigin)
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
@@ -112,7 +113,7 @@ func TestWebSessionLoginIssuesHttpOnlyCookie(t *testing.T) {
 
 func TestWebSessionLoginRejectsBadAndReusedCodes(t *testing.T) {
 	h := newTestHandler(t)
-	bad := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+	bad := httptest.NewRequest(http.MethodPost, webTestOrigin+"/v1/web/session",
 		strings.NewReader(`{"pairing_code":"ZZZZZZZZ","device_name":"x"}`))
 	bad.Header.Set("Content-Type", "application/json")
 	bad.RemoteAddr = "203.0.113.10:1234"
@@ -126,7 +127,7 @@ func TestWebSessionLoginRejectsBadAndReusedCodes(t *testing.T) {
 	code := issuePairingCode(t, h, "")
 	loginWeb(t, h, code)
 
-	reuse := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+	reuse := httptest.NewRequest(http.MethodPost, webTestOrigin+"/v1/web/session",
 		strings.NewReader(`{"pairing_code":"`+code+`","device_name":"x"}`))
 	reuse.Header.Set("Content-Type", "application/json")
 	reuse.RemoteAddr = "203.0.113.11:1234"
@@ -166,7 +167,7 @@ func TestWebSessionRefusesCrossOrigin(t *testing.T) {
 	code := issuePairingCode(t, h, "")
 	cookie, _ := loginWeb(t, h, code)
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/agents", nil)
+	req := httptest.NewRequest(http.MethodGet, webTestOrigin+"/v1/agents", nil)
 	req.Header.Set("Origin", "http://evil.example")
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
@@ -359,7 +360,7 @@ func TestWebLoginLimitCountsFailuresOnly(t *testing.T) {
 
 	// Cinco falhas esgotam o limite desta origem.
 	for i := 0; i < 5; i++ {
-		bad := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+		bad := httptest.NewRequest(http.MethodPost, webTestOrigin+"/v1/web/session",
 			strings.NewReader(`{"pairing_code":"ZZZZZZZZ","device_name":"x"}`))
 		bad.Header.Set("Content-Type", "application/json")
 		bad.Header.Set("Origin", webTestOrigin)
@@ -370,7 +371,7 @@ func TestWebLoginLimitCountsFailuresOnly(t *testing.T) {
 			t.Fatalf("attempt %d = %d, want 401", i+1, rec.Code)
 		}
 	}
-	blocked := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+	blocked := httptest.NewRequest(http.MethodPost, webTestOrigin+"/v1/web/session",
 		strings.NewReader(`{"pairing_code":"ZZZZZZZZ","device_name":"x"}`))
 	blocked.Header.Set("Content-Type", "application/json")
 	blocked.RemoteAddr = "192.0.2.77:5000"
@@ -379,7 +380,7 @@ func TestWebLoginLimitCountsFailuresOnly(t *testing.T) {
 	expectStatus(t, blockedRec, http.StatusTooManyRequests)
 
 	// Uma origem diferente não herda o limite.
-	other := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+	other := httptest.NewRequest(http.MethodPost, webTestOrigin+"/v1/web/session",
 		strings.NewReader(`{"pairing_code":"ZZZZZZZZ","device_name":"x"}`))
 	other.Header.Set("Content-Type", "application/json")
 	other.RemoteAddr = "192.0.2.78:5000"
@@ -394,7 +395,7 @@ func TestWebLoginLimitCountsFailuresOnly(t *testing.T) {
 	expectStatus(t, webCall(t, h, http.MethodGet, "/v1/agents", "", firstCookie, ""), http.StatusOK)
 
 	secondCode := issuePairingCode(t, h, "")
-	failing := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+	failing := httptest.NewRequest(http.MethodPost, webTestOrigin+"/v1/web/session",
 		strings.NewReader(`{"pairing_code":"ZZZZZZZZ","device_name":"x"}`))
 	failing.Header.Set("Content-Type", "application/json")
 	failing.RemoteAddr = "192.0.2.90:5000"
@@ -402,7 +403,7 @@ func TestWebLoginLimitCountsFailuresOnly(t *testing.T) {
 	h.ServeHTTP(failRec, failing)
 	expectStatus(t, failRec, http.StatusUnauthorized)
 
-	third := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+	third := httptest.NewRequest(http.MethodPost, webTestOrigin+"/v1/web/session",
 		strings.NewReader(`{"pairing_code":"`+secondCode+`","device_name":"Navegador"}`))
 	third.Header.Set("Content-Type", "application/json")
 	third.Header.Set("Origin", webTestOrigin)
@@ -414,28 +415,50 @@ func TestWebLoginLimitCountsFailuresOnly(t *testing.T) {
 	}
 }
 
-// TestSecureCookieFollowsTheHost proves a named host over plain HTTP still gets Secure
-// (the browser will not store it until TLS exists) and loopback does not.
-func TestSecureCookieFollowsTheHost(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/v1/web/session", nil)
-	req.Host = "calango.example"
-	if !secureCookie(req) {
-		t.Fatal("named host over HTTP must carry Secure")
+func TestWebTransportRequiresTLSOutsideDirectLoopback(t *testing.T) {
+	h := &handler{trusted: []netip.Prefix{netip.MustParsePrefix("172.30.117.0/24")}}
+	cases := []struct {
+		name, host, peer, proto, forwarded string
+		allowed, secure                    bool
+	}{
+		{"direct IPv4", "127.0.0.1:7317", "127.0.0.1:4321", "", "", true, false},
+		{"direct IPv6", "[::1]:7317", "[::1]:4321", "", "", true, false},
+		{"direct localhost", "localhost:7317", "127.0.0.1:4321", "", "", true, false},
+		{"forged loopback host", "localhost:7317", "192.0.2.2:4321", "", "", false, true},
+		{"named host plaintext", "calango.example", "127.0.0.1:4321", "", "", false, true},
+		{"untrusted forwarded TLS", "calango.example", "192.0.2.2:4321", "https", "", false, true},
+		{"trusted forwarded TLS", "calango.example", "172.30.117.2:4321", "https", "", true, true},
+		{"forwarded localhost plaintext", "localhost:7317", "127.0.0.1:4321", "http", "192.0.2.2", false, true},
 	}
-	req.Host = "10.1.2.3:7317"
-	if !secureCookie(req) {
-		t.Fatal("non-loopback IP over HTTP must carry Secure")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/v1/web/session", nil)
+			req.Host, req.RemoteAddr = tc.host, tc.peer
+			req.Header.Set("X-Forwarded-Proto", tc.proto)
+			req.Header.Set("X-Forwarded-For", tc.forwarded)
+			if got := h.webTransportAllowed(req); got != tc.allowed {
+				t.Fatalf("transport allowed = %v, want %v", got, tc.allowed)
+			}
+			if got := h.secureCookie(req); got != tc.secure {
+				t.Fatalf("secure cookie = %v, want %v", got, tc.secure)
+			}
+		})
 	}
-	req.Host = "127.0.0.1:7317"
-	if secureCookie(req) {
-		t.Fatal("loopback over HTTP must not carry Secure (the browser would drop it)")
-	}
+}
+
+func TestWebLoginRejectsPlaintextBeforeConsumingPairingCode(t *testing.T) {
+	h := newTestHandler(t)
+	code := issuePairingCode(t, h, "")
+	req := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+		strings.NewReader(`{"pairing_code":"`+code+`","device_name":"x"}`))
 	req.Host = "localhost:7317"
-	if secureCookie(req) {
-		t.Fatal("localhost over HTTP must not carry Secure")
-	}
+	req.RemoteAddr = "192.0.2.2:4321"
 	req.Header.Set("X-Forwarded-Proto", "https")
-	if !secureCookie(req) {
-		t.Fatal("HTTPS proxy must carry Secure")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	expectStatus(t, rec, http.StatusForbidden)
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatal("plaintext login set a cookie")
 	}
+	loginWeb(t, h, code)
 }
