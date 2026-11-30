@@ -212,10 +212,12 @@ func readStream(body io.Reader, req gateway.Request, stream func(gateway.Chunk))
 		case "message_start":
 			if ev.Message != nil {
 				if ev.Message.Usage.InputTokens != nil && *ev.Message.Usage.InputTokens >= 0 {
-					in, sawIn = *ev.Message.Usage.InputTokens, true
+					// Usage is cumulative: a repeated or out-of-order event
+					// never lowers the measured count.
+					in, sawIn = max(in, *ev.Message.Usage.InputTokens), true
 				}
 				if ev.Message.Usage.OutputTokens != nil && *ev.Message.Usage.OutputTokens >= 0 {
-					out = *ev.Message.Usage.OutputTokens
+					out = max(out, *ev.Message.Usage.OutputTokens)
 				}
 			}
 		case "content_block_delta":
@@ -226,10 +228,10 @@ func readStream(body io.Reader, req gateway.Request, stream func(gateway.Chunk))
 			// output_tokens here is cumulative for the whole message.
 			if ev.Usage != nil {
 				if ev.Usage.InputTokens != nil && *ev.Usage.InputTokens >= 0 {
-					in, sawIn = *ev.Usage.InputTokens, true
+					in, sawIn = max(in, *ev.Usage.InputTokens), true
 				}
 				if ev.Usage.OutputTokens != nil && *ev.Usage.OutputTokens >= 0 {
-					out, sawOut = *ev.Usage.OutputTokens, true
+					out, sawOut = max(out, *ev.Usage.OutputTokens), true
 				}
 			}
 		case "message_stop":
