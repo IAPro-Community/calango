@@ -1334,6 +1334,8 @@ export interface components {
             status: "pending" | "approved" | "denied" | "expired";
             /** @enum {string} */
             outcome?: "completed" | "failed" | "not_run";
+            /** @description Reason recorded with the receipt, truncated and stripped of control characters. Never a secret; empty when there is none. */
+            outcome_reason?: string;
         };
         RoutineInput: {
             agent_id: string;

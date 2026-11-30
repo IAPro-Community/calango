@@ -1503,6 +1503,7 @@ final class Approval {
     this.args,
     required this.status,
     this.outcome,
+    this.outcomeReason,
   });
 
   factory Approval.fromJson(Map<String, Object?> json) {
@@ -1515,6 +1516,7 @@ final class Approval {
       args: json['args'] as Map<String, Object?>?,
       status: ApprovalStatus.fromJson(json['status'] as String),
       outcome: json['outcome'] == null ? null : ApprovalOutcome.fromJson(json['outcome'] as String),
+      outcomeReason: json['outcome_reason'] as String?,
     );
   }
 
@@ -1534,6 +1536,9 @@ final class Approval {
 
   final ApprovalOutcome? outcome;
 
+  /// Reason recorded with the receipt, truncated and stripped of control characters. Never a secret; empty when there is none.
+  final String? outcomeReason;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'id': id,
@@ -1544,6 +1549,7 @@ final class Approval {
       'args': ?args,
       'status': status.toJson(),
       'outcome': ?outcome?.toJson(),
+      'outcome_reason': ?outcomeReason,
     };
   }
 }
