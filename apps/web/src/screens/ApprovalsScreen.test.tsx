@@ -15,6 +15,10 @@ const approval = {
   target: 'repo:calango',
   args: { path: 'README.md', token: '[redacted]' },
   status: 'pending' as const,
+  seq: 1,
+  digest: 'a4bdca3bdfe78b1d240bd9c320725a6dff99e8a2c527377c1cbc15e947c46048',
+  decided_at: '',
+  expires_at: '2026-11-30T11:00:00Z',
 };
 
 describe('ApprovalsScreen', () => {
@@ -28,6 +32,10 @@ describe('ApprovalsScreen', () => {
     expect(screen.getByText(/"path":"README.md"/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: t('actionApprove') })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: t('actionDeny') })).toBeInTheDocument();
+    // O digest identifica o recorte aprovado e a tela mostra a expiração.
+    expect(screen.getByText(new RegExp(t('webApprovalDigest')))).toBeInTheDocument();
+    expect(screen.getByTitle(approval.digest)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(t('webApprovalExpires')))).toBeInTheDocument();
   });
 
   it('separa decisão de execução e mostra o recibo com o estado', async () => {
@@ -42,8 +50,36 @@ describe('ApprovalsScreen', () => {
     expect(receipt).toHaveTextContent(t('webApprovalReceipt'));
     expect(receipt).toHaveTextContent(t('webApprovalStatusApproved'));
     await waitFor(() => expect(api.state.approvals[0].status).toBe('approved'));
-    // O recibo não afirma execução concluída.
-    expect(receipt).not.toHaveTextContent('completed');
+    // A decisão não afirma execução concluída: o recibo chega depois.
+    expect(receipt).not.toHaveTextContent(t('webApprovalOutcomeCompleted'));
+  });
+
+  it('mostra o recibo guardado depois da execução', async () => {
+    const decided = {
+      ...approval,
+      status: 'approved' as const,
+      outcome: 'completed' as const,
+      decided_at: '2026-11-29T10:00:00Z',
+    };
+    const api = createFakeApi({ approvals: [decided] });
+    await primeSession(api);
+    renderWithProviders(<ApprovalsScreen />);
+
+    expect(await screen.findByText(new RegExp(t('webApprovalOutcomeCompleted')))).toBeInTheDocument();
+  });
+
+  it('distingue decisão sem recibo de execução concluída', async () => {
+    const withoutReceipt = {
+      ...approval,
+      status: 'approved' as const,
+      outcome: undefined,
+      decided_at: '2026-11-29T10:00:00Z',
+    };
+    const api = createFakeApi({ approvals: [withoutReceipt] });
+    await primeSession(api);
+    renderWithProviders(<ApprovalsScreen />);
+
+    expect(await screen.findByText(t('webApprovalAwaitingReceipt'))).toBeInTheDocument();
   });
 
   it('mostra o estado vazio sem decisões', async () => {

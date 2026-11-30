@@ -34,6 +34,8 @@ export interface FakeState {
   routines: Routine[];
   occurrences: Record<string, RoutineOccurrence[]>;
   usage: UsageRow[];
+  /** Shape of the run created when a message is sent (status, error code). */
+  sendRun: Partial<RunDetail>;
   /** The next request with this method and path prefix fails once. */
   failNext: { method: string; path: string; status: number; code?: string } | null;
 }
@@ -156,6 +158,7 @@ export function createFakeApi(overrides: Partial<FakeState> = {}): FakeApi {
     routines: [],
     occurrences: {},
     usage: [],
+    sendRun: {},
     failNext: null,
     ...overrides,
   };
@@ -229,6 +232,7 @@ export function createFakeApi(overrides: Partial<FakeState> = {}): FakeApi {
         id: `run-${Object.keys(state.runs).length + 1}`,
         conversation_id: id,
         source_message_id: message.id,
+        ...state.sendRun,
       });
       state.messages[id] = [...(state.messages[id] ?? []), message];
       state.runs[run.id] = run;

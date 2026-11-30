@@ -448,5 +448,22 @@
   "webApprovalStatusPending": "pending",
   "webApprovalStatusApproved": "approved",
   "webApprovalStatusDenied": "denied",
-  "webApprovalStatusExpired": "expired"
+  "webApprovalStatusExpired": "expired",
+  "webApprovalDigest": "Action digest",
+  "webApprovalSeq": "Sequence in the run",
+  "webApprovalExpires": "Expires at",
+  "webApprovalDecidedAt": "Decided at",
+  "webApprovalAwaitingReceipt": "Decision recorded. The receipt arrives when the execution finishes.",
+  "webApprovalOutcomeCompleted": "Execution completed",
+  "webApprovalOutcomeFailed": "Execution failed",
+  "webApprovalOutcomeNotRun": "The action was not executed",
+  "webApprovalArgs": "Arguments",
+  "webRunErrorInterrupted": "Run interrupted",
+  "webRunErrorAgentPaused": "Agent paused",
+  "webRunErrorBudgetExceeded": "Agent budget exhausted",
+  "webRunErrorProviderError": "Provider failure",
+  "webRunErrorHarnessSignedOut": "Agent session expired",
+  "webRunErrorStoreError": "Could not store the run",
+  "webRunErrorNoProvider": "No provider configured",
+  "webRunErrorMaestroUnavailable": "Maestro unavailable"
 }

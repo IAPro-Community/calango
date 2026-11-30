@@ -448,5 +448,22 @@
   "webApprovalStatusPending": "pendente",
   "webApprovalStatusApproved": "aprovada",
   "webApprovalStatusDenied": "negada",
-  "webApprovalStatusExpired": "expirada"
+  "webApprovalStatusExpired": "expirada",
+  "webApprovalDigest": "Digest da ação",
+  "webApprovalSeq": "Sequência na execução",
+  "webApprovalExpires": "Expira em",
+  "webApprovalDecidedAt": "Decidida em",
+  "webApprovalAwaitingReceipt": "Decisão registrada. O recibo chega quando a execução terminar.",
+  "webApprovalOutcomeCompleted": "Execução concluída",
+  "webApprovalOutcomeFailed": "Execução falhou",
+  "webApprovalOutcomeNotRun": "A ação não foi executada",
+  "webApprovalArgs": "Argumentos",
+  "webRunErrorInterrupted": "Execução interrompida",
+  "webRunErrorAgentPaused": "Agente pausado",
+  "webRunErrorBudgetExceeded": "Orçamento do agente esgotado",
+  "webRunErrorProviderError": "Falha do provedor",
+  "webRunErrorHarnessSignedOut": "Sessão do agente expirada",
+  "webRunErrorStoreError": "Falha ao guardar a execução",
+  "webRunErrorNoProvider": "Nenhum provedor configurado",
+  "webRunErrorMaestroUnavailable": "Maestro indisponível"
 }

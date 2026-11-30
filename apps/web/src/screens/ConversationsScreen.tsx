@@ -37,6 +37,19 @@ const AUTHOR_KEY: Record<Message['author_kind'], MessageKey> = {
 
 const TERMINAL: Partial<Record<RunStatus, true>> = { done: true, failed: true, stopped: true };
 
+// The daemon answers a failed run with a stable error code, not a sentence. The product
+// translates it, so an internal message never reaches the screen.
+const RUN_ERROR_KEY: Record<string, MessageKey> = {
+  interrupted: 'webRunErrorInterrupted',
+  agent_paused: 'webRunErrorAgentPaused',
+  budget_exceeded: 'webRunErrorBudgetExceeded',
+  provider_error: 'webRunErrorProviderError',
+  harness_signed_out: 'webRunErrorHarnessSignedOut',
+  store_error: 'webRunErrorStoreError',
+  no_provider: 'webRunErrorNoProvider',
+  maestro_unavailable: 'webRunErrorMaestroUnavailable',
+};
+
 export function ConversationsScreen() {
   const { t } = useI18n();
   const { epoch } = useConnection();
@@ -374,6 +387,11 @@ function ConversationThread({ conversationId }: { conversationId: string }) {
             {t('usageTokensIn')} {run.tokens_in.toLocaleString()} · {t('usageTokensOut')}{' '}
             {run.tokens_out.toLocaleString()}
           </span>
+          {run.error_code !== undefined && run.error_code !== '' && (
+            <span className="font-body text-[12.5px] leading-[18px] text-danger-text">
+              {RUN_ERROR_KEY[run.error_code] === undefined ? t('webErrorGeneric') : t(RUN_ERROR_KEY[run.error_code])}
+            </span>
+          )}
           {!terminal && (
             <Button variant="danger" size="sm" onClick={() => void stop()}>
               {t('actionStop')}

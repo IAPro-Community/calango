@@ -76,6 +76,20 @@ describe('ConversationsScreen', () => {
     expect(await screen.findByText(t('runDone'))).toBeInTheDocument();
   });
 
+  it('traduz o código de erro da execução, sem despejar texto interno', async () => {
+    const api = createFakeApi({ sendRun: { status: 'failed', error_code: 'budget_exceeded' } });
+    await primeSession(api);
+    renderWithProviders(<ConversationsScreen />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Conversa' }));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(t('conversationMessageLabel')), 'Quebra o orçamento');
+    await user.click(screen.getByRole('button', { name: t('actionSend') }));
+
+    expect(await screen.findByText(t('webRunErrorBudgetExceeded'))).toBeInTheDocument();
+    expect(screen.queryByText(/budget_exceeded/)).not.toBeInTheDocument();
+  });
+
   it('mostra erro recuperável quando a lista falha', async () => {
     const api = createFakeApi({ failNext: { method: 'GET', path: '/v1/conversations', status: 500 } });
     await primeSession(api);

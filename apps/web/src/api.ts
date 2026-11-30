@@ -1,10 +1,22 @@
-import { createClient, type CalangoClient } from '@calango/sdk-ts';
+import { createClient, type Approval, type CalangoClient } from '@calango/sdk-ts';
 
 /**
  * A sessão do Web (#204). O navegador guarda só o id opaco da sessão, num cookie HttpOnly
  * definido pelo daemon; o token do dispositivo nunca chega aqui. O CSRF vai em um header
  * em toda escrita, e o fetch usa "same-origin" para o cookie viajar.
  */
+/**
+ * ApprovalView is the approval as the product needs it. The daemon already answers with
+ * seq, digest, decided_at and expires_at; the OpenAPI contract still describes only the
+ * first fields, so the Web reads them through this view until the schema is updated.
+ */
+export interface ApprovalView extends Approval {
+  seq?: number;
+  digest?: string;
+  decided_at?: string;
+  expires_at?: string;
+}
+
 export interface WebSession {
   device_id: string;
   device_name: string;
@@ -34,6 +46,11 @@ async function guardedFetch(input: RequestInfo | URL, init?: RequestInit): Promi
   const response = await fetch(input, init);
   handleStatus(response.status);
   return response;
+}
+
+/** approvalViews adapts the SDK list to the view with the receipt fields. */
+export function approvalViews(list: Approval[]): ApprovalView[] {
+  return list as ApprovalView[];
 }
 
 export function webClient(): CalangoClient {
