@@ -561,10 +561,17 @@ func (g *Gateway) settled(ctx context.Context, ownerID string, ap core.Approval)
 		case "":
 			return nil, false
 		case core.OutcomeCompleted:
-			if res, ok := g.storedResult(ctx, ownerID, ap.ID); ok {
+			res, state := g.storedResult(ctx, ownerID, ap.ID)
+			switch state {
+			case resultAvailable:
 				return res, true
+			case resultConsumed:
+				return textResult("The action completed; its result was already retrieved once. Do not repeat the action automatically."), true
+			default:
+				// The payload is delivered once: a later read finds either nothing or the
+				// consumed marker, and must never suggest the effect did not happen.
+				return textResult("The action completed; its result is not available anymore (it was already retrieved, expired, or was not retained). Do not repeat the action automatically."), true
 			}
-			return textResult("The action completed; its result is unavailable (not retained, expired, or the daemon restarted). Do not repeat the action automatically."), true
 		case core.OutcomeFailed:
 			return errorResult("The action failed: " + ap.OutcomeReason), true
 		default:
@@ -574,18 +581,38 @@ func (g *Gateway) settled(ctx context.Context, ownerID string, ap core.Approval)
 	return nil, false
 }
 
-// storedResult decrypts the payload recorded with the receipt. Every failure (unknown,
-// expired, corrupt, wrong owner) is the same unavailable answer; nothing is logged.
-func (g *Gateway) storedResult(ctx context.Context, ownerID, approvalID string) (*mcp.CallToolResult, bool) {
-	payload, err := g.cfg.Results.Read(ctx, ownerID, approvalID)
-	if err != nil {
-		return nil, false
+// resultState says what happened to the payload recorded with a receipt.
+type resultState int
+
+const (
+	// resultAvailable: the payload was opened and delivered to this caller.
+	resultAvailable resultState = iota
+	// resultConsumed: another reader already took the payload.
+	resultConsumed
+	// resultUnavailable: nothing can be delivered (unknown, expired, corrupt, wrong owner).
+	resultUnavailable
+)
+
+// storedResult opens the payload recorded with the receipt and consumes it: the payload
+// is delivered at most once, as approved for #57. Every failure (unknown, expired,
+// corrupt, wrong owner) is the same unavailable answer; nothing is logged.
+func (g *Gateway) storedResult(ctx context.Context, ownerID, approvalID string) (*mcp.CallToolResult, resultState) {
+	if g.cfg.Results == nil {
+		return nil, resultUnavailable
 	}
+	payload, err := g.cfg.Results.Consume(ctx, ownerID, approvalID)
+	if err != nil {
+		if errors.Is(err, ErrResultConsumed) {
+			return nil, resultConsumed
+		}
+		return nil, resultUnavailable
+	}
+	defer clear(payload)
 	var res mcp.CallToolResult
 	if err := json.Unmarshal(payload, &res); err != nil {
-		return nil, false
+		return nil, resultUnavailable
 	}
-	return &res, true
+	return &res, resultAvailable
 }
 
 func newToken() (string, error) {

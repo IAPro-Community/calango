@@ -71,6 +71,29 @@ func approvedWrite(t *testing.T, e *env, sess *mcp.ClientSession, args map[strin
 	return waitCompleted(t, e, ap.ID)
 }
 
+// approvedWriteAfterTimeout runs one approved connector write whose waiting call gives
+// up before the decision. The payload stays sealed in the store, untouched by any
+// reader: this is the situation the durable result exists for, and the one the
+// single-consumption policy must not break.
+func approvedWriteAfterTimeout(t *testing.T, e *env, sess *mcp.ClientSession, args map[string]any) core.Approval {
+	t.Helper()
+	ctx := context.Background()
+	done := make(chan *mcp.CallToolResult, 1)
+	go func() {
+		res, _ := sess.CallTool(ctx, &mcp.CallToolParams{Name: "notes__create_note", Arguments: args})
+		done <- res
+	}()
+	ap := e.waitPending(t)
+	res := <-done
+	if res == nil || res.IsError || !strings.Contains(resultText(t, res), "still pending") {
+		t.Fatalf("write before the decision = %+v", res)
+	}
+	if _, err := e.apps.Decide(ctx, owner, ap.ID, "dev-1", true, false); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	return waitCompleted(t, e, ap.ID)
+}
+
 func approvalResult(t *testing.T, sess *mcp.ClientSession, id string) *mcp.CallToolResult {
 	t.Helper()
 	res, err := sess.CallTool(bg, &mcp.CallToolParams{Name: "approval_result", Arguments: map[string]any{"approval_id": id}})
@@ -101,7 +124,9 @@ func TestResultSurvivesRestartWithoutRepeatingWrite(t *testing.T) {
 	}
 	defer release()
 	sess := connect(t, ep.URL, ep.Token)
-	ap := approvedWrite(t, e, sess, map[string]any{"title": "durable"})
+	// The waiting call gives up before the decision, so nobody has read the payload:
+	// this is the recovery case the durable result exists for.
+	ap := approvedWriteAfterTimeout(t, e, sess, map[string]any{"title": "durable"})
 	if ap.Outcome != core.OutcomeCompleted {
 		t.Fatalf("receipt = %+v, want completed", ap)
 	}
@@ -131,10 +156,16 @@ func TestResultSurvivesRestartWithoutRepeatingWrite(t *testing.T) {
 	defer release2()
 	sess2 := connect(t, ep2.URL, ep2.Token)
 
-	for i := 0; i < 3; i++ {
-		res := approvalResult(t, sess2, ap.ID)
-		if res.IsError || resultText(t, res) != `created {"title":"durable"}` {
-			t.Fatalf("lookup %d after restart = %+v", i, res)
+	// The payload survives the restart and is delivered once: the consumption is
+	// single, as approved for #57.
+	res := approvalResult(t, sess2, ap.ID)
+	if res.IsError || resultText(t, res) != `created {"title":"durable"}` {
+		t.Fatalf("lookup after restart = %+v", res)
+	}
+	for i := 0; i < 2; i++ {
+		res = approvalResult(t, sess2, ap.ID)
+		if res.IsError || !strings.Contains(resultText(t, res), "already retrieved") {
+			t.Fatalf("lookup %d after the consumption = %+v", i, res)
 		}
 	}
 	if calls.Load() != 1 {
@@ -157,7 +188,9 @@ func TestCrossRunResultNeedsAnExplicitPolicy(t *testing.T) {
 	}
 	defer release()
 	sess := connect(t, ep.URL, ep.Token)
-	ap := approvedWrite(t, e, sess, map[string]any{"title": "private"})
+	// The waiting call gives up before the decision, so the sealed payload stays for
+	// the reader that comes later.
+	ap := approvedWriteAfterTimeout(t, e, sess, map[string]any{"title": "private"})
 
 	otherRun := strings.Repeat("o", 26)
 	other, stop, err := gw.Open(bg, owner, e.agentID, otherRun)
@@ -204,7 +237,9 @@ func TestRevokedGrantHidesTheStoredResult(t *testing.T) {
 	}
 	defer release()
 	sess := connect(t, ep.URL, ep.Token)
-	ap := approvedWrite(t, e, sess, map[string]any{"title": "gone"})
+	// The waiting call gives up before the decision, so the sealed payload is still
+	// stored when the grant is revoked.
+	ap := approvedWriteAfterTimeout(t, e, sess, map[string]any{"title": "gone"})
 
 	conns, err := e.tools.List(bg, owner)
 	if err != nil || len(conns) != 2 {
@@ -263,17 +298,24 @@ func TestCorruptStoredResultIsUnavailableWithoutRepeatingTheWrite(t *testing.T) 
 	}
 	defer release()
 	sess := connect(t, ep.URL, ep.Token)
-	ap := approvedWrite(t, e, sess, map[string]any{"title": "fragile"})
+	// The waiting call gives up before the decision: the sealed payload is still
+	// stored when it is corrupted.
+	ap := approvedWriteAfterTimeout(t, e, sess, map[string]any{"title": "fragile"})
 
 	if err := e.st.ReplaceApprovalResultCiphertext(bg, ap.ID, `{"v":1,"k":"AA","p":"AA"}`, 1, 1); err != nil {
 		t.Fatalf("corrupt stored result: %v", err)
 	}
 	res := approvalResult(t, sess, ap.ID)
-	if res.IsError || !strings.Contains(resultText(t, res), "result is unavailable") {
+	if res.IsError || !strings.Contains(resultText(t, res), "not available") {
 		t.Fatalf("corrupt lookup = %+v", res)
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("connector calls = %d, want 1", calls.Load())
+	}
+	// An envelope that cannot be opened stays available until it expires; the read
+	// never deletes it.
+	if _, err := e.st.GetApprovalResult(bg, owner, ap.ID); err != nil {
+		t.Fatalf("corrupt result was dropped: %v", err)
 	}
 	receipt, err := e.apps.Get(bg, owner, ap.ID)
 	if err != nil || receipt.Outcome != core.OutcomeCompleted {
@@ -299,7 +341,7 @@ func TestOversizedResultCompletesWithoutRepeatingTheWrite(t *testing.T) {
 		t.Fatalf("receipt = %+v, want completed", ap)
 	}
 	res := approvalResult(t, sess, ap.ID)
-	if res.IsError || !strings.Contains(resultText(t, res), "result is unavailable") {
+	if res.IsError || !strings.Contains(resultText(t, res), "not available") {
 		t.Fatalf("oversized lookup = %+v", res)
 	}
 	if _, err := e.st.GetApprovalResult(bg, owner, ap.ID); err == nil {

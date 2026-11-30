@@ -643,7 +643,7 @@ func TestNucleusProofApprovalDurabilityAndDenial(t *testing.T) {
 		t.Fatalf("second execution error = %v, want conflict", err)
 	}
 	text, isErr = proofCallTool(t, restarted, resumed, "approval_result", map[string]any{"approval_id": approved.ID})
-	if isErr || text != `created {"title":"prova"}` {
+	if isErr || !strings.Contains(text, "not available") {
 		t.Fatalf("repeated lookup = %q, %v", text, isErr)
 	}
 	if remoteCalls.Load() != 1 {

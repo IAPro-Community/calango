@@ -625,8 +625,10 @@ func TestApprovalResultRecoversAfterWaitWithoutRepeatingWrite(t *testing.T) {
 	if err != nil || res.IsError || resultText(t, res) != `created {"title":"late"}` {
 		t.Fatalf("completed lookup: %v, %v", res, err)
 	}
+	// The payload was delivered once: the single-consumption policy approved for #57
+	// does not hand the same result out again.
 	res, err = sess.CallTool(ctx, params)
-	if err != nil || res.IsError || resultText(t, res) != `created {"title":"late"}` {
+	if err != nil || res.IsError || !strings.Contains(resultText(t, res), "already retrieved") {
 		t.Fatalf("second lookup: %v, %v", res, err)
 	}
 	all, err := e.apps.List(ctx, owner, "")

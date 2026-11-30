@@ -21,7 +21,7 @@ const (
 	// it is recorded as completed with its result unavailable.
 	MaxResultBytes = 256 * 1024
 	// ResultPurgeInterval is how often RunPurge deletes expired results.
-	ResultPurgeInterval = 15 * time.Minute
+	ResultPurgeInterval = time.Minute
 
 	resultScopePrefix = "approval-result"
 )
@@ -73,11 +73,17 @@ var ErrResultTooLarge = errors.New("mcp gateway: result exceeds the retention li
 // corrupt and moved envelopes look the same on purpose.
 var ErrResultUnavailable = errors.New("mcp gateway: approval result unavailable")
 
+// ErrResultConsumed says the payload was already delivered to another reader.
+// The consumption is single, as approved for #57: the receipt stays readable,
+// but the payload does not come back twice.
+var ErrResultConsumed = errors.New("mcp gateway: approval result was already consumed")
+
 // ResultStore persists sealed results. *store.Store implements it.
 type ResultStore interface {
 	GetApprovalResult(ctx context.Context, ownerID, approvalID string) (store.ApprovalResult, error)
 	ListApprovalResults(ctx context.Context, ownerID string) ([]store.ApprovalResult, error)
 	ReplaceApprovalResultCiphertext(ctx context.Context, approvalID, ciphertext string, fromVersion, toVersion int) error
+	ConsumeApprovalResult(ctx context.Context, approvalID, ciphertext string, keyVersion int) (bool, error)
 	DeleteExpiredApprovalResults(ctx context.Context, now time.Time) (int64, error)
 }
 
@@ -149,17 +155,57 @@ func (r *Results) Open(row store.ApprovalResult) ([]byte, error) {
 	return plaintext, nil
 }
 
-// Read returns the payload of an approval of the owner. An expired row is unavailable
-// even before it is purged.
-func (r *Results) Read(ctx context.Context, ownerID, approvalID string) ([]byte, error) {
+// load returns the row of an approval of the owner together with its opened payload. An
+// expired row is unavailable even before it is purged. Every delivery path goes through
+// here, so the expiry rule is applied once.
+func (r *Results) load(ctx context.Context, ownerID, approvalID string) (store.ApprovalResult, []byte, error) {
 	row, err := r.repo.GetApprovalResult(ctx, ownerID, approvalID)
 	if err != nil {
-		return nil, ErrResultUnavailable
+		return store.ApprovalResult{}, nil, ErrResultUnavailable
 	}
 	if !r.now().UTC().Before(row.ExpiresAt) {
+		return store.ApprovalResult{}, nil, ErrResultUnavailable
+	}
+	plaintext, err := r.Open(row)
+	if err != nil {
+		return store.ApprovalResult{}, nil, ErrResultUnavailable
+	}
+	return row, plaintext, nil
+}
+
+// read returns the payload of an approval of the owner without consuming it. It is the
+// primitive behind Consume and is used by tests and by callers that must not deliver the
+// payload: delivering always goes through Consume, because the policy approved for #57 is
+// single consumption.
+func (r *Results) read(ctx context.Context, ownerID, approvalID string) ([]byte, error) {
+	_, plaintext, err := r.load(ctx, ownerID, approvalID)
+	if err != nil {
+		return nil, err
+	}
+	return plaintext, nil
+}
+
+// Consume opens the stored payload and removes it in the same step, so the payload is
+// delivered at most once (#57, policy approved by the PO: single consumption, one hour
+// retention and the Vault envelope). The envelope is opened before the delete: an
+// unreadable envelope stays available until it expires and is never silently dropped.
+// When another reader consumed the row first, this call returns ErrResultConsumed and
+// no payload.
+func (r *Results) Consume(ctx context.Context, ownerID, approvalID string) ([]byte, error) {
+	row, plaintext, err := r.load(ctx, ownerID, approvalID)
+	if err != nil {
+		return nil, err
+	}
+	consumed, err := r.repo.ConsumeApprovalResult(ctx, row.ApprovalID, row.Ciphertext, row.KeyVersion)
+	if err != nil {
+		clear(plaintext)
 		return nil, ErrResultUnavailable
 	}
-	return r.Open(row)
+	if !consumed {
+		clear(plaintext)
+		return nil, ErrResultConsumed
+	}
+	return plaintext, nil
 }
 
 // Purge deletes results whose retention ended. The receipt remains readable.

@@ -99,8 +99,13 @@ func TestRepeatedWriteIntentRunsOnce(t *testing.T) {
 	if second.IsError || !strings.Contains(allText(t, second), "was not dispatched again") {
 		t.Fatalf("second write = %+v", second)
 	}
-	if !strings.Contains(allText(t, second), "created note") {
-		t.Fatalf("second write lost the recorded result: %+v", second)
+	// The payload was already delivered to the first call: the single-consumption
+	// policy approved for #57 does not hand the same result out twice.
+	if !strings.Contains(allText(t, second), "already retrieved") {
+		t.Fatalf("second write did not report the consumed result: %+v", second)
+	}
+	if strings.Contains(allText(t, second), "created note") {
+		t.Fatalf("second write repeated the consumed payload: %+v", second)
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("connector calls = %d, want 1", calls.Load())
@@ -209,10 +214,27 @@ func TestConcurrentIdenticalWritesRunOnce(t *testing.T) {
 	}
 	wg.Wait()
 	close(results)
+	delivered := 0
+	consumed := 0
 	for res := range results {
-		if res.IsError || !strings.Contains(allText(t, res), "created note") {
+		text := allText(t, res)
+		if res.IsError {
 			t.Fatalf("concurrent result = %+v", res)
 		}
+		// Exactly one caller receives the payload; the other is told the result was
+		// already delivered, and neither repeats the external effect.
+		if strings.Contains(text, "created note") {
+			delivered++
+			continue
+		}
+		if strings.Contains(text, "already retrieved") {
+			consumed++
+			continue
+		}
+		t.Fatalf("concurrent result = %+v", res)
+	}
+	if delivered != 1 || consumed != 1 {
+		t.Fatalf("delivered = %d, already consumed = %d, want 1 and 1", delivered, consumed)
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("connector calls = %d, want 1", calls.Load())

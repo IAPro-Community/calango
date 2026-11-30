@@ -91,6 +91,24 @@ func (s *Store) ReplaceApprovalResultCiphertext(ctx context.Context, approvalID,
 	return nil
 }
 
+// ConsumeApprovalResult removes one stored result when it is still the same envelope
+// the reader opened: the ciphertext and the key version must match. The delete is the
+// single consumption point of the result, so two readers racing for the same approval
+// never both receive the payload. Zero rows means another reader consumed it first or
+// the row was rotated in between, and the caller must not return the payload.
+func (s *Store) ConsumeApprovalResult(ctx context.Context, approvalID, ciphertext string, keyVersion int) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM approval_results
+		WHERE approval_id = ? AND ciphertext = ? AND key_version = ?`, approvalID, ciphertext, keyVersion)
+	if err != nil {
+		return false, fmt.Errorf("consume approval result %s: %w", approvalID, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("count consumed approval result %s: %w", approvalID, err)
+	}
+	return n == 1, nil
+}
+
 // DeleteExpiredApprovalResults removes results whose retention ended at or before now.
 // A result that cannot be opened still expires; its receipt remains.
 func (s *Store) DeleteExpiredApprovalResults(ctx context.Context, now time.Time) (int64, error) {

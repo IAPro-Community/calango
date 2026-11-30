@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,6 +72,22 @@ func (m *memResultStore) ReplaceApprovalResultCiphertext(_ context.Context, appr
 		}
 	}
 	return core.ErrNotFound
+}
+
+func (m *memResultStore) ConsumeApprovalResult(_ context.Context, approvalID, ciphertext string, keyVersion int) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, r := range m.rows {
+		if r.ApprovalID != approvalID {
+			continue
+		}
+		if r.Ciphertext != ciphertext || r.KeyVersion != keyVersion {
+			return false, nil
+		}
+		delete(m.rows, k)
+		return true, nil
+	}
+	return false, nil
 }
 
 func (m *memResultStore) DeleteExpiredApprovalResults(_ context.Context, now time.Time) (int64, error) {
@@ -147,12 +164,12 @@ func TestSealStoresCiphertextAndReadIsRepeatable(t *testing.T) {
 		CreatedAt: clk, ExpiresAt: sealed.ExpiresAt,
 	})
 
-	first, err := r.Read(ctx, "owner", "approval-1")
+	first, err := r.read(ctx, "owner", "approval-1")
 	if err != nil || !bytes.Equal(first, payload) {
 		t.Fatalf("first read = %q, %v", first, err)
 	}
 	first[0] = 'X'
-	again, err := r.Read(ctx, "owner", "approval-1")
+	again, err := r.read(ctx, "owner", "approval-1")
 	if err != nil || !bytes.Equal(again, payload) {
 		t.Fatalf("second read = %q, %v; reads must not consume or mutate", again, err)
 	}
@@ -185,12 +202,12 @@ func TestExpiredResultIsUnavailableThenPurged(t *testing.T) {
 		Ciphertext: sealed.Ciphertext, KeyVersion: sealed.KeyVersion, SizeBytes: sealed.SizeBytes,
 		CreatedAt: clk, ExpiresAt: sealed.ExpiresAt,
 	})
-	if _, err := r.Read(ctx, "owner", "approval-1"); err != nil {
+	if _, err := r.read(ctx, "owner", "approval-1"); err != nil {
 		t.Fatalf("read before expiry: %v", err)
 	}
 
 	clk = clk.Add(time.Hour)
-	if _, err := r.Read(ctx, "owner", "approval-1"); !errors.Is(err, ErrResultUnavailable) {
+	if _, err := r.read(ctx, "owner", "approval-1"); !errors.Is(err, ErrResultUnavailable) {
 		t.Fatalf("expired read error = %v, want unavailable", err)
 	}
 	n, err := r.Purge(ctx)
@@ -218,7 +235,7 @@ func TestMovedOrTamperedEnvelopeIsUnavailable(t *testing.T) {
 		Ciphertext: sealed.Ciphertext, KeyVersion: sealed.KeyVersion, SizeBytes: sealed.SizeBytes,
 		CreatedAt: clk, ExpiresAt: sealed.ExpiresAt,
 	})
-	if _, err := r.Read(ctx, "owner-b", "approval-9"); !errors.Is(err, ErrResultUnavailable) {
+	if _, err := r.read(ctx, "owner-b", "approval-9"); !errors.Is(err, ErrResultUnavailable) {
 		t.Fatalf("moved envelope error = %v, want unavailable", err)
 	}
 
@@ -229,7 +246,7 @@ func TestMovedOrTamperedEnvelopeIsUnavailable(t *testing.T) {
 		Ciphertext: corrupt, KeyVersion: sealed.KeyVersion, SizeBytes: sealed.SizeBytes,
 		CreatedAt: clk, ExpiresAt: sealed.ExpiresAt,
 	})
-	if _, err := r.Read(ctx, "owner-a", "approval-1"); !errors.Is(err, ErrResultUnavailable) {
+	if _, err := r.read(ctx, "owner-a", "approval-1"); !errors.Is(err, ErrResultUnavailable) {
 		t.Fatalf("corrupt envelope error = %v, want unavailable", err)
 	}
 }
@@ -248,7 +265,7 @@ func TestResultIsBoundToOwner(t *testing.T) {
 		Ciphertext: sealed.Ciphertext, KeyVersion: sealed.KeyVersion, SizeBytes: sealed.SizeBytes,
 		CreatedAt: clk, ExpiresAt: sealed.ExpiresAt,
 	})
-	if _, err := r.Read(ctx, "owner-b", "approval-1"); !errors.Is(err, ErrResultUnavailable) {
+	if _, err := r.read(ctx, "owner-b", "approval-1"); !errors.Is(err, ErrResultUnavailable) {
 		t.Fatalf("other owner read error = %v, want unavailable", err)
 	}
 }
@@ -322,7 +339,7 @@ func TestRotateRewrapsUnderCurrentVersion(t *testing.T) {
 	if err != nil || row.KeyVersion != 2 {
 		t.Fatalf("row after rotate = %+v, %v", row, err)
 	}
-	if plain, err := rotated.Read(ctx, "owner", "approval-1"); err != nil || string(plain) != "payload" {
+	if plain, err := rotated.read(ctx, "owner", "approval-1"); err != nil || string(plain) != "payload" {
 		t.Fatalf("read after rotate = %q, %v", plain, err)
 	}
 	if n, _, err := rotated.Rotate(ctx, "owner"); err != nil || n != 0 {
@@ -330,7 +347,7 @@ func TestRotateRewrapsUnderCurrentVersion(t *testing.T) {
 	}
 	// The old key material is still required to read a row that was not rewrapped.
 	stale := newTestResults(t, repo, testKeys(t, 1), time.Hour, func() time.Time { return clk })
-	if _, err := stale.Read(ctx, "owner", "approval-1"); !errors.Is(err, ErrResultUnavailable) {
+	if _, err := stale.read(ctx, "owner", "approval-1"); !errors.Is(err, ErrResultUnavailable) {
 		t.Fatalf("read with the old key only = %v, want unavailable", err)
 	}
 }
@@ -386,7 +403,7 @@ func TestConcurrentReadsOfOneResult(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			got, err := r.Read(ctx, "owner", "approval-1")
+			got, err := r.read(ctx, "owner", "approval-1")
 			if err != nil || !bytes.Equal(got, payload) {
 				errs <- errors.New("concurrent read returned a different payload")
 			}
@@ -396,5 +413,57 @@ func TestConcurrentReadsOfOneResult(t *testing.T) {
 	close(errs)
 	for err := range errs {
 		t.Fatal(err)
+	}
+}
+
+// TestConcurrentConsumeDeliversOnce proves the delivery point is the conditional delete:
+// when several turns race for the same receipt, exactly one receives the payload and the
+// others are told it was already retrieved. A best-effort delete would let two readers
+// return the same payload.
+func TestConcurrentConsumeDeliversOnce(t *testing.T) {
+	ctx := context.Background()
+	clk := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	repo := newMemResultStore()
+	r := newTestResults(t, repo, testKeys(t, 1), time.Hour, func() time.Time { return clk })
+	payload := []byte("payload")
+	sealed, err := r.Seal("owner", "agent", "run", "approval-1", payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.put(store.ApprovalResult{
+		ApprovalID: "approval-1", OwnerID: "owner", AgentID: "agent", RunID: "run",
+		Ciphertext: sealed.Ciphertext, KeyVersion: sealed.KeyVersion, SizeBytes: sealed.SizeBytes,
+		CreatedAt: clk, ExpiresAt: sealed.ExpiresAt,
+	})
+
+	var granted atomic.Int32
+	var wg sync.WaitGroup
+	failures := make(chan error, 16)
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got, err := r.Consume(ctx, "owner", "approval-1")
+			switch {
+			case err == nil && bytes.Equal(got, payload):
+				granted.Add(1)
+			case errors.Is(err, ErrResultConsumed), errors.Is(err, ErrResultUnavailable):
+				// Both mean "no payload": the row was already deleted, or the reader
+				// opened it before another reader won the conditional delete.
+			default:
+				failures <- errors.New("unexpected consume outcome")
+			}
+		}()
+	}
+	wg.Wait()
+	close(failures)
+	for err := range failures {
+		t.Fatal(err)
+	}
+	if got := granted.Load(); got != 1 {
+		t.Fatalf("payload delivered %d times, want exactly once", got)
+	}
+	if _, err := r.Consume(ctx, "owner", "approval-1"); !errors.Is(err, ErrResultUnavailable) {
+		t.Fatalf("consume after delivery error = %v, want unavailable", err)
 	}
 }
