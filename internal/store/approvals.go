@@ -103,6 +103,23 @@ func (s *Store) ListUnreceiptedApprovals(ctx context.Context) ([]core.Approval, 
 	return collectApprovals(rows)
 }
 
+// FindRunApproval returns the approval of a run for one normalized digest and target,
+// when it exists. It is the dedupe lookup: a run must never hold two approvals for the
+// same intent.
+func (s *Store) FindRunApproval(ctx context.Context, runID, digest, target string) (core.Approval, bool, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+approvalColumns+` FROM approvals
+		WHERE run_id = ? AND action_digest = ? AND target = ?
+		ORDER BY seq LIMIT 1`, runID, digest, target)
+	a, err := scanApproval(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.Approval{}, false, nil
+	}
+	if err != nil {
+		return core.Approval{}, false, fmt.Errorf("find approval for run %s: %w", runID, err)
+	}
+	return a, true, nil
+}
+
 // NextApprovalSeq returns the sequence number for the next approval of a run.
 func (s *Store) NextApprovalSeq(ctx context.Context, runID string) (int64, error) {
 	var next int64

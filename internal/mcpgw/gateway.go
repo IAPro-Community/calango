@@ -450,15 +450,32 @@ func (g *Gateway) callWithApproval(ctx context.Context, t turn, conn core.Connec
 		args = json.RawMessage(`{}`)
 	}
 	action := core.Action{Kind: core.ActionConnectorWrite, Target: conn.Name + "/" + conn.ID + "/" + tool, Args: args}
-	ap, err := g.cfg.Approvals.Request(ctx, t.ownerID, t.agentID, t.runID, action)
+	ap, created, err := g.cfg.Approvals.RequestResult(ctx, t.ownerID, t.agentID, t.runID, action)
 	if err != nil {
-		return errorResult("could not request approval: " + err.Error())
+		return errorResult("could not request an approval")
 	}
 	if ap.Status == core.ApprovalPending {
 		// Keep the run waiting until its last concurrent approval call stops waiting.
 		defer g.beginWait(context.WithoutCancel(ctx), t.runID)()
 	}
-	return g.await(ctx, t.ownerID, ap.ID)
+	res := g.await(ctx, t.ownerID, ap.ID)
+	if !created && ap.Status != core.ApprovalPending {
+		return withDedupeNotice(res, ap)
+	}
+	return res
+}
+
+// withDedupeNotice marks a result that came from an approval the same run already held.
+// The model must not read it as a fresh execution.
+func withDedupeNotice(res *mcp.CallToolResult, ap core.Approval) *mcp.CallToolResult {
+	notice := "This exact action already has approval " + ap.ID + " in this run and was not dispatched again. Do not repeat it; to act differently, change the arguments or start a new run."
+	if res == nil {
+		return textResult(notice)
+	}
+	out := &mcp.CallToolResult{IsError: res.IsError, Content: make([]mcp.Content, 0, len(res.Content)+1)}
+	out.Content = append(out.Content, &mcp.TextContent{Text: notice})
+	out.Content = append(out.Content, res.Content...)
+	return out
 }
 
 func (g *Gateway) await(ctx context.Context, ownerID, approvalID string) *mcp.CallToolResult {

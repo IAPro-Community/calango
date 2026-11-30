@@ -27,6 +27,7 @@ type Repository interface {
 	ListApprovals(ctx context.Context, ownerID string, status core.ApprovalStatus) ([]core.Approval, error)
 	ListDueApprovals(ctx context.Context, now time.Time) ([]core.Approval, error)
 	ListUnreceiptedApprovals(ctx context.Context) ([]core.Approval, error)
+	FindRunApproval(ctx context.Context, runID, digest, target string) (core.Approval, bool, error)
 	NextApprovalSeq(ctx context.Context, runID string) (int64, error)
 	DecideApproval(ctx context.Context, d store.ApprovalDecision) error
 	CompleteApproval(ctx context.Context, id string, outcome core.ApprovalOutcome, reason string, result *store.ApprovalResult, ev core.AuditEvent) error
@@ -61,29 +62,38 @@ func NewService(repo Repository, ttl time.Duration, now func() time.Time, newID 
 
 // Request opens an approval for a sensitive action of a run. If the agent has an
 // "always allow" rule for the kind, the approval is approved at once with no card,
-// and the auto-approval is still audited.
+// and the auto-approval is still audited. Repeating the same action in the same run
+// returns the approval already recorded instead of creating another one.
 func (s *Service) Request(ctx context.Context, ownerID, agentID, runID string, action core.Action) (core.Approval, error) {
+	a, _, err := s.RequestResult(ctx, ownerID, agentID, runID, action)
+	return a, err
+}
+
+// RequestResult is Request plus whether this call created a new approval. A false
+// created means the run already held the same intent: nothing was inserted and
+// nothing was dispatched.
+func (s *Service) RequestResult(ctx context.Context, ownerID, agentID, runID string, action core.Action) (core.Approval, bool, error) {
 	n, err := action.Normalize()
 	if err != nil {
-		return core.Approval{}, err
+		return core.Approval{}, false, err
 	}
 	if _, err := s.repo.GetAgent(ctx, ownerID, agentID); err != nil {
-		return core.Approval{}, fmt.Errorf("approval agent: %w", err)
+		return core.Approval{}, false, fmt.Errorf("approval agent: %w", err)
 	}
 	run, err := s.repo.GetRun(ctx, runID)
 	if err != nil {
-		return core.Approval{}, fmt.Errorf("approval run: %w", err)
+		return core.Approval{}, false, fmt.Errorf("approval run: %w", err)
 	}
 	if run.AgentID != agentID {
-		return core.Approval{}, fmt.Errorf("%w: run belongs to another agent", core.ErrInvalidInput)
+		return core.Approval{}, false, fmt.Errorf("%w: run belongs to another agent", core.ErrInvalidInput)
 	}
 	s.mu.Lock()
-	a, err := s.requestLocked(ctx, agentID, runID, n)
+	a, created, err := s.requestLocked(ctx, agentID, runID, n)
 	s.mu.Unlock()
-	if err == nil && a.Status == core.ApprovalApproved {
+	if err == nil && created && a.Status == core.ApprovalApproved {
 		s.dispatch(ownerID, a)
 	}
-	return a, err
+	return a, created, err
 }
 
 // Executor runs one approved snapshot. It records its own result; a returned error
@@ -136,23 +146,34 @@ func (s *Service) dispatch(ownerID string, a core.Approval) {
 	}()
 }
 
-func (s *Service) requestLocked(ctx context.Context, agentID, runID string, n core.Action) (core.Approval, error) {
+// requestLocked creates the approval for one intent, or returns the approval that the
+// same run already holds for it. Dedupe happens under s.mu, so two concurrent calls
+// cannot both insert. The second result reports whether a new approval was created;
+// only a new one may be dispatched.
+func (s *Service) requestLocked(ctx context.Context, agentID, runID string, n core.Action) (core.Approval, bool, error) {
 	digest, err := n.Digest()
 	if err != nil {
-		return core.Approval{}, err
+		return core.Approval{}, false, err
+	}
+	existing, found, err := s.repo.FindRunApproval(ctx, runID, digest, n.Target)
+	if err != nil {
+		return core.Approval{}, false, err
+	}
+	if found {
+		return existing, false, nil
 	}
 	now := s.now()
 	id, err := s.newID(now)
 	if err != nil {
-		return core.Approval{}, fmt.Errorf("new approval id: %w", err)
+		return core.Approval{}, false, fmt.Errorf("new approval id: %w", err)
 	}
 	seq, err := s.repo.NextApprovalSeq(ctx, runID)
 	if err != nil {
-		return core.Approval{}, err
+		return core.Approval{}, false, err
 	}
 	ruled, err := s.repo.HasRule(ctx, agentID, n.Kind)
 	if err != nil {
-		return core.Approval{}, err
+		return core.Approval{}, false, err
 	}
 
 	a := core.Approval{
@@ -170,12 +191,12 @@ func (s *Service) requestLocked(ctx context.Context, agentID, runID string, n co
 		"kind": string(n.Kind), "digest": digest, "run_id": runID,
 	})
 	if err != nil {
-		return core.Approval{}, err
+		return core.Approval{}, false, err
 	}
 	if err := s.repo.InsertApproval(ctx, a, ev); err != nil {
-		return core.Approval{}, err
+		return core.Approval{}, false, err
 	}
-	return a, nil
+	return a, true, nil
 }
 
 // Decide records a person's decision on a pending approval. deviceID is the paired
@@ -360,7 +381,8 @@ func (s *Service) refuseLocked(ctx context.Context, a core.Approval, presented c
 	if err := s.repo.AppendAudit(context.WithoutCancel(ctx), ev); err != nil {
 		return core.Approval{}, fmt.Errorf("audit blocked execution of %s: %w", a.ID, err)
 	}
-	return s.requestLocked(ctx, a.AgentID, a.RunID, presented)
+	next, _, err := s.requestLocked(ctx, a.AgentID, a.RunID, presented)
+	return next, err
 }
 
 // Sweep expires every pending approval past its deadline. It returns how many expired.

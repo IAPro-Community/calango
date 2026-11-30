@@ -212,7 +212,10 @@ func TestAlwaysAllowSkipsCardButIsAudited(t *testing.T) {
 		t.Fatalf("approve and remember: %v", err)
 	}
 
-	second := e.request(email())
+	// A different intent: the identical one is deduped into the first approval.
+	other := email()
+	other.Target = "bia@example.com"
+	second := e.request(other)
 	if second.Status != core.ApprovalApproved {
 		t.Fatalf("second request status = %s, want approved by rule", second.Status)
 	}
@@ -226,7 +229,7 @@ func TestAlwaysAllowSkipsCardButIsAudited(t *testing.T) {
 	if n := e.count("approval.auto_approved"); n != 1 {
 		t.Fatalf("audit approval.auto_approved = %d, want 1", n)
 	}
-	if _, err := e.svc.Execute(ctx, owner, second.ID, email(), func(context.Context, core.Action) error { return nil }); err != nil {
+	if _, err := e.svc.Execute(ctx, owner, second.ID, other, func(context.Context, core.Action) error { return nil }); err != nil {
 		t.Fatalf("execute auto-approved: %v", err)
 	}
 }
@@ -270,7 +273,9 @@ func TestExpiredApprovalCannotBeDecided(t *testing.T) {
 		t.Fatalf("expired = status %s outcome %s", got.Status, got.Outcome)
 	}
 
-	b := e.request(email())
+	other := email()
+	other.Target = "bia@example.com"
+	b := e.request(other)
 	e.clk.t = e.clk.t.Add(approvals.DefaultTTL)
 	n, err := e.svc.Sweep(ctx)
 	if err != nil {
