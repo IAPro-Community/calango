@@ -27,6 +27,7 @@ async function openConversation(page: Page, title: string) {
     .getByRole('navigation')
     .getByRole('button', { name: t('navConversations'), exact: true })
     .click();
+  await page.getByRole('button', { name: t('actionNewConversation'), exact: true }).click();
   await page.getByLabel(t('conversationTitleLabel')).fill(title);
   await page.getByRole('button', { name: t('actionNewConversation'), exact: true }).click();
   await expect(page.getByRole('log')).toBeVisible();

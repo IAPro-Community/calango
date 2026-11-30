@@ -230,7 +230,11 @@ export function createFakeApi(overrides: Partial<FakeState> = {}): FakeApi {
     if (path === '/v1/agents' && method === 'GET') return json(200, state.agents);
     if (path === '/v1/conversations' && method === 'GET') return json(200, state.conversations);
     if (path === '/v1/conversations' && method === 'POST') {
-      const created = conversationFixture({ id: `conv-${state.conversations.length + 1}` });
+      const input = body as { agent_id?: string; title?: string } | undefined;
+      const created = conversationFixture({
+        id: `conv-${state.conversations.length + 1}`,
+        title: input?.title?.trim() || 'Conversa',
+      });
       state.conversations = [...state.conversations, created];
       state.messages[created.id] = [];
       return json(201, created);

@@ -1,10 +1,10 @@
 # Rastreabilidade do Design System e revisão visual (#175)
 
-Snapshot de auditoria: develop 59ba972 (30/11/2026). Os IDs abaixo foram conferidos no manifesto versionado. A existência de componente/rota não prova aderência visual ou aceite funcional. Não foi possível abrir os frames do Figma nesta auditoria; mantenha status visual PENDENTE até comparação humana. Páginas oficiais: [Design System](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=0-1), [Desktop](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=6-2), [Mobile](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=6-3).
+Snapshot de auditoria: develop `788279e` (30/11/2026). Os IDs abaixo foram conferidos no manifesto versionado. A existência de componente/rota não prova aderência visual ou aceite funcional. A inspeção recente limitou-se ao frame D1 Dark; mantenha status visual PENDENTE até comparação humana completa. Páginas oficiais: [Design System](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=0-1), [Desktop](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=6-2), [Mobile](https://www.figma.com/design/vnna5rthWR8aXWBRYo85Tb?node-id=6-3).
 
 | Frame | ID | Implementação / seção | Issue(s) | Presença funcional |
 |---|---|---|---|---|
-| D1 Dark | 9:7 | desktop ConversationsScreen; Web #/conversations | #205, #54 | presente |
+| D1 Dark | 9:7 | desktop ConversationsScreen; Web #/conversations e shell responsivo | #204, #205, #54 | presente; shell #204 implementado, validação de paridade pendente |
 | D1 Solar | 9:164 | mesma tela, tema light | #175, #205 | presente |
 | D2 Para Você | 9:321 | desktop ApprovalsScreen; Web #/today e #/approvals | #206, #217 | parcial: briefing desktop |
 | D3 Agentes | 9:462 | desktop AgentsScreen; Web agente preparado | #123, #205 | parcial no Web |
@@ -29,6 +29,9 @@ Snapshot de auditoria: develop 59ba972 (30/11/2026). Os IDs abaixo foram conferi
 Web login e a jornada Planejar meu dia são adaptações do piloto; referenciar D1/D2/D4 e registrar a modelagem específica quando não existir frame. Desktop usa `apps/desktop/src/renderer/screens`, Web usa `apps/web/src/screens`; o kit comum fica em `packages/ui/src`. Não usar uma tela futura como blocker do MVP.
 
 ## Regressão visual
+
+- Para cada mudança de UI, registrar na issue/PR o frame e node-id usados, os componentes/tokens/i18n reutilizados, divergências aprovadas e os estados/viewport cobertos. Se o Figma estiver inacessível, registrar como pendência e usar apenas o manifesto/catálogo versionado; não inferir aceite.
+- Na #204, o shell Web e o fluxo de conversas foram adaptados a partir de D1 Dark; testes Web cobrem seleção inicial e criação de conversa. A tela de pareamento foi aberta localmente em perfil descartável. Nenhuma dessas verificações substitui a comparação de D1–D6, estados autenticados ou aceite visual humano.
 
 - O teste de contrato estático roda em `contracts:check` e no job generated-contracts. Verifica IDs oficiais, caminhos, cores fora do tema e integração do pacote. Valores dimensionais existentes (larguras de layout, tamanhos tipográficos arbitrários) não são automaticamente reprovados por esse teste; auditar e migrar para escala compartilhada incrementalmente após comparar Figma, sem alterar dimensões aprovadas.
 - `npm run desktop:e2e` captura a jornada Web em dark/solar e três larguras. O catálogo também é capturado em ambos os temas por `catalog.spec.ts`, com Chromium, viewport 1440×900, fontes prontas, animações desativadas e locale fixo. CI publica imagens no artifact web-design-evidence. Usar fixtures, nunca dados pessoais.
