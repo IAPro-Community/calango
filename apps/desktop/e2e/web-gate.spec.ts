@@ -1,0 +1,156 @@
+// Web gate evidence (#188): the criteria that were only covered by unit tests or by
+// manual description — reconnection without duplication, a denied approval with no side
+// effect, and the cost/history of the daily plan. The fake provider and the fake MCP
+// server keep every value disposable; nothing here touches a real profile or provider.
+import { existsSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import type { Browser, Page } from '@playwright/test';
+import { expect, FAKE_REPLY, fixturesDir, onboard, t, test, type Desktop } from './app';
+
+async function webContext(browser: Browser, desktop: Desktop) {
+  const { baseUrl } = await desktop.page.evaluate(() => window.calango.getConnection());
+  const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
+  return { baseUrl, context, page: await context.newPage() };
+}
+
+async function pair(page: Page, desktop: Desktop, baseUrl: string, name: string) {
+  const { code } = await desktop.api<{ code: string }>('POST', '/v1/pairing-codes', { scope: 'full' });
+  await page.goto(`${baseUrl}/web/`);
+  await page.getByLabel(t('webLoginCodeLabel')).fill(code);
+  await page.getByLabel(t('webLoginDeviceName')).fill(name);
+  await page.getByRole('button', { name: t('webLoginSubmit') }).click();
+  await expect(page.getByRole('navigation')).toBeVisible();
+}
+
+async function openConversation(page: Page, title: string) {
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: t('navConversations'), exact: true })
+    .click();
+  await page.getByLabel(t('conversationTitleLabel')).fill(title);
+  await page.getByRole('button', { name: t('actionNewConversation'), exact: true }).click();
+  await expect(page.getByRole('log')).toBeVisible();
+}
+
+async function sendWeb(page: Page, message: string) {
+  await page.getByRole('textbox', { name: t('conversationMessageLabel'), exact: true }).fill(message);
+  await page.getByRole('button', { name: t('actionSend'), exact: true }).click();
+}
+
+test('web: queda e reconexão anunciam o estado e não duplicam a mensagem', async ({ desktop, browser }) => {
+  test.setTimeout(120_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  // The route has to exist before the app opens its own socket, so the test can cut the
+  // connection at a known moment instead of hoping the network drops it.
+  let cut = false;
+  const sockets: { close: () => void }[] = [];
+  await page.routeWebSocket(/\/v1\/events/, (socket) => {
+    sockets.push(socket);
+    if (cut) {
+      void socket.close();
+      return;
+    }
+    socket.connectToServer();
+  });
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Reconnect E2E');
+    await openConversation(page, 'Reconnect E2E');
+    await sendWeb(page, 'Hello before the cut');
+    await expect(page.getByRole('log').getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 30_000 });
+
+    const banner = page.locator('output').filter({ hasText: /Reconnecting|Offline/ });
+    cut = true;
+    for (const socket of sockets) socket.close();
+    await expect(banner).toBeVisible({ timeout: 20_000 });
+    await expect(banner).toContainText(t('webConnectionReconnectingHint'));
+
+    cut = false;
+    await expect(banner).toBeHidden({ timeout: 45_000 });
+    // A reconnect reloads the whole state; the hub does not replay, so the answer is
+    // still there exactly once.
+    await expect(page.getByRole('log').getByText(FAKE_REPLY, { exact: true })).toHaveCount(1);
+  } finally {
+    await web.context.close();
+  }
+});
+
+test('web: negar aprovação não executa a ação e registra o motivo', async ({ desktop, browser }, testInfo) => {
+  test.setTimeout(120_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Deny E2E');
+    const effects = testInfo.outputPath('deny-effects.txt');
+    mkdirSync(path.dirname(effects), { recursive: true });
+    const [agent] = await desktop.api<{ id: string }[]>('GET', '/v1/agents');
+    const connector = await desktop.api<{ id: string }>('POST', '/v1/connectors', {
+      name: 'notas',
+      transport: 'stdio',
+      command: process.execPath,
+      args: [path.join(fixturesDir, 'fake-mcp.mjs'), effects],
+    });
+    await desktop.api('PUT', `/v1/agents/${agent.id}/tools/${connector.id}`, { access: 'write' });
+
+    await openConversation(page, 'Deny E2E');
+    await sendWeb(page, 'Salve uma nota [e2e:tool]');
+    await expect.poll(async () => (await desktop.api<unknown[]>('GET', '/v1/approvals?status=pending')).length).toBe(1);
+
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: t('navApprovals'), exact: true })
+      .click();
+    await page.getByRole('button', { name: t('actionDeny'), exact: true }).click();
+    await expect
+      .poll(async () => {
+        const [denied] = await desktop.api<{ outcome: string }[]>('GET', '/v1/approvals?status=denied');
+        return denied?.outcome;
+      })
+      .toBe('not_run');
+    // The decision is recorded, but the tool never runs: the fixture only writes the file
+    // when the tool is actually invoked.
+    expect(existsSync(effects)).toBe(false);
+    // The receipt shows up twice on purpose — once as the status badge, once as the
+    // outcome line — so the assertion accepts any of them.
+    await expect(page.getByText(t('webApprovalOutcomeNotRun'), { exact: false }).first()).toBeVisible();
+  } finally {
+    await web.context.close();
+  }
+});
+
+test('web: plano diário mostra histórico e custo depois de executar', async ({ desktop, browser }) => {
+  test.setTimeout(120_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Plan E2E');
+    await page.getByLabel(t('routinePrompt')).fill('Planejar o dia do gate');
+    await page.getByRole('button', { name: t('webPlanCreate'), exact: true }).click();
+    await page.getByRole('button', { name: t('webPlanRunNow'), exact: true }).click();
+    await expect(page.getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 35_000 });
+
+    // History: the run is listed with a terminal state, not left pending.
+    const history = page.locator('section').filter({ has: page.getByRole('heading', { name: t('webPlanHistory') }) });
+    await expect(history.getByText(t('webPlanStateDone'), { exact: true })).toBeVisible({ timeout: 30_000 });
+    // Cost: the three cards render the gateway amounts for the period, and the usage the
+    // run actually spent is persisted (the fake provider reports 7 in / 3 out tokens).
+    for (const label of [t('usageCostKnown'), t('usageCostEstimated'), t('usageCostUnknown')]) {
+      await expect(page.getByText(label, { exact: true })).toBeVisible();
+    }
+    await expect
+      .poll(async () => {
+        const rows = await desktop.api<{ tokens_in: number }[]>('GET', '/v1/usage?group_by=routine');
+        return rows.reduce((total, row) => total + row.tokens_in, 0);
+      })
+      .toBeGreaterThan(0);
+  } finally {
+    await web.context.close();
+  }
+});

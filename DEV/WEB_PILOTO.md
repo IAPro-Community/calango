@@ -156,9 +156,26 @@ Web embutido, confirmou:
 | `DELETE /v1/web/session` sem sessão | **204** (idempotente) |
 | Fonte da UI | carregada do `/web/assets/` (sem `data:` bloqueado pelo CSP) |
 
-Ainda **não** verificado (exige o roteiro manual com agente e provider reais): streaming de
-uma conversa com texto, criação da rotina com agente de verdade, recibo de aprovação na
-tela e as três larguras com screenshot.
+O roteiro da seção 5 continua obrigatório para o aceite: nada aqui substitui a comparação
+visual nas três larguras nem a sessão com provider real.
+
+### 5.2 Evidência automatizada do gate (#188)
+
+`apps/desktop/e2e/web-gate.spec.ts` roda em navegador real, contra o daemon com o build
+embutido e o provider fake, e cobre os critérios que antes só tinham teste unitário:
+
+| Critério | Teste | Como é provado |
+|---|---|---|
+| Reconexão não duplica mensagem | `queda e reconexão anunciam o estado` | o socket `/v1/events` é cortado por `routeWebSocket`; o aviso com `webConnectionReconnectingHint` aparece, some quando o socket volta, e a resposta continua aparecendo **uma** vez (o hub não reenvia: quem reconecta recarrega por REST) |
+| Aprovação negada não executa | `negar aprovação não executa a ação` | o conector MCP fake só escreve o arquivo de efeito quando a ferramenta é invocada; depois de `Decline`, `outcome = not_run`, o arquivo não existe e a tela mostra o recibo |
+| Plano diário com histórico e custo | `plano diário mostra histórico e custo` | cria a rotina, executa agora, vê o estado `done` no histórico, os três cartões de custo e `/v1/usage?group_by=routine` com tokens > 0 |
+
+Resultado local (30/11/2026, `develop` `2453814`): `npx playwright test web-gate.spec.ts`
+— 3 passed em 52,8 s. O job `desktop-e2e` da CI executa o arquivo junto com o resto da
+suíte, sem exceção de plataforma.
+
+Fora do alcance automático, e por isso ainda manual: provider real e orçamento, proxy com
+TLS, acesso por duas pessoas distintas, leitor de tela e as capturas em 390/768/1440 px.
 
 ## 6. Bloqueios de homologação (não contornar no piloto)
 
@@ -173,9 +190,7 @@ tela e as três larguras com screenshot.
 4. **Provider real não exercitado**: o piloto precisa de um perfil dedicado, com
    orçamento aprovado e sem dados reais de participante (regra do plano overnight).
 5. **E2E de navegador (#187/#188)**: a suíte Playwright integrada ao CI passou no
-   candidato `4df0750f` (run 46400287179, 13 testes desktop/Web). Evidências visuais:
-   artefato `web-design-evidence` (15368739165). A execução usa provider fake; o novo
-   endurecimento de transporte requer nova validação. Aceite humano e piloto seguem pendentes.
-6. **Contrato OpenAPI**: a resposta de `/v1/approvals` agora inclui `seq`, `digest`,
-   `decided_at` e `expires_at`, e o schema em `api/openapi.yaml` ainda não os descreve
-   (ver o relatório do subagente B).
+   candidato `4df0750f` (run 46400287179); o recorte do gate — reconexão, aprovação
+   negada e plano com histórico/custo — está em `web-gate.spec.ts` (seção 5.2). A
+   execução usa provider fake; o endurecimento de transporte requer nova validação.
+   Aceite humano e piloto seguem pendentes.
