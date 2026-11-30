@@ -128,7 +128,9 @@ export async function loadSession(): Promise<WebSession | null> {
 /** logout ends the session on the server and clears the cookie. */
 export async function logout(): Promise<void> {
   try {
-    await fetch('/v1/web/session', { method: 'DELETE', credentials: 'same-origin' });
+    const headers: Record<string, string> = {};
+    if (csrfToken !== null) headers['X-CSRF-Token'] = csrfToken;
+    await fetch('/v1/web/session', { method: 'DELETE', credentials: 'same-origin', headers });
   } finally {
     csrfToken = null;
   }

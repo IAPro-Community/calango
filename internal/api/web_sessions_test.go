@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -9,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"calango/internal/core"
 )
 
 // webTestOrigin is the origin the test browser uses. httptest sets Host to example.com, and
@@ -197,16 +201,16 @@ func TestWebSessionDeniesPrivilegedRoutes(t *testing.T) {
 func TestWebSessionLogoutAndDeviceRevocationEndAccess(t *testing.T) {
 	h := newTestHandler(t)
 	code := issuePairingCode(t, h, "")
-	cookie, _ := loginWeb(t, h, code)
+	cookie, initial := loginWeb(t, h, code)
 
-	expectStatus(t, webCall(t, h, http.MethodDelete, "/v1/web/session", "", cookie, ""), http.StatusNoContent)
+	expectStatus(t, webCall(t, h, http.MethodDelete, "/v1/web/session", "", cookie, initial.CSRFToken), http.StatusNoContent)
 	expectStatus(t, webCall(t, h, http.MethodGet, "/v1/agents", "", cookie, ""), http.StatusUnauthorized)
 
 	// Revoking the paired device kills the session on its next call.
 	secondCode := issuePairingCode(t, h, "")
-	secondCookie, sess := loginWeb(t, h, secondCode)
+	secondCookie, secondSession := loginWeb(t, h, secondCode)
 	expectStatus(t, webCall(t, h, http.MethodGet, "/v1/agents", "", secondCookie, ""), http.StatusOK)
-	expectStatus(t, call(t, h, http.MethodDelete, "/v1/devices/"+sess.DeviceID, testToken, ""), http.StatusNoContent)
+	expectStatus(t, call(t, h, http.MethodDelete, "/v1/devices/"+secondSession.DeviceID, testToken, ""), http.StatusNoContent)
 	expectStatus(t, webCall(t, h, http.MethodGet, "/v1/agents", "", secondCookie, ""), http.StatusUnauthorized)
 }
 
@@ -225,7 +229,7 @@ func TestWebSessionHonoursReadScope(t *testing.T) {
 func TestWebSessionStoreExpires(t *testing.T) {
 	now := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
 	store := newWebSessionStore(func() time.Time { return now })
-	sid, sess, err := store.create("dev-1", "Navegador", "full", "device-token", "127.0.0.1")
+	sid, sess, err := store.create("dev-1", "Navegador", "full", "device-token")
 	if err != nil {
 		t.Fatalf("create session: %v", err)
 	}
@@ -248,14 +252,190 @@ func TestWebSessionStoreExpires(t *testing.T) {
 func TestWebSessionStoreRespectsLimit(t *testing.T) {
 	store := newWebSessionStore(nil)
 	for i := 0; i < webSessionLimit; i++ {
-		if _, _, err := store.create("dev", "Navegador", "full", "token", "127.0.0.1"); err != nil {
+		if _, _, err := store.create("dev", "Navegador", "full", "token"); err != nil {
 			t.Fatalf("create session %d: %v", i, err)
 		}
 	}
 	if store.hasRoom() {
 		t.Fatal("store reports room with a full session table")
 	}
-	if _, _, err := store.create("dev", "Navegador", "full", "token", "127.0.0.1"); err == nil {
+	if _, _, err := store.create("dev", "Navegador", "full", "token"); err == nil {
 		t.Fatal("store accepted a session past the limit")
+	}
+}
+
+// TestWebSessionCannotCreateAgent proves the browser only lists agents. Creating one
+// decides the approval policy of the node, so it stays with the desktop.
+func TestWebSessionCannotCreateAgent(t *testing.T) {
+	h := newTestHandler(t)
+	code := issuePairingCode(t, h, "")
+	cookie, sess := loginWeb(t, h, code)
+
+	expectStatus(t, webCall(t, h, http.MethodGet, "/v1/agents", "", cookie, ""), http.StatusOK)
+
+	created := webCall(t, h, http.MethodPost, "/v1/agents",
+		`{"name":"Pelo navegador","token_limit_month":1000}`, cookie, sess.CSRFToken)
+	if created.Code != http.StatusForbidden {
+		t.Fatalf("POST /v1/agents from the browser = %d, want 403; body %s", created.Code, created.Body.String())
+	}
+	if strings.Contains(created.Body.String(), `"id"`) {
+		t.Fatalf("the browser created an agent: %s", created.Body.String())
+	}
+	// O desktop mantém a criação.
+	expectStatus(t, call(t, h, http.MethodPost, "/v1/agents", testToken,
+		fmt.Sprintf(`{"name":"Pelo desktop","token_limit_month":1000,%s}`, testChain)), http.StatusCreated)
+}
+
+// TestWebSessionCanCreateRoutine proves the daily plan of the browser works: create, patch
+// and run-now go through; a privileged routine escape hatch does not open.
+func TestWebSessionCanCreateRoutine(t *testing.T) {
+	h, database, _ := newTestEnvWithApproval(t, nil)
+	code := issuePairingCode(t, h, "")
+	cookie, sess := loginWeb(t, h, code)
+
+	agentID, err := core.NewID(time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("agent id: %v", err)
+	}
+	if err := database.InsertAgent(context.Background(), core.Agent{
+		ID: agentID, OwnerID: testOwner, Name: "Rotina", RunOn: core.RunOnPC,
+		ApprovalLevel: core.ApprovalSensitive, TokenLimitMonth: 1000,
+		CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("insert agent: %v", err)
+	}
+
+	created := webCall(t, h, http.MethodPost, "/v1/routines",
+		fmt.Sprintf(`{"agent_id":%q,"name":"Planejar meu dia","prompt":"Revise as pendências.","trigger_kind":"cron","schedule":"30 7 * * *"}`, agentID),
+		cookie, sess.CSRFToken)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("POST /v1/routines from the browser = %d, want 201; body %s", created.Code, created.Body.String())
+	}
+	var routine struct {
+		ID    string `json:"id"`
+		Scope string `json:"scope"`
+		Sched string `json:"schedule"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &routine); err != nil {
+		t.Fatalf("decode routine: %v", err)
+	}
+
+	now := webCall(t, h, http.MethodPost, "/v1/routines/"+routine.ID+"/run", "", cookie, sess.CSRFToken)
+	// 202: enfileirado para o próximo tick do agendador.
+	if now.Code != http.StatusAccepted {
+		t.Fatalf("POST run = %d, want 202; body %s", now.Code, now.Body.String())
+	}
+
+	patched := webCall(t, h, http.MethodPatch, "/v1/routines/"+routine.ID, `{"paused":true}`, cookie, sess.CSRFToken)
+	expectStatus(t, patched, http.StatusOK)
+
+	history := webCall(t, h, http.MethodGet, "/v1/routines/"+routine.ID+"/runs", "", cookie, "")
+	expectStatus(t, history, http.StatusOK)
+}
+
+// TestWebSessionLogoutRequiresCSRFWhenSignedIn proves a valid session cannot be ended
+// without the CSRF header; without a session, logout only clears the cookie.
+func TestWebSessionLogoutRequiresCSRFWhenSignedIn(t *testing.T) {
+	h := newTestHandler(t)
+	code := issuePairingCode(t, h, "")
+	cookie, sess := loginWeb(t, h, code)
+
+	refused := webCall(t, h, http.MethodDelete, "/v1/web/session", "", cookie, "")
+	expectStatus(t, refused, http.StatusForbidden)
+	expectStatus(t, webCall(t, h, http.MethodGet, "/v1/agents", "", cookie, ""), http.StatusOK)
+
+	expectStatus(t, webCall(t, h, http.MethodDelete, "/v1/web/session", "", cookie, sess.CSRFToken), http.StatusNoContent)
+	expectStatus(t, webCall(t, h, http.MethodGet, "/v1/agents", "", cookie, ""), http.StatusUnauthorized)
+
+	// Logout sem sessão: idempotente, limpa o cookie sem 403.
+	lost := &http.Cookie{Name: webSessionCookie, Value: "already-gone"}
+	expectStatus(t, webCall(t, h, http.MethodDelete, "/v1/web/session", "", lost, ""), http.StatusNoContent)
+}
+
+// TestWebLoginLimitCountsFailuresOnly proves valid codes do not spend the rate limit and
+// that the login limit is its own counter, separate from /v1/pair.
+func TestWebLoginLimitCountsFailuresOnly(t *testing.T) {
+	h := newTestHandler(t)
+
+	// Cinco falhas esgotam o limite desta origem.
+	for i := 0; i < 5; i++ {
+		bad := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+			strings.NewReader(`{"pairing_code":"ZZZZZZZZ","device_name":"x"}`))
+		bad.Header.Set("Content-Type", "application/json")
+		bad.Header.Set("Origin", webTestOrigin)
+		bad.RemoteAddr = "192.0.2.77:5000"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, bad)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d = %d, want 401", i+1, rec.Code)
+		}
+	}
+	blocked := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+		strings.NewReader(`{"pairing_code":"ZZZZZZZZ","device_name":"x"}`))
+	blocked.Header.Set("Content-Type", "application/json")
+	blocked.RemoteAddr = "192.0.2.77:5000"
+	blockedRec := httptest.NewRecorder()
+	h.ServeHTTP(blockedRec, blocked)
+	expectStatus(t, blockedRec, http.StatusTooManyRequests)
+
+	// Uma origem diferente não herda o limite.
+	other := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+		strings.NewReader(`{"pairing_code":"ZZZZZZZZ","device_name":"x"}`))
+	other.Header.Set("Content-Type", "application/json")
+	other.RemoteAddr = "192.0.2.78:5000"
+	otherRec := httptest.NewRecorder()
+	h.ServeHTTP(otherRec, other)
+	expectStatus(t, otherRec, http.StatusUnauthorized)
+
+	// O login de sucesso não gasta a cota: nova origem, primeiro um código, depois falha,
+	// depois sucesso ainda cabe.
+	code := issuePairingCode(t, h, "")
+	firstCookie, _ := loginWeb(t, h, code)
+	expectStatus(t, webCall(t, h, http.MethodGet, "/v1/agents", "", firstCookie, ""), http.StatusOK)
+
+	secondCode := issuePairingCode(t, h, "")
+	failing := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+		strings.NewReader(`{"pairing_code":"ZZZZZZZZ","device_name":"x"}`))
+	failing.Header.Set("Content-Type", "application/json")
+	failing.RemoteAddr = "192.0.2.90:5000"
+	failRec := httptest.NewRecorder()
+	h.ServeHTTP(failRec, failing)
+	expectStatus(t, failRec, http.StatusUnauthorized)
+
+	third := httptest.NewRequest(http.MethodPost, "/v1/web/session",
+		strings.NewReader(`{"pairing_code":"`+secondCode+`","device_name":"Navegador"}`))
+	third.Header.Set("Content-Type", "application/json")
+	third.Header.Set("Origin", webTestOrigin)
+	third.RemoteAddr = "192.0.2.90:5000"
+	thirdRec := httptest.NewRecorder()
+	h.ServeHTTP(thirdRec, third)
+	if thirdRec.Code != http.StatusCreated {
+		t.Fatalf("valid login after one failure = %d, want 201; body %s", thirdRec.Code, thirdRec.Body.String())
+	}
+}
+
+// TestSecureCookieFollowsTheHost proves a named host over plain HTTP still gets Secure
+// (the browser will not store it until TLS exists) and loopback does not.
+func TestSecureCookieFollowsTheHost(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/v1/web/session", nil)
+	req.Host = "calango.example"
+	if !secureCookie(req) {
+		t.Fatal("named host over HTTP must carry Secure")
+	}
+	req.Host = "10.1.2.3:7317"
+	if !secureCookie(req) {
+		t.Fatal("non-loopback IP over HTTP must carry Secure")
+	}
+	req.Host = "127.0.0.1:7317"
+	if secureCookie(req) {
+		t.Fatal("loopback over HTTP must not carry Secure (the browser would drop it)")
+	}
+	req.Host = "localhost:7317"
+	if secureCookie(req) {
+		t.Fatal("localhost over HTTP must not carry Secure")
+	}
+	req.Header.Set("X-Forwarded-Proto", "https")
+	if !secureCookie(req) {
+		t.Fatal("HTTPS proxy must carry Secure")
 	}
 }

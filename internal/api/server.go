@@ -103,6 +103,7 @@ type handler struct {
 	trusted       []netip.Prefix
 	loc           *time.Location
 	webSessions   *webSessionStore
+	webLoginLimit *failureLimiter
 }
 
 // NewHandler validates cfg and returns the node's HTTP handler.
@@ -124,6 +125,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, localToken: cfg.Token, ownerID: cfg.OwnerID,
 		deviceID: cfg.DeviceID, pairLimit: newAttemptLimiter(pairAttemptsPerWindow, pairWindow, time.Now),
 		trusted: cfg.TrustedProxies, loc: cfg.Timezone, webSessions: newWebSessionStore(time.Now),
+		webLoginLimit: newFailureLimiter(webLoginFailureLimit, webLoginFailureWindow, time.Now),
 	}
 	v1 := http.NewServeMux()
 	h.registerAgents(v1)

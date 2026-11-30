@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { login, LoginError, loadSession, logout } from './api';
-import { createFakeApi } from './test/fakeApi';
+import { createFakeApi, sessionFixture } from './test/fakeApi';
 
 describe('sessão web', () => {
   it('não encontra sessão quando o daemon responde 401', async () => {
@@ -20,7 +20,10 @@ describe('sessão web', () => {
     expect(post?.path).toBe('/v1/web/session');
 
     await logout();
-    expect(api.calls.some((call) => call.method === 'DELETE')).toBe(true);
+    const logoutCall = api.calls.find((call) => call.method === 'DELETE');
+    expect(logoutCall).toBeDefined();
+    // O logout com sessão válida é uma escrita: leva o CSRF como qualquer outra.
+    expect(logoutCall?.csrf).toBe(sessionFixture().csrf_token);
     expect(api.state.session).toBeNull();
   });
 

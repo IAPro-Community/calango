@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -38,7 +39,61 @@ const (
 	webSessionIdle = 2 * time.Hour
 	// webSessionLimit bounds concurrent sessions, so a leak cannot grow the map forever.
 	webSessionLimit = 32
+	// webLoginFailureLimit bounds failed logins per origin in webLoginFailureWindow. Only a
+	// failure counts, so a person who mistypes a code once still pairs right after.
+	webLoginFailureLimit  = 5
+	webLoginFailureWindow = time.Minute
 )
+
+// failureLimiter counts failed attempts per origin in a sliding window. It is separate
+// from the pairing limiter: pairing counts every attempt, a login counts only the ones
+// that did not work.
+type failureLimiter struct {
+	mu     sync.Mutex
+	now    func() time.Time
+	max    int
+	window time.Duration
+	hits   map[string][]time.Time
+}
+
+func newFailureLimiter(max int, window time.Duration, now func() time.Time) *failureLimiter {
+	if now == nil {
+		now = time.Now
+	}
+	return &failureLimiter{now: now, max: max, window: window, hits: make(map[string][]time.Time)}
+}
+
+// blocked reports whether origin already spent its attempts. It never records.
+func (l *failureLimiter) blocked(origin string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.recentLocked(origin)) >= l.max
+}
+
+// record accounts one failure.
+func (l *failureLimiter) record(origin string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	l.hits[origin] = append(l.recentLocked(origin), now)
+}
+
+// recentLocked drops attempts outside the window and returns the kept ones.
+func (l *failureLimiter) recentLocked(origin string) []time.Time {
+	cutoff := l.now().Add(-l.window)
+	var kept []time.Time
+	for _, at := range l.hits[origin] {
+		if at.After(cutoff) {
+			kept = append(kept, at)
+		}
+	}
+	if len(kept) == 0 {
+		delete(l.hits, origin)
+	} else {
+		l.hits[origin] = kept
+	}
+	return kept
+}
 
 // webSession is one browser login. Token is the paired device's bearer token and stays in
 // this process only: it is never written to a response, a log or a cookie.
@@ -53,7 +108,6 @@ type webSession struct {
 	createdAt  time.Time
 	expiresAt  time.Time
 	lastSeen   time.Time
-	remoteAddr string
 }
 
 // webSessionStore keeps the sessions in memory. A daemon restart drops them, so a browser
@@ -79,7 +133,7 @@ func newWebSessionStore(now func() time.Time) *webSessionStore {
 
 // create registers a session for a paired device and returns the raw session id. Only its
 // digest is stored, so a memory dump of the map does not hand out usable cookies.
-func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceScope, token, remoteAddr string) (string, *webSession, error) {
+func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceScope, token string) (string, *webSession, error) {
 	sid, err := randomSecret(32)
 	if err != nil {
 		return "", nil, err
@@ -92,7 +146,7 @@ func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceS
 	sess := &webSession{
 		id: sid, digest: digestSecret(sid), deviceID: deviceID, deviceName: deviceName,
 		scope: scope, token: token, csrf: csrf, createdAt: now, expiresAt: now.Add(s.ttl),
-		lastSeen: now, remoteAddr: remoteAddr,
+		lastSeen: now,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -212,9 +266,10 @@ func (h *handler) createWebSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, codeForbidden, "cross-origin session request refused")
 		return
 	}
-	if !h.pairLimit.allow(h.origin(r)) {
+	origin := h.origin(r)
+	if h.webLoginLimit.blocked(origin) {
 		w.Header().Set("Retry-After", "60")
-		writeError(w, http.StatusTooManyRequests, codeRateLimited, "too many attempts; wait a minute")
+		writeError(w, http.StatusTooManyRequests, codeRateLimited, "too many failed logins; wait a minute")
 		return
 	}
 	var body createWebSessionBody
@@ -232,10 +287,12 @@ func (h *handler) createWebSession(w http.ResponseWriter, r *http.Request) {
 	}
 	paired, err := h.devices.Pair(r.Context(), body.PairingCode, name, "web")
 	if err != nil {
+		// Só a falha conta no limite: um código válido nunca gasta a cota de ninguém.
+		h.webLoginLimit.record(origin)
 		writeServiceError(w, err)
 		return
 	}
-	sid, sess, err := h.webSessions.create(paired.DeviceID, name, paired.Scope, paired.Token, h.origin(r))
+	sid, sess, err := h.webSessions.create(paired.DeviceID, name, paired.Scope, paired.Token)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -263,7 +320,15 @@ func (h *handler) deleteWebSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, codeForbidden, "cross-origin session request refused")
 		return
 	}
-	if cookie, err := r.Cookie(webSessionCookie); err == nil {
+	// Com uma sessão válida, o logout é uma escrita: exige CSRF como qualquer outra. Sem
+	// sessão (cookie expirado ou forjado), só limpa o cookie: logout idempotente.
+	if sess, ok := h.webSessionFromRequest(r); ok {
+		if !equalSecret(r.Header.Get(webCSRFHeader), sess.csrf) {
+			writeError(w, http.StatusForbidden, codeForbidden, "missing or invalid CSRF token")
+			return
+		}
+		h.webSessions.removeByKey(sess.digest)
+	} else if cookie, err := r.Cookie(webSessionCookie); err == nil {
 		h.webSessions.remove(cookie.Value)
 	}
 	h.clearSessionCookie(w, r)
@@ -285,16 +350,16 @@ func (h *handler) sessionResponse(sess *webSession, scope core.DeviceScope) webS
 	}
 }
 
-// setSessionCookie writes the HttpOnly cookie. Secure follows the request scheme: a node
-// behind TLS (or a reverse proxy that sets X-Forwarded-Proto) gets it, a plain loopback
-// HTTP origin does not, because the browser would drop it.
+// setSessionCookie writes the HttpOnly cookie. Secure follows the request: HTTPS (directly
+// or through a proxy that sets X-Forwarded-Proto) always gets it; plain HTTP gets it too
+// unless the host is loopback, so a cookie is never sent over cleartext to a named host.
 func (h *handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sid string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     webSessionCookie,
 		Value:    sid,
 		Path:     "/v1",
 		HttpOnly: true,
-		Secure:   secureRequest(r),
+		Secure:   secureCookie(r),
 		SameSite: http.SameSiteStrictMode,
 		Expires:  expires,
 		MaxAge:   int(time.Until(expires).Seconds()),
@@ -307,19 +372,40 @@ func (h *handler) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 		Value:    "",
 		Path:     "/v1",
 		HttpOnly: true,
-		Secure:   secureRequest(r),
+		Secure:   secureCookie(r),
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})
 }
 
-// secureRequest reports whether the browser reached the node over TLS, directly or through
-// a proxy that forwards the scheme.
-func secureRequest(r *http.Request) bool {
-	if r.TLS != nil {
+// requestScheme is the scheme the browser actually used, as far as the node can tell.
+func requestScheme(r *http.Request) string {
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		return "https"
+	}
+	return "http"
+}
+
+// secureCookie reports whether the session cookie must carry Secure. HTTPS always does; a
+// plain HTTP request only escapes it on loopback, where the cookie cannot leave the
+// machine. A named host over HTTP therefore gets a Secure cookie, and the browser refuses
+// to store it until TLS is in place.
+func secureCookie(r *http.Request) bool {
+	if requestScheme(r) == "https" {
 		return true
 	}
-	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return !ip.IsLoopback()
+	}
+	return true
 }
 
 // sameOriginRequest refuses a browser request whose Origin names another site. Non-browser
@@ -336,11 +422,7 @@ func sameOriginRequest(r *http.Request) bool {
 	if !strings.EqualFold(u.Host, r.Host) {
 		return false
 	}
-	scheme := "http"
-	if secureRequest(r) {
-		scheme = "https"
-	}
-	return strings.EqualFold(u.Scheme, scheme) || u.Scheme == ""
+	return strings.EqualFold(u.Scheme, requestScheme(r)) || u.Scheme == ""
 }
 
 // webRouteAllowed is the allowlist of routes a cookie session may call. Everything else,
@@ -358,8 +440,10 @@ func webRouteAllowed(method, path string) bool {
 			strings.HasPrefix(path, "/v1/runs/") ||
 			strings.HasPrefix(path, "/v1/routines/")
 	case http.MethodPost:
+		// /v1/agents fica de fora: o navegador lista agentes, não cria. Criar agente pelo
+		// Web exigiria um portão de aprovação próprio (ver DEV/WEB_PILOTO.md §6).
 		switch path {
-		case "/v1/agents", "/v1/conversations":
+		case "/v1/conversations", "/v1/routines":
 			return true
 		}
 		return strings.HasPrefix(path, "/v1/conversations/") ||
