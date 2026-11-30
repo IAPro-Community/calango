@@ -8,9 +8,9 @@ Issue #120. Workflow: `.github/workflows/ci-nativa.yml`. Complementa o workflow 
 
 | Runner | Obrigatório | Go | Node |
 |---|---|---|---|
-| `ubuntu-latest` | sim | 1.25.0 (versão do `go.mod`) | 22.12.0 (piso de `engines.node`) |
-| `windows-latest` | sim | 1.25.0 (versão do `go.mod`) | 22.12.0 |
-| `macos-latest` | sim | 1.25.0 (versão do `go.mod`) | 22.12.0 |
+| `ubuntu-latest` | sim | 1.26.0 (versão do `go.mod`) | 22.12.0 (piso de `engines.node`) |
+| `windows-latest` | sim | 1.26.0 (versão do `go.mod`) | 22.12.0 |
+| `macos-latest` | sim | 1.26.0 (versão do `go.mod`) | 22.12.0 |
 
 Cada plataforma é um job `Nativo <runner>` com `fail-fast: false`: uma falha não cancela as outras, e o resultado de cada sistema fica visível. O campo `obrigatoria` da matriz permite rebaixar uma plataforma para informativa (`continue-on-error`) sem mexer no gate; hoje as três são obrigatórias.
 

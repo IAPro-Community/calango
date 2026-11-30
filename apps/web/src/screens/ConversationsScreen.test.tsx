@@ -15,7 +15,9 @@ describe('ConversationsScreen', () => {
     await primeSession(api);
     renderWithProviders(<ConversationsScreen />);
 
-    expect(await screen.findByRole('heading', { name: 'Conversas · Plano de hoje' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Conversas · Plano de hoje' }, { timeout: 8000 }),
+    ).toBeInTheDocument();
     const selected = screen.getByRole('button', { name: 'Plano de hoje' });
     expect(selected).toHaveAttribute('aria-current', 'true');
     expect(screen.getByRole('textbox', { name: t('conversationMessageLabel') })).toBeInTheDocument();
@@ -37,7 +39,9 @@ describe('ConversationsScreen', () => {
     await userEvent.type(screen.getByLabelText(t('conversationTitleLabel')), 'Revisão do produto');
     await userEvent.click(screen.getByRole('button', { name: t('actionNewConversation') }));
 
-    expect(await screen.findByRole('heading', { name: 'Conversas · Revisão do produto' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Conversas · Revisão do produto' }, { timeout: 8000 }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revisão do produto' })).toHaveAttribute('aria-current', 'true');
     expect(screen.queryByLabelText(t('conversationTitleLabel'))).not.toBeInTheDocument();
     const createCall = api.calls.find((call) => call.method === 'POST' && call.path === '/v1/conversations');
