@@ -23,7 +23,7 @@ pendências abaixo são explícitas.
   daemon compara `Origin` com `Host` em toda requisição com cookie e recusa origem
   cruzada (403).
 - Não abrir a API do daemon direto na internet: o piloto usa o proxy, com o daemon
-  preso ao loopback. Se o proxy Termination happens em outra máquina, o daemon escuta
+  preso ao loopback. Se a terminação TLS acontecer em outra máquina, o daemon escuta
   no loopback e o proxy encaminha; `CALANGO_WEB=1` só é necessário quando o daemon
   escuta fora do loopback.
 

@@ -1498,12 +1498,16 @@ final class Approval {
     required this.id,
     this.runId,
     required this.agentId,
+    this.seq,
     required this.action,
     required this.target,
     this.args,
+    this.digest,
     required this.status,
     this.outcome,
     this.outcomeReason,
+    this.decidedAt,
+    this.expiresAt,
   });
 
   factory Approval.fromJson(Map<String, Object?> json) {
@@ -1511,12 +1515,16 @@ final class Approval {
       id: json['id'] as String,
       runId: json['run_id'] as String?,
       agentId: json['agent_id'] as String,
+      seq: json['seq'] as int?,
       action: json['action'] as String,
       target: json['target'] as String,
       args: json['args'] as Map<String, Object?>?,
+      digest: json['digest'] as String?,
       status: ApprovalStatus.fromJson(json['status'] as String),
       outcome: json['outcome'] == null ? null : ApprovalOutcome.fromJson(json['outcome'] as String),
       outcomeReason: json['outcome_reason'] as String?,
+      decidedAt: json['decided_at'] == null ? null : DateTime.parse(json['decided_at'] as String),
+      expiresAt: json['expires_at'] == null ? null : DateTime.parse(json['expires_at'] as String),
     );
   }
 
@@ -1526,11 +1534,18 @@ final class Approval {
 
   final String agentId;
 
+  /// Order of the request inside its run.
+  final int? seq;
+
   final String action;
 
   final String target;
 
+  /// Arguments of the action with sensitive names masked (token, secret, password, api_key, authorization, credential, private_key, session). Never the place to read a secret.
   final Map<String, Object?>? args;
+
+  /// SHA-256 of the canonical action. It identifies the exact snapshot the person approved and matches the audit entry.
+  final String? digest;
 
   final ApprovalStatus status;
 
@@ -1539,17 +1554,27 @@ final class Approval {
   /// Reason recorded with the receipt, truncated and stripped of control characters. Never a secret; empty when there is none.
   final String? outcomeReason;
 
+  /// When the decision was taken; absent while pending.
+  final DateTime? decidedAt;
+
+  /// When a pending request stops being decidable.
+  final DateTime? expiresAt;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'id': id,
       'run_id': ?runId,
       'agent_id': agentId,
+      'seq': ?seq,
       'action': action,
       'target': target,
       'args': ?args,
+      'digest': ?digest,
       'status': status.toJson(),
       'outcome': ?outcome?.toJson(),
       'outcome_reason': ?outcomeReason,
+      'decided_at': ?decidedAt?.toUtc().toIso8601String(),
+      'expires_at': ?expiresAt?.toUtc().toIso8601String(),
     };
   }
 }
