@@ -58,7 +58,8 @@ describe('App', () => {
     window.location.hash = '#/today';
     renderWithProviders(<App />);
 
-    const main = await screen.findByRole('main');
+    await screen.findByRole('heading', { name: t('webNavToday') });
+    const main = screen.getByRole('main');
     expect(await within(main).findByText(`1 ${t('navPending')}`)).toBeInTheDocument();
     await userEvent.click(within(main).getByRole('button', { name: t('navApprovals') }));
     expect(await screen.findByText('connector.write')).toBeInTheDocument();
@@ -75,7 +76,8 @@ describe('App', () => {
     window.location.hash = '#/today';
     renderWithProviders(<App />);
 
-    const main = await screen.findByRole('main');
+    await screen.findByRole('heading', { name: t('webNavToday') });
+    const main = screen.getByRole('main');
     expect(await within(main).findByText(t('webErrorServer'))).toBeInTheDocument();
     expect(within(main).queryByText(t('approvalEmpty'))).not.toBeInTheDocument();
     await userEvent.click(within(main).getByRole('button', { name: t('commonRetry') }));
