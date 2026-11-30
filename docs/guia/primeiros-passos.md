@@ -8,7 +8,7 @@ O Calango ainda não tem versão publicada. Para usar, você compila a partir do
 
 - Git.
 - Node.js 22.12 ou mais novo.
-- Go 1.23 ou mais novo (o build compila o processo `calango`).
+- Go 1.25 ou mais novo (o build compila o processo `calango`).
 - Um modelo para conversar, de um destes jeitos:
   - **Codex:** o [Codex CLI](https://github.com/openai/codex) instalado e com login feito (`codex login`);
   - **Anthropic:** uma chave da API Anthropic.
@@ -38,7 +38,7 @@ Na primeira abertura aparece **Configure seu primeiro agente**. Clique em **Cone
 - **Codex:** usa o login do Codex já feito neste computador. Para uma segunda conta Codex, o app mostra o comando de login com uma pasta própria (`CODEX_HOME=... codex login`).
 - **Anthropic:** cole a chave. Ela vai para o cofre e nunca volta para a tela.
 
-As contas ficam em **Configurações → Conexões**.
+As contas são gerenciadas na tela **Agentes**.
 
 ### Criar o primeiro agente e conversar
 
@@ -47,7 +47,7 @@ As contas ficam em **Configurações → Conexões**.
    - **Só ações sensíveis** (padrão);
    - **Confiar nas ações comuns**.
 2. Em **Conversas**, abra uma conversa com o agente e mande a primeira mensagem. Você pode parar uma resposta no meio.
-3. Quando o agente quiser fazer algo que precisa de OK, a execução fica em **Aguardando sua aprovação** e o pedido aparece em **Aprovações**. Enviar, apagar, publicar, pagar ou fazer deploy sempre espera você.
+3. Quando uma ferramenta de escrita exposta pelo gateway MCP exigir autorização, a execução fica em **Aguardando sua aprovação** e o pedido aparece em **Aprovações**. Comandos nativos do CLI não passam necessariamente por esse gateway: não considere essa proteção uma garantia de aprovação de toda ação externa. Use somente ambientes e ferramentas autorizados; veja [ADR 0021](../../DEV/ADR/0021-fronteira-execucao-harness.md).
 
 ### Outras telas
 
@@ -61,11 +61,11 @@ As contas ficam em **Configurações → Conexões**.
 
 ### Conectores MCP
 
-O Calango já roda conectores MCP e segura toda ação de escrita até você aprovar. Por enquanto eles são cadastrados pela API (`/v1/connectors` e `/v1/agents/{id}/tools` em [`api/openapi.yaml`](../../api/openapi.yaml)). Ainda não há tela para isso no app.
+O Calango já roda conectores MCP e aplica regras de autorização às ferramentas de escrita expostas por seu gateway. A fronteira dos comandos nativos e a homologação real permanecem em #113/#54/#57. Por enquanto eles são cadastrados pela API (`/v1/connectors` e `/v1/agents/{id}/tools` em [`api/openapi.yaml`](../../api/openapi.yaml)). Ainda não há tela para isso no app.
 
 ## Fases futuras
 
-- Instalador Windows assinado (fase 1, em validação) e pacotes Linux e macOS (v1.0.0).
+- Instalador Windows assinado, macOS notarizado e homologação de distribuição. Há instalador Windows interno não assinado e pacotes Linux integrados; não representam uma release pública.
 - Tela de conectores, catálogo com OAuth (v0.7.0) e assistente de criação de agentes por linguagem natural (v0.7.0).
 - Mais providers: Claude Code CLI, OpenCode e outros (v1.0.0).
 

@@ -5,7 +5,7 @@ A ideia é o nó rodar num VPS para o agente continuar trabalhando com o computa
 ## Situação hoje
 
 > [!WARNING]
-> **Exemplo, parcialmente validado.** A imagem compila e sobe, mas o desktop ainda não se conecta a um nó remoto e o celular ainda não existe. Use só para testar. `deploy/docker-compose.yml` ainda **não** funciona como está (veja [Limitações conhecidas](#limitações-conhecidas)).
+> **Fundação integrada, não uma distribuição pública homologada.** Imagens, volume e instalador com Compose/Caddy foram testados em ambiente controlado (PRs #170, #174 e #183). O desktop ainda não se conecta a um nó remoto e o celular ainda não existe. Use apenas em ambiente de teste autorizado; o acesso público e o gate do piloto Web permanecem pendentes.
 
 O que já dá para fazer:
 - rodar o nó em Docker com dados persistentes;
@@ -22,6 +22,8 @@ Na raiz do repositório:
 
 ```bash
 docker build -f deploy/Dockerfile.node -t calango/calango .
+# Alternativa com Node.js/npm para o Maestro:
+docker build -f deploy/Dockerfile.node --target maestro -t calango/calango:maestro .
 ```
 
 ### 2. Criar a chave do cofre
@@ -74,19 +76,19 @@ A porta 7317 nunca deve ficar aberta sem TLS. Dois caminhos:
 - **Proxy reverso com certificado automático** (Caddy ou Traefik). Exemplo em `deploy/Caddyfile`. Defina `CALANGO_TRUSTED_PROXIES` com o endereço do proxy; sem isso, todos os clientes atrás do proxy dividem o mesmo limite de tentativas de pareamento.
 - **Rede privada** (WireGuard ou Tailscale), sem porta pública.
 
-O acesso externo por proxy e por rede privada ainda não foi validado.
+O instalador `deploy/install.sh` gera Compose e Caddy, configura o segredo do cofre e mantém o nó sem porta publicada. A integração com TLS interno foi testada em ambiente controlado; DNS/certificados públicos e rede privada ainda exigem homologação. Veja [Deployment](../../DEV/DEPLOYMENT.md) antes de expor qualquer serviço.
 
 ## Limitações conhecidas
 
-- `deploy/docker-compose.yml` não define a chave do cofre nem `CALANGO_DATA_DIR`. Como está, o nó não sobe; com a chave, sobe, mas os dados ficam fora do volume. Use o passo a passo acima até o exemplo ser corrigido.
-- A imagem não traz Node.js nem o Codex CLI. Contas Codex e o Orquestrador Maestro não funcionam no VPS; o log mostra `maestro automatic update failed` uma vez por dia, o que é esperado nessa imagem.
+- O Compose atual define o volume, `CALANGO_DATA_DIR` e `CALANGO_VAULT_KEY_FILE`. Precisa do `.env` e do arquivo `secrets/vault.key` preparados pelo instalador, ou da configuração manual documentada em Deployment. Não publique a porta interna do nó.
+- A imagem mínima não contém Node.js/npm. A variante `maestro` contém ambos e tem instalação/atualização do Maestro testadas; nenhuma inclui o Codex CLI por padrão.
 - Backup e restauração do volume Docker ainda não foram validados. O procedimento para o nó local está em [`DEV/BACKUP_RESTORE.md`](../../DEV/BACKUP_RESTORE.md); pare o contêiner antes de copiar o volume.
 
 ## Fases futuras
 
-- Imagem multi-arquitetura e instalador para VPS (fase 3, v0.4.0).
+- Publicação e homologação externa das imagens multi-arquitetura e do instalador para VPS (#72).
 - Desktop e celular conectados ao nó remoto, execução PC/VPS/auto e replicação entre nós (fase 3).
-- Senha de administrador no primeiro acesso e pareamento por QR Code (fases 2 e 3).
+- Senha de administrador no primeiro acesso e consumo do QR Code pelo aplicativo móvel (fases 2 e 3).
 - Hospedagem gerenciada para quem não quer manter um VPS (plano pago, a definir).
 
 ## Veja também

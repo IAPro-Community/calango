@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -190,5 +191,41 @@ func TestRegisterRejectsAnUnsafeStdioCommand(t *testing.T) {
 	})
 	if !errors.Is(err, core.ErrInvalidInput) {
 		t.Fatalf("multi-line command err = %v, want invalid input", err)
+	}
+}
+
+func TestRemoteDiagnosticsDoNotExposeSecrets(t *testing.T) {
+	const secret = "synthetic-connector-secret"
+	var fail atomic.Bool
+	srv := mcp.NewServer(&mcp.Implementation{Name: "notes", Version: "1"}, nil)
+	srv.AddTool(&mcp.Tool{Name: "read_note", InputSchema: map[string]any{"type": "object"}},
+		func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok"}}}, nil
+		})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail.Load() {
+			http.Error(w, secret, http.StatusBadGateway)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+	f := newFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, err := f.svc.Register(ctx, owner, tools.NewConnector{Name: "notes", Transport: core.TransportHTTP, URL: ts.URL + "?token=" + secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.RemoteTools(ctx, c); err != nil {
+		t.Fatalf("initial list: %v", err)
+	}
+	fail.Store(true)
+	if _, err := f.svc.CallRemote(ctx, c, "read_note", nil); !errors.Is(err, tools.ErrCallFailed) || err.Error() != tools.ErrCallFailed.Error() {
+		t.Fatal("call error must be classified without remote diagnostics")
+	}
+	if _, err := f.svc.RemoteTools(ctx, c); !errors.Is(err, tools.ErrUnavailable) || err.Error() != tools.ErrUnavailable.Error() {
+		t.Fatal("discovery error must be classified without remote diagnostics")
 	}
 }
