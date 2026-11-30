@@ -41,9 +41,9 @@ O desktop rodou em Linux com Xvfb, daemon real e diretórios temporários (`HOME
 | D10 | Menu e lista de conversas | Item ativo diferenciado só por fundo `night-card` sobre `night` (cerca de 1,1:1) | 1.4.11 | Média | Corrigido: marca amarela à esquerda; `aria-current` na lista de conversas |
 | D11 | Conversas | Sem título de nível 1 e com `aside` dentro de `main` | 1.3.1, boa prática | Média | Corrigido: `h1` visualmente oculto e `div` no lugar do `aside` |
 | D12 | Uso e custos | Opções de agrupamento com identificadores da API em inglês (`agent`, `routine`...) | 3.1.2 | Baixa | Corrigido: textos traduzidos |
-| D13 | Agentes | Lista de contas renderizada vazia (`<ul>` sem itens) | boa prática | Baixa | Pendente |
+| D13 | Agentes | Lista de contas renderizada vazia (`<ul>` sem itens) | boa prática | Baixa | Corrigido: a lista só aparece com contas |
 | D14 | Várias | Botão de perigo (`clay-deep`) com 2,71:1 contra o card; o texto do botão tem 5,94:1 e identifica o controle | 1.4.11 | Baixa | Pendente, aceito por ora |
-| D15 | Uso e custos | Custos em micros sem unidade e tabela sem legenda | 1.3.1 | Baixa | Pendente |
+| D15 | Uso e custos | Custos em micros sem unidade e tabela sem legenda | 1.3.1 | Baixa | Corrigido: custos em USD no idioma da interface e `caption` com a tela e o agrupamento |
 
 Verificado sem problema: foco visível (contorno `sand` de 3 px) em todos os controles; ordem de Tab segue a ordem visual; nenhum controle sem nome acessível; os únicos diálogos são o `window.confirm` nativo da exclusão de segredo e os `select` nativos, que fecham com Esc; texto principal, texto secundário, erros e botões passam de 4,5:1.
 
@@ -55,8 +55,8 @@ Depois das correções, o axe não aponta violações em nenhuma das sete telas,
 |---|---|---|---|---|
 | S1 | Comentário de código no exemplo de IDE com 4,33:1 (`#8C7C62` sobre `#1E1810`), nos dois temas | 1.4.3 | Média | Corrigido: `#A0907A` (5,67:1) |
 | S2 | `aside` dentro da janela de demonstração, que já é `role="img"` | boa prática | Baixa | Corrigido: `div` |
-| S3 | Sem link "pular para o conteúdo"; são 7 links e 5 controles antes do conteúdo (landmarks e títulos cobrem o 2.4.1) | 2.4.1 | Baixa | Pendente |
-| S4 | Botão de tema sem estado (`aria-pressed` ou rótulo com o tema atual) | 4.1.2 | Baixa | Pendente |
+| S3 | Sem link "pular para o conteúdo"; são 7 links e 5 controles antes do conteúdo (landmarks e títulos cobrem o 2.4.1) | 2.4.1 | Baixa | Corrigido: link de pular, visível no foco, leva ao `main` |
+| S4 | Botão de tema sem estado (`aria-pressed` ou rótulo com o tema atual) | 4.1.2 | Baixa | Corrigido: "Tema escuro" com `aria-pressed`, que acompanha o tema do sistema |
 
 Verificado sem problema: `lang` muda para `pt-BR`, `en` e `es`; imagens decorativas com `alt=""` e logo final com texto alternativo traduzido; ilustrações complexas com `role="img"` e `aria-label`; foco visível em todos os elementos, sem foco dentro de `aria-hidden`; ordem de Tab lógica; demonstração com botão de pausa e respeito a `prefers-reduced-motion`; contraste AA nos temas claro e escuro, exceto S1.
 

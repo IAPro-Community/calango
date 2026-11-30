@@ -113,24 +113,26 @@ export function AgentsScreen({ client, t }: ScreenProps) {
         </Card>
         <Card title={t('accountCreate')}>
           <AccountForm onCreated={refresh} client={client} t={t} />
-          <ul className="list">
-            {accounts.map((account) => (
-              <li key={account.id}>
-                <span>{account.key}</span>
-                <span className="muted">{account.setup}</span>
-                <AccountCapacity account={account} t={t} />
-                {account.kind === 'codex' && account.label !== DEFAULT_LABEL && (
-                  <button
-                    type="button"
-                    disabled={capacityBusy !== null || account.capacity?.reason === 'monitor_disabled'}
-                    onClick={() => void refreshCapacity(account.id)}
-                  >
-                    {capacityBusy === account.id ? t('commonLoading') : t('capacityRefresh')}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+          {accounts.length > 0 && (
+            <ul className="list">
+              {accounts.map((account) => (
+                <li key={account.id}>
+                  <span>{account.key}</span>
+                  <span className="muted">{account.setup}</span>
+                  <AccountCapacity account={account} t={t} />
+                  {account.kind === 'codex' && account.label !== DEFAULT_LABEL && (
+                    <button
+                      type="button"
+                      disabled={capacityBusy !== null || account.capacity?.reason === 'monitor_disabled'}
+                      onClick={() => void refreshCapacity(account.id)}
+                    >
+                      {capacityBusy === account.id ? t('commonLoading') : t('capacityRefresh')}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       </div>
 
