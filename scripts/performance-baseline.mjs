@@ -42,7 +42,9 @@ function percentile(values, p) {
   return sorted[Math.min(sorted.length, Math.max(1, rank)) - 1];
 }
 
-// rssKB returns the peak resident memory of a process in kibibytes.
+// rssKB returns the peak resident memory of a process in kibibytes, or null
+// when the platform does not expose it. Windows has neither /proc nor ps: the
+// field is reported as null instead of failing the measurement.
 function rssKB(pid) {
   if (process.platform === 'linux') {
     try {
@@ -54,17 +56,25 @@ function rssKB(pid) {
     }
     return null;
   }
+  if (process.platform === 'win32') return null;
   const ps = spawnSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' });
+  if (ps.error || !ps.stdout) return null;
   const value = Number(ps.stdout.trim());
-  return Number.isFinite(value) ? value : null;
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+// binaryName is the daemon file name of this platform. Windows requires the
+// .exe suffix for the file to be executable.
+function binaryName() {
+  return process.platform === 'win32' ? 'calango.exe' : 'calango';
 }
 
 // buildBinary compiles the daemon with the same flags used by the release
 // image. It keeps the binary in a temporary directory.
 function buildBinary() {
   const dir = mkdtempSync(path.join(tmpdir(), 'calango-baseline-'));
-  const bin = path.join(dir, 'calango');
-  const res = spawnSync('go', ['build', '-trimpath', '-o', bin, './cmd/calango'], {
+  const bin = path.join(dir, binaryName());
+  const res = spawnSync('go', ['build', '-trimpath', '-buildvcs=false', '-o', bin, './cmd/calango'], {
     cwd: root,
     encoding: 'utf8',
     env: process.env,
@@ -93,6 +103,29 @@ async function waitHealthy(url, timeoutMs, startedAt) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   throw new Error(`daemon did not answer /healthz within ${timeoutMs} ms`);
+}
+
+// waitExit resolves when the child exits or the timeout elapses.
+function waitExit(child, timeoutMs) {
+  if (child.exitCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+// removeBestEffort deletes a temporary directory. On Windows the daemon may
+// still hold the SQLite file for a moment after it exits, and a locked file
+// must not turn a successful measurement into a failure.
+function removeBestEffort(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // The operating system will clean its own temporary directory.
+  }
 }
 
 async function main() {
@@ -133,6 +166,11 @@ async function main() {
       if (res.status !== 200) throw new Error(`/healthz answered ${res.status}`);
       latencies.push(Number(process.hrtime.bigint() - t0) / 1e6);
     }
+    const peakRssKb = rssKB(child.pid);
+    const notes = [];
+    if (peakRssKb === null) {
+      notes.push(`peak RSS is not exposed by ${process.platform}; peakRssKb is null`);
+    }
     report = {
       tool: 'scripts/performance-baseline.mjs',
       measuredAt: new Date().toISOString(),
@@ -155,16 +193,18 @@ async function main() {
         healthzSamples: samples,
         healthzP50Ms: Number(percentile(latencies, 50).toFixed(3)),
         healthzP95Ms: Number(percentile(latencies, 95).toFixed(3)),
-        peakRssKb: rssKB(child.pid),
+        peakRssKb,
       },
+      ...(notes.length > 0 ? { notes } : {}),
     };
   } catch (err) {
     child.kill('SIGKILL');
     throw new Error(`${err.message}\n${stderr.slice(0, 2000)}`);
   } finally {
     child.kill('SIGTERM');
-    rmSync(dataDir, { recursive: true, force: true });
-    if (built) rmSync(built.dir, { recursive: true, force: true });
+    await waitExit(child, 5000);
+    removeBestEffort(dataDir);
+    if (built) removeBestEffort(built.dir);
   }
 
   const json = JSON.stringify(report, null, 2);

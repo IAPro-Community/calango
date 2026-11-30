@@ -73,8 +73,11 @@ homologação de performance.
 - Limiares de regressão dependem de uma segunda medição em máquina
   controlada; até lá, o baseline serve para comparação, não como gate.
 
-## Pendência de plataforma
+## Plataformas
 
-A limpeza de descendentes do CLI nativo usa grupo de processos (POSIX). No
-Windows ela depende de job object e continua pendente de homologação na
-matriz nativa (issue #120).
+No Linux e no macOS, a limpeza de descendentes do CLI nativo usa grupo de
+processos (POSIX). No Windows ela usa um job object: o CLI nasce suspenso, é
+atribuído ao job e só então é retomado, e o cancelamento encerra o job inteiro
+(`internal/harness/process_group_windows.go`). O script mede RSS via `/proc` no
+Linux e via `ps` no macOS; no Windows a medição de RSS não é exposta e o campo
+sai como `null`, com a explicação em `notes`.
