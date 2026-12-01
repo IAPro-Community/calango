@@ -63,6 +63,7 @@ describe('TodayScreen', () => {
     expect(await screen.findByText(t('webPlanStateDone'))).toBeInTheDocument();
     expect(screen.getByText('0 8 * * *')).toBeInTheDocument();
     expect(screen.getAllByText(t('usageCostUnknown')).length).toBeGreaterThan(0);
+    expect(screen.getByText(/0[.,]0006/)).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: t('webPlanRunNow') }));
@@ -79,6 +80,7 @@ describe('TodayScreen', () => {
     renderWithProviders(<TodayScreen session={session} />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(t('webErrorServer'));
+    expect(screen.queryByText(t('usageTokensTotal'))).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: t('commonRetry') })).toBeInTheDocument();
   });
 });

@@ -13,16 +13,20 @@
 //   - latency of a trivial endpoint (/healthz): p50 and p95 over N samples;
 //   - latency of authenticated endpoints that read and write SQLite:
 //     GET /v1/agents, POST /v1/conversations and GET .../messages;
+//   - a full model turn through the Anthropic adapter against a local SSE
+//     stand-in (CALANGO_ANTHROPIC_BASE_URL, loopback-only): from POST
+//     /v1/conversations/{id}/messages to the text step on the event socket,
+//     which is the first token a client sees;
 //   - database size after those writes, and peak resident memory (RSS);
 //   - CPU time consumed by the daemon process.
 //
 // The daemon runs against a disposable data directory and a random vault key:
-// no real data, no credentials, no network provider. The scenarios stop at the
-// API and the store: a model turn would need a provider, and a fabricated
-// answer would be a number nobody can reproduce.
+// no real data, no credentials, no network provider. The stand-in server never
+// leaves the machine.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import http from 'node:http';
 import { tmpdir, cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -178,13 +182,14 @@ function removeBestEffort(dir) {
 }
 
 // apiCall performs one authenticated request and returns its latency in ms.
-async function apiCall(base, token, method, pathname, body) {
+async function apiCall(base, token, method, pathname, body, extraHeaders) {
   const t0 = process.hrtime.bigint();
   const res = await fetch(base + pathname, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(extraHeaders ?? {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
@@ -194,20 +199,134 @@ async function apiCall(base, token, method, pathname, body) {
   return { res, raw, ms };
 }
 
-// measureAPI exercises the authenticated paths that touch SQLite. Every number
-// comes from the daemon in this run; nothing is fabricated. A model turn is not
-// included: it would need a provider, and the benchmark never calls one.
+// sseStandIn answers POST /v1/messages with a Messages protocol stream: one
+// message_start with the input tokens, one text delta per chunk, one
+// message_delta with the output tokens and one message_stop. Each event is
+// flushed as it is produced, so the daemon sees them as they arrive. It binds
+// to the loopback only and accepts any API key; it never leaves the machine.
+function sseStandIn(chunks, tokensIn, tokensOut) {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      if (req.method !== 'POST' || req.url !== '/v1/messages') {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const send = (payload) => {
+        res.write(`data: ${payload}\n\n`);
+      };
+      send(`{"type":"message_start","message":{"usage":{"input_tokens":${tokensIn}}}}`);
+      for (const text of chunks) {
+        send(JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text } }));
+      }
+      send(`{"type":"message_delta","usage":{"output_tokens":${tokensOut}}}`);
+      send('{"type":"message_stop"}');
+      res.end();
+    });
+    server.listen(0, '127.0.0.1', () => {
+      resolve({
+        url: `http://127.0.0.1:${server.address().port}`,
+        close: () => new Promise((done) => server.close(done)),
+      });
+    });
+  });
+}
+
+// measureFirstTurn sends one message, follows the event socket until the run's
+// first text step and its finish arrive, and returns both latencies. The text
+// step is what a connected client sees as the first token.
+async function measureFirstTurn(base, token, conversationID) {
+  if (typeof WebSocket !== 'function') return null;
+  const url = base.replace('http', 'ws') + '/v1/events';
+  let socket;
+  try {
+    socket = new WebSocket(url, { headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    return null;
+  }
+
+  let settle;
+  let fail;
+  const done = new Promise((resolve, reject) => {
+    settle = resolve;
+    fail = reject;
+  });
+  done.catch(() => {});
+  const state = { firstTokenMs: null, runFinishedMs: null, turnStart: 0n };
+  const timer = setTimeout(() => fail(new Error('event socket timed out')), 30000);
+
+  socket.addEventListener('message', (event) => {
+    let frame;
+    try {
+      frame = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (frame.type === 'run.step' && frame.data?.kind === 'text' && state.firstTokenMs === null) {
+      state.firstTokenMs = Number(process.hrtime.bigint() - state.turnStart) / 1e6;
+    }
+    if (frame.type === 'run.finished') {
+      state.runFinishedMs = Number(process.hrtime.bigint() - state.turnStart) / 1e6;
+    }
+    if (state.firstTokenMs !== null && state.runFinishedMs !== null) settle();
+  });
+  socket.addEventListener('error', () => fail(new Error('event socket failed')));
+
+  try {
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve, { once: true });
+      socket.addEventListener('error', () => reject(new Error('event socket failed')), { once: true });
+    });
+    state.turnStart = process.hrtime.bigint();
+    const sent = await apiCall(
+      base,
+      token,
+      'POST',
+      `/v1/conversations/${conversationID}/messages`,
+      { body: 'olá' },
+      {
+        'idempotency-key': `bench-turn-${Date.now()}`,
+      },
+    );
+    if (sent.res.status !== 201) throw new Error(`POST messages answered ${sent.res.status}`);
+    await done;
+    if (state.firstTokenMs === null || state.runFinishedMs === null) {
+      throw new Error('event socket never delivered the run steps');
+    }
+    return {
+      firstTokenMs: Number(state.firstTokenMs.toFixed(3)),
+      runFinishedMs: Number(state.runFinishedMs.toFixed(3)),
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    try {
+      socket.close();
+    } catch {
+      // Already closed.
+    }
+  }
+}
+
+// measureAPI exercises the authenticated paths that touch SQLite and one full
+// model turn. Every number comes from the daemon in this run; nothing is
+// fabricated. The turn reaches a local SSE stand-in, never a provider.
 async function measureAPI(addr, token, notes) {
   const base = `http://${addr}`;
   try {
-    // One provider account is the smallest row that lets an agent exist. No
-    // credential is stored: the account is only a target for the chain.
+    // One provider account is the smallest row that lets an agent exist. The
+    // vault item is a throwaway value: the stand-in accepts any key.
     const account = await apiCall(base, token, 'POST', '/v1/provider-accounts', { kind: 'anthropic', label: 'bench' });
     if (account.res.status !== 201 && account.res.status !== 200) {
       notes.push(`provider account answered ${account.res.status}: authenticated scenarios were skipped`);
       return null;
     }
     const accountID = JSON.parse(account.raw).id;
+    const key = await apiCall(base, token, 'PUT', '/v1/vault/anthropic-bench-api-key', { value: 'bench-key' });
+    if (key.res.status !== 200 && key.res.status !== 201) {
+      notes.push(`vault item answered ${key.res.status}: the turn scenario was skipped`);
+    }
 
     const writeLatencies = [];
     const agentIDs = [];
@@ -268,6 +387,15 @@ async function measureAPI(addr, token, notes) {
     }
     const parallelLatencies = parallel.map((call) => call.ms);
 
+    // One full turn: the message goes through the queue, the gateway, the
+    // Anthropic adapter and the SSE stand-in, and the answer comes back on the
+    // event socket. The first text step is the first token a client sees.
+    let turn = null;
+    if (conversationIDs.length > 0) {
+      turn = await measureFirstTurn(base, token, conversationIDs[0]);
+      if (turn === null) notes.push('the turn scenario did not complete: first token was not measured');
+    }
+
     // Reconnection: close the event socket and open it again, measuring the new
     // handshake. The endpoint is a WebSocket; the upgrade itself is the cost.
     const reconnectMs = await measureReconnect(base, token);
@@ -291,6 +419,7 @@ async function measureAPI(addr, token, notes) {
       parallelRequests: parallel.length,
       parallelElapsedMs: Number(parallelElapsedMs.toFixed(3)),
       ...withPercentiles(parallelLatencies, 'parallel'),
+      ...(turn ?? {}),
       reconnectMs,
     };
   } catch (err) {
@@ -352,11 +481,16 @@ async function main() {
   const port = 20000 + Math.floor(Math.random() * 30000);
   const addr = `127.0.0.1:${port}`;
   const healthz = `http://${addr}/healthz`;
+  // The stand-in answers the Anthropic protocol on loopback. The daemon points
+  // at it through the loopback-only base URL override, so no provider is
+  // called and no credential leaves the machine.
+  const standIn = await sseStandIn(['olá, ', 'mundo'], 12, 7);
   const env = {
     ...process.env,
     CALANGO_ADDR: addr,
     CALANGO_DATA_DIR: dataDir,
     CALANGO_VAULT_KEY: randomBytes(32).toString('base64'),
+    CALANGO_ANTHROPIC_BASE_URL: standIn.url,
   };
 
   // print-token also creates the database with the same data directory, so the
@@ -434,6 +568,7 @@ async function main() {
   } finally {
     child.kill('SIGTERM');
     await waitExit(child, 5000);
+    await standIn.close();
     removeBestEffort(dataDir);
     if (built) removeBestEffort(built.dir);
   }
