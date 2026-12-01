@@ -111,4 +111,4 @@ O pacote `internal/conformance` delega ao SDK o vocabulário de desfecho e a
 regra de cadeia (`providers/conformance`), e o SDK é o dono da mecânica de
 processo (`providers/process`). As propostas ao SDK e o estado de cada uma
 estão em `DEV/SDK_PATCH_PROPOSALS.md`. O pin consumido segue
-`github.com/IAPro-Community/IAPro-SDK v0.0.0-20261130203255-7ff06ee54388`.
+`github.com/IAPro-Community/IAPro-SDK v0.0.0-20261201014408-028ae3a56c48`.

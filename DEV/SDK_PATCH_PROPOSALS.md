@@ -3,10 +3,13 @@
 ## Pin consumido pelo Calango
 
 ```
-github.com/IAPro-Community/IAPro-SDK v0.0.0-20261130203255-7ff06ee54388
+github.com/IAPro-Community/IAPro-SDK v0.0.0-20261201014408-028ae3a56c48
 ```
 
-- Commit: `7ff06ee54388` (PR #235 do Calango, bump do SDK).
+- Commit: `028ae3a56c48` (PR #244 do Calango, bump do SDK para a fundação
+  Git/worktrees).
+- Pin anterior: `v0.0.0-20261130203255-7ff06ee54388` (PR #235 do Calango).
+  As Propostas 1 e 2 continuam integradas e disponíveis neste pin.
 - Origem: módulo Go imutável; o fonte não é vendorizado. `third_party/iapro-sdk/`
   guarda apenas `LICENSE` e `NOTICE`, como exige o `NOTICE` do Calango.
 - O repositório `/projetos/IAPro-SDK` foi somente lido nesta execução: nada foi
@@ -16,7 +19,7 @@ github.com/IAPro-Community/IAPro-SDK v0.0.0-20261130203255-7ff06ee54388
 
 | Proposta | Situação |
 |---|---|
-| 1 — limpeza de descendentes no cancelamento | **Integrada** no pin `7ff06ee54388` (`providers/process`, `Options{ProcessGroup}`) |
+| 1 — limpeza de descendentes no cancelamento | **Integrada** desde o pin `7ff06ee54388` (`providers/process`, `Options{ProcessGroup}`), presente em `028ae3a56c48` |
 | 2 — contrato de conformidade compartilhado | **Integrada**: o SDK publica `providers/conformance`; `internal/conformance` já delega o vocabulário a ele |
 | 3 — eventos de uso monotônicos no parser de streaming | Em aberto: o host mantém a contagem monotônica no adaptador Anthropic |
 | 4 — grupo de processos para comandos que não são turno | Em aberto (abaixo) |
@@ -34,7 +37,8 @@ processos pertence à biblioteca que executa o processo.
 `v0.0.0-20261130203255-7ff06ee54388` traz `providers/process` com
 `Options{ProcessGroup: true}`: grupo de processos no POSIX e **job object**
 no Windows, com o CLI iniciado suspenso e atribuído ao job antes de ser
-retomado, o que fecha a corrida de criação de filhos.
+retomado, o que fecha a corrida de criação de filhos. O pin
+`v0.0.0-20261201014408-028ae3a56c48` mantém a mesma interface pública.
 
 O host consome a opção pública no runner de turno
 (`internal/harness/codex.go`, `Complete`) e não mantém uma segunda
@@ -89,7 +93,8 @@ adaptadores de IA e proíbe duplicar a suíte do SDK.
 `unavailable`) e a avaliação da fronteira de cadeia por
 `routing.CanAdvanceChain`. O pacote do SDK é pequeno e sem política de host.
 
-**Estado no Calango:** **integrada** no pin `7ff06ee54388`.
+**Estado no Calango:** **integrada** desde o pin `7ff06ee54388`, mantida em
+`028ae3a56c48`.
 `internal/conformance` delega o vocabulário e a decisão ao SDK
 (`sdk.Outcome`, `sdk.Evidence.FallbackAllowed`) e não reimplementa regra
 nenhuma. A suíte de adapters do host consome esse contrato; a verificação
