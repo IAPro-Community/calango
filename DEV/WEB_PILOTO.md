@@ -4,6 +4,7 @@ Escopo: o cliente Web (`apps/web`) servido pelo próprio daemon em `/web/`, na m
 da API (`/v1`). Este documento registra o que o piloto exige do ambiente, o que o servidor
 impõe hoje e o que continua bloqueado para homologação. Não é aceite de piloto: as
 pendências abaixo são explícitas.
+O passo a passo para participantes e para a equipe está em [GUIA_PILOTO_WEB.md](GUIA_PILOTO_WEB.md).
 
 ## 1. Transporte e origem
 
