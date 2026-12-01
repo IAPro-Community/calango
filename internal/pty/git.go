@@ -10,8 +10,8 @@ import (
 
 // GitSnapshot is an advisory observation, not a grant to mutate a repository.
 type GitSnapshot struct {
-	Changes     []gitops.Change    `json:"changes"`
-	Worktrees   []gitops.Worktree  `json:"worktrees"`
+	Changes     []gitops.Change     `json:"changes"`
+	Worktrees   []gitops.Worktree   `json:"worktrees"`
 	CommitDraft *gitops.CommitDraft `json:"commit_draft,omitempty"`
 }
 
