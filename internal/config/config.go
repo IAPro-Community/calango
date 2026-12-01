@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,6 +46,11 @@ type Config struct {
 	// LicensePublicKey verifies licenses in builds without an embedded key (base64 Ed25519).
 	// It is public, not a secret; release builds ignore it in favour of the embedded key.
 	LicensePublicKey string
+	// AnthropicBaseURL overrides the Anthropic API origin. Only a loopback
+	// address is accepted, so a test server can stand in for the provider
+	// without pointing the node at a third party. Empty means the production
+	// API.
+	AnthropicBaseURL string
 }
 
 // SkillRoot is one authorized skills directory. Origin is claude, codex or project.
@@ -131,6 +137,7 @@ func load(withDaemonConfig bool) (Config, error) {
 				return Config{}, fmt.Errorf("CALANGO_CAPACITY_ROUTING_ALLOWED: must be a boolean")
 			}
 		}
+		cfg.AnthropicBaseURL = os.Getenv("CALANGO_ANTHROPIC_BASE_URL")
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -254,6 +261,42 @@ func (c Config) Validate() error {
 		if _, err := license.ParsePublicKey(c.LicensePublicKey); err != nil {
 			return fmt.Errorf("CALANGO_LICENSE_PUBLIC_KEY: must be a base64 Ed25519 public key (32 bytes)")
 		}
+	}
+	if c.AnthropicBaseURL != "" {
+		if err := validateAnthropicBaseURL(c.AnthropicBaseURL); err != nil {
+			return fmt.Errorf("CALANGO_ANTHROPIC_BASE_URL: %w", err)
+		}
+	}
+	return nil
+}
+
+// validateAnthropicBaseURL accepts only a loopback origin. The override exists
+// to run the node against a local stand-in for the provider, so any address
+// that leaves the machine is refused.
+func validateAnthropicBaseURL(raw string) error {
+	if raw != strings.TrimSpace(raw) {
+		return fmt.Errorf("must not contain surrounding whitespace")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("must be a valid URL")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("must use http or https")
+	}
+	if u.Host == "" {
+		return fmt.Errorf("must be a URL with a host")
+	}
+	host := u.Hostname()
+	if host == "localhost" {
+		return nil
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return fmt.Errorf("host must be a loopback address")
+	}
+	if !addr.IsLoopback() {
+		return fmt.Errorf("host must be a loopback address")
 	}
 	return nil
 }
