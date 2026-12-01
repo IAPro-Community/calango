@@ -81,6 +81,7 @@
   "maestroTitle": "Orquestrador Maestro",
   "maestroDescription": "Isolated install. Stable V1 is checked daily; automatic updates are on by default.",
   "maestroLoginNotice": "Maestro's Codex profile lives in maestro/versions/<version>/home/.codex and requires a separate sign-in. Each installed version has its own profile; your personal login is never copied.",
+  "maestroBoundary": "Harness limits: the Codex CLI runs with a workspace-write sandbox. The CLI's native commands do not go through Calango approval; only the tools exposed over MCP do. Review the workspace before enabling autonomy.",
   "maestroVersion": "Active version",
   "maestroNotInstalled": "Not installed",
   "maestroUpdateAvailable": "Update available",

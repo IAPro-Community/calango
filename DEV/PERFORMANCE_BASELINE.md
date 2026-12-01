@@ -59,11 +59,14 @@ fake em processo. Nada vaza para a rede e nenhum token é gasto.
 ```bash
 GOCACHE=/tmp/opencode/gocache GOFLAGS=-buildvcs=false \
   go test ./internal/conversations/ -run '^$' \
-  -bench 'Benchmark(FirstToken|LongConversation|ParallelTurns)$' -benchtime=50x
+  -bench 'Benchmark(FirstToken|FirstTokenAdapter|LongConversation|ParallelTurns)$' -benchtime=50x
 ```
 
 - `BenchmarkFirstToken`: do `SendMessage` até o evento `run.step` de texto
   chegar ao assinante (é o que o cliente vê como primeiro token).
+- `BenchmarkFirstTokenAdapter`: o mesmo primeiro token, mas pelo adaptador
+  Anthropic real sobre HTTP e SSE contra um servidor local — cobre serialização
+  do pedido, leitura do stream e contagem de tokens do adaptador.
 - `BenchmarkLongConversation`: um turno depois de 100 trocas (200 mensagens
   gravadas), para que a carga do histórico apareça na medição.
 - `BenchmarkParallelTurns`: três turnos admitidos ao mesmo tempo na mesma
@@ -74,14 +77,22 @@ GOCACHE=/tmp/opencode/gocache GOFLAGS=-buildvcs=false \
   carregado.
 - `TestRecordedTokens`: garante que os tokens reportados pelo provider chegam
   ao ledger, ou seja, que o caminho medido é o que cobra.
+- `TestAdapterTokensRecorded`: o mesmo pelo adaptador Anthropic, com 12 tokens
+  de entrada e 7 de saída no stream — prova que o valor gravado é o medido, não
+  a estimativa.
 
 Números locais (50 iterações, mesma máquina e mesmo commit da medição acima):
 
 | Cenário | Valor |
 |---|---|
-| Primeiro token (evento de texto ao cliente) | 1,147 ms |
+| Primeiro token (evento de texto ao cliente) | 0,952 ms |
+| Primeiro token pelo adaptador Anthropic (HTTP + SSE) | 1,074 ms |
 | Turno em conversa longa (200 mensagens) | 1,0 ms |
 | Turno paralelo (3 simultâneos, por turno) | 1,333 ms |
+
+Os números variam entre execuções com a carga da máquina (o primeiro token
+ficou entre 0,9 ms e 1,2 ms nas execuções locais); o que fica fixo é o
+orçamento do gate, não o valor medido.
 
 ## Baseline local medido (não é homologação)
 
@@ -135,15 +146,18 @@ homologação de performance.
 ## O que ainda falta para fechar #126
 
 - **Primeiro token contra provider real:** o benchmark mede o caminho do
-  Calango com provider fake; falta a medição ponta a ponta com um provider
-  real, que exige credencial e orçamento. O daemon continua fixando
+  Calango com provider fake e, pelo adaptador Anthropic, com HTTP e SSE contra
+  um servidor local; falta a medição ponta a ponta com um provider real, que
+  exige credencial e orçamento. O daemon continua fixando
   `anthropic.DefaultBaseURL`, então apontá-lo a um servidor de teste exigiria
   uma opção de configuração com trava de loopback — não implementada.
 - **Tokens estimados:** o caminho é coberto por teste
   (`TestCallMarksEstimatedTokensAsEstimatedCost`,
-  `TestCallChargesTheEstimateWhenTheProviderReportsNothing`), e
-  `TestRecordedTokens` cobre a gravação dos tokens medidos; a estimativa não
-  tem medição de latência própria porque não muda o caminho.
+  `TestCallChargesTheEstimateWhenTheProviderReportsNothing`),
+  `TestRecordedTokens` cobre a gravação dos tokens medidos e
+  `TestAdapterTokensRecorded` prova que o gravado pelo adaptador é o medido
+  (12 de entrada e 7 de saída); a estimativa não tem medição de latência
+  própria porque não muda o caminho.
 - **Limiares de regressão em máquina controlada:** o gate local existe
   (`TestTurnLatencyBudget`), mas os limiares finos ainda dependem de uma
   segunda medição em máquina de referência. Até lá, o baseline serve para
