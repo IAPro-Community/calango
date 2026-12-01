@@ -19,4 +19,5 @@ export {
   type ThemePreference,
   useThemePreference,
 } from './theme';
+export { formatMicroUSD } from './format-cost';
 export { cn } from './utils';
