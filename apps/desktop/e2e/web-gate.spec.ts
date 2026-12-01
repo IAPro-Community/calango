@@ -1,6 +1,6 @@
 // Web gate evidence (#188): the criteria that were only covered by unit tests or by
 // manual description — reconnection without duplication, a denied approval with no side
-// effect, and the cost/history of the daily plan. The fake provider and the fake MCP
+// effect, stopping a run, and the cost/history of the daily plan. The fake provider and the fake MCP
 // server keep every value disposable; nothing here touches a real profile or provider.
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -102,10 +102,16 @@ test('web: negar aprovação não executa a ação e registra o motivo', async (
     await sendWeb(page, 'Salve uma nota [e2e:tool]');
     await expect.poll(async () => (await desktop.api<unknown[]>('GET', '/v1/approvals?status=pending')).length).toBe(1);
 
+    // The Today screen warns about the pending action and links to Approvals; the decision
+    // itself is only offered there.
     await page
       .getByRole('navigation')
-      .getByRole('button', { name: t('navApprovals'), exact: true })
+      .getByRole('button', { name: t('webNavToday'), exact: true })
       .click();
+    const main = page.getByRole('main');
+    await expect(main.getByText(`1 ${t('navPending')}`, { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(main.getByRole('button', { name: t('actionDeny'), exact: true })).toHaveCount(0);
+    await main.getByRole('button', { name: t('navApprovals'), exact: true }).click();
     await page.getByRole('button', { name: t('actionDeny'), exact: true }).click();
     await expect
       .poll(async () => {
@@ -119,6 +125,44 @@ test('web: negar aprovação não executa a ação e registra o motivo', async (
     // The receipt shows up twice on purpose — once as the status badge, once as the
     // outcome line — so the assertion accepts any of them.
     await expect(page.getByText(t('webApprovalOutcomeNotRun'), { exact: false }).first()).toBeVisible();
+  } finally {
+    await web.context.close();
+  }
+});
+
+test('web: parar uma execução encerra a run e sobrevive à recarga sem duplicar', async ({ desktop, browser }) => {
+  test.setTimeout(120_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Cancel E2E');
+    await openConversation(page, 'Cancel E2E');
+    await sendWeb(page, 'Demore bastante [e2e:slow]');
+
+    const stop = page.getByRole('button', { name: t('actionStop'), exact: true });
+    await expect(stop).toBeVisible({ timeout: 30_000 });
+    await stop.click();
+    await expect(page.getByText(t('runStopped'), { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(stop).toHaveCount(0);
+    const [conversation] = await desktop.api<{ id: string }[]>('GET', '/v1/conversations');
+    const stored = await desktop.api<{ author_kind: string }[]>('GET', `/v1/conversations/${conversation.id}/messages`);
+    expect(stored.filter((message) => message.author_kind === 'person')).toHaveLength(1);
+    expect(stored.filter((message) => message.author_kind === 'agent')).toHaveLength(0);
+
+    // A reload rebuilds the state from REST: the message is there once and no answer
+    // appears for the stopped run. The person bubble carries a screen-reader prefix, so
+    // the body is matched as a substring.
+    await page.reload();
+    await expect(page.getByRole('navigation')).toBeVisible();
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: t('navConversations'), exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Cancel E2E' }).first().click();
+    await expect(page.getByRole('log').getByText('Demore bastante [e2e:slow]', { exact: false })).toHaveCount(1);
+    await expect(page.getByRole('log').getByText(FAKE_REPLY, { exact: true })).toHaveCount(0);
   } finally {
     await web.context.close();
   }

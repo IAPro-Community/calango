@@ -14,6 +14,7 @@ Qualquer tentativa de implementar no host (Calango) uma lógica que já mora ou 
 | Limpeza de descendentes (matar processo + árvore no cancelamento) | IAPro-SDK (`providers/process/run.go`) | Consome via `process.Options{ProcessGroup: true}` / `process.RunWithOptions` (integrado no pin `7ff06ee`) |
 | Contrato de conformidade comum de adaptadores | IAPro-SDK (`providers/conformance`) | Consome o vocabulário de desfecho; não reimplementa suíte de testes |
 | Contagem de uso monotônica em parser de streaming | IAPro-SDK (adaptadores de streaming) | Consome; não reimplementa contagem |
+| Observações Git, worktrees e rascunhos de commit | IAPro-SDK (`gitops`) | Consome por `pty.Manager.ObserveGit`; mantém autorização owner/device e política de diretórios. |
 | Autorização, contabilidade durável, isolamento de processo | Calango (host) | Mantém: aprovações, vault, uso, executor de rotinas |
 | Orçamento, política de lançamento, sandbox, aprovação | Calango (host) | Mantém: gateway de aprovação, políticas de turn, execução isolada |
 | Independent Codex RPC, quota parser, version cache, identity-hint, idle freshness (do Nexus) | Nexus (removido no Nexus #243) | Nunca reimplementar no Calango |

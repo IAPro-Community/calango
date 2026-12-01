@@ -5,6 +5,7 @@
 - [Contrato obrigatório de Design System](../design.md)
 - [Matriz Figma, implementação e regressão visual](DESIGN_TRACEABILITY.md)
 - [Piloto Web: transporte, segurança e validação](WEB_PILOTO.md)
+- [Guia do piloto Web: participantes e equipe](GUIA_PILOTO_WEB.md)
 - [Plano overnight do MVP com três subagentes](OVERNIGHT_MVP.md)
 - [Sprint de convergência até 02/12/2026](SPRINT_2026-12-02.md)
 - [Ownership e integração da execução overnight](OVERNIGHT_OWNERSHIP.md)
@@ -12,6 +13,7 @@
 
 - [Ondas de entrega e sprints](ONDAS_DE_ENTREGA.md)
 - [Styleguide e catálogo executável](STYLEGUIDE.md)
+- [Aceite de custos e auditoria](COST_AUDIT_ACCEPTANCE.md)
 - [Replicar o fluxo em outro projeto](REPLICAR_FLUXO.md)
 - [Como publicar uma release](RELEASE.md)
 

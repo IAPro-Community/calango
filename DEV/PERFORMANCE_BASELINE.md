@@ -37,18 +37,68 @@ O script:
    cada um;
 8. mede **tarefas paralelas**: requisições `GET /v1/agents` simultâneas, com o
    tempo total da janela e a distribuição de latência por requisição;
-9. mede a **reconexão**: abre o WebSocket de eventos, fecha e abre de novo,
-   medindo o segundo handshake;
-10. imprime um JSON com ambiente (sistema, Node, Go, SHA do commit, CPU),
+9. mede um **turno completo**: envia uma mensagem, acompanha o WebSocket de
+   eventos e mede o instante do primeiro `run.step` de texto (o primeiro token
+   que o cliente vê) e o instante de `run.finished`. O provider é um servidor
+   local que fala o protocolo de Messages (`/v1/messages` com SSE), apontado
+   pelo daemon por `CALANGO_ANTHROPIC_BASE_URL`, que só aceita loopback.
+   A chave no cofre é um valor descartável e a resposta nunca sai da máquina;
+10. mede a **reconexão**: abre o WebSocket de eventos, fecha e abre de novo,
+    medindo o segundo handshake;
+11. imprime um JSON com ambiente (sistema, Node, Go, SHA do commit, CPU),
     hash SHA-256 do binário e todas as medições.
 
 O arquivo JSON é a evidência: ele deve ser anexado à issue junto com o
 ambiente. Medições de máquinas diferentes não são comparáveis entre si.
 
-O benchmark não chama provider: um turno de modelo exigiria credencial e
-custaria orçamento, e um número fabricado não seria reproduzível. Por isso
-o primeiro token e a conversa longa com texto do modelo continuam fora
-deste script (ver "O que ainda falta").
+O benchmark não chama provider real: isso exigiria credencial e custaria
+orçamento, e um número fabricado não seria reproduzível. O turno com provider
+fake, o primeiro token e a conversa longa são medidos pelo benchmark Go
+descrito abaixo.
+
+## Cenários de turno (benchmark Go, provider fake)
+
+`internal/conversations/bench_test.go` mede o caminho real do turno — SQLite
+em memória, gateway, ledger, eventos e serviço de conversas — com um provider
+fake em processo. Nada vaza para a rede e nenhum token é gasto.
+
+```bash
+GOCACHE=/tmp/opencode/gocache GOFLAGS=-buildvcs=false \
+  go test ./internal/conversations/ -run '^$' \
+  -bench 'Benchmark(FirstToken|FirstTokenAdapter|LongConversation|ParallelTurns)$' -benchtime=50x
+```
+
+- `BenchmarkFirstToken`: do `SendMessage` até o evento `run.step` de texto
+  chegar ao assinante (é o que o cliente vê como primeiro token).
+- `BenchmarkFirstTokenAdapter`: o mesmo primeiro token, mas pelo adaptador
+  Anthropic real sobre HTTP e SSE contra um servidor local — cobre serialização
+  do pedido, leitura do stream e contagem de tokens do adaptador.
+- `BenchmarkLongConversation`: um turno depois de 100 trocas (200 mensagens
+  gravadas), para que a carga do histórico apareça na medição.
+- `BenchmarkParallelTurns`: três turnos admitidos ao mesmo tempo na mesma
+  conversa (limite padrão de paralelismo), dividido por turno.
+- `TestTurnLatencyBudget`: gate de regressão com orçamento folgado (2 s para o
+  primeiro token e 2 s para o turno em conversa longa). O valor local é de
+  milissegundos, então o gate só dispara em travamento real, não em runner
+  carregado.
+- `TestRecordedTokens`: garante que os tokens reportados pelo provider chegam
+  ao ledger, ou seja, que o caminho medido é o que cobra.
+- `TestAdapterTokensRecorded`: o mesmo pelo adaptador Anthropic, com 12 tokens
+  de entrada e 7 de saída no stream — prova que o valor gravado é o medido, não
+  a estimativa.
+
+Números locais (50 iterações, mesma máquina e mesmo commit da medição acima):
+
+| Cenário | Valor |
+|---|---|
+| Primeiro token (evento de texto ao cliente) | 0,952 ms |
+| Primeiro token pelo adaptador Anthropic (HTTP + SSE) | 1,074 ms |
+| Turno em conversa longa (200 mensagens) | 1,0 ms |
+| Turno paralelo (3 simultâneos, por turno) | 1,333 ms |
+
+Os números variam entre execuções com a carga da máquina (o primeiro token
+ficou entre 0,9 ms e 1,2 ms nas execuções locais); o que fica fixo é o
+orçamento do gate, não o valor medido.
 
 ## Baseline local medido (não é homologação)
 
@@ -83,6 +133,21 @@ mesma máquina):
 | Latência por leitura em paralelo p50 / p95 | 18,275 ms / 21,867 ms |
 | Reconexão do WebSocket de eventos | 1,664 ms |
 
+Medição com o cenário de turno completo, sobre a `develop` no commit
+`d485c900` (10 amostras, mesma máquina):
+
+| Métrica | Valor |
+|---|---|
+| Cold start até `/healthz` | 45 ms |
+| Primeiro token no daemon (do `POST` da mensagem ao `run.step` de texto) | 10,594 ms |
+| Turno completo (`run.finished`) | 11,448 ms |
+| Latência `/healthz` p50 / p95 | 1,270 ms / 5,362 ms |
+| RSS de pico | 25.188 KiB |
+
+O primeiro token aqui é o caminho inteiro — fila do run, gateway, adaptador
+Anthropic, HTTP, SSE e WebSocket de eventos — por isso é ordens de grandeza
+maior que o benchmark Go, que mede o mesmo caminho sem HTTP nem disco.
+
 Uma medição anterior, com o go-sdk MCP v1.4.1, mediu 21.390.474 bytes, 122 ms
 de cold start, p50 0,722 ms, p95 16,585 ms e 23.212 KiB de RSS no mesmo
 ambiente: o p95 varia bastante com a carga da máquina, o que é exatamente o
@@ -101,22 +166,25 @@ homologação de performance.
 
 ## O que ainda falta para fechar #126
 
-- **Primeiro token e conversa longa com texto do modelo:** exigem um provider
-  real ou um fake no daemon. O adaptador do Anthropic aceita uma URL base
-  própria, mas o daemon fixa `anthropic.DefaultBaseURL` e não expõe uma
-  variável para apontá-la a um servidor de teste; sem isso, o cenário
-  chamaria o provider de verdade. Falta essa opção de configuração (com
-  trava de segurança: só loopback) e o cliente que mede o primeiro token.
-- **Tokens medidos e estimados:** o ledger só os preenche depois de um turno
-  real. O caminho do gateway já é coberto por teste
+- **Primeiro token contra provider real:** o caminho inteiro já é medido — no
+  benchmark Go, pelo adaptador Anthropic sobre HTTP e SSE contra um servidor
+  local, e no daemon completo com o servidor local apontado por
+  `CALANGO_ANTHROPIC_BASE_URL`. Falta a medição ponta a ponta com um provider
+  real, que exige credencial, orçamento e autorização; nada no repositório
+  pode fabricar esse número.
+- **Tokens estimados:** o caminho é coberto por teste
   (`TestCallMarksEstimatedTokensAsEstimatedCost`,
-  `TestCallChargesTheEstimateWhenTheProviderReportsNothing`), mas não por
-  medição.
-- **Limiares de regressão:** dependem de uma segunda medição em máquina
-  controlada. Até lá, o baseline serve para comparação, não como gate. Os
-  números acima são de uma máquina com muita carga externa (o load average
-  passou de 50 durante a medição), o que explica o p95 alto das leituras
-  em paralelo.
+  `TestCallChargesTheEstimateWhenTheProviderReportsNothing`),
+  `TestRecordedTokens` cobre a gravação dos tokens medidos e
+  `TestAdapterTokensRecorded` prova que o gravado pelo adaptador é o medido
+  (12 de entrada e 7 de saída); a estimativa não tem medição de latência
+  própria porque não muda o caminho.
+- **Limiares de regressão em máquina controlada:** o gate local existe
+  (`TestTurnLatencyBudget`), mas os limiares finos ainda dependem de uma
+  segunda medição em máquina de referência. Até lá, o baseline serve para
+  comparação; os números acima vêm de uma máquina com muita carga externa (o
+  load average passou de 50 durante a medição), o que explica o p95 alto das
+  leituras em paralelo.
 
 ## Plataformas
 
