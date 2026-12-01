@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"calango/internal/agents"
-	"calango/internal/anthropic"
 	"calango/internal/api"
 	"calango/internal/approvals"
 	"calango/internal/auth"
@@ -217,7 +216,7 @@ func main() {
 		OnCapacity: func(owner string, view providers.CapacityView) {
 			hub.Publish(events.Event{Type: events.TypeCapacityChanged, OwnerID: owner, Data: view})
 		},
-		AnthropicBaseURL: anthropic.DefaultBaseURL,
+		AnthropicBaseURL: cfg.AnthropicBaseURL,
 		Now:              time.Now,
 		NewID:            core.NewID,
 	})
