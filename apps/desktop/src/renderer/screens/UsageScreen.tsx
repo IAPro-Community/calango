@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { UsageQuery } from '@calango/sdk-ts';
-import { Card, Field, Input, PageHeader, Select, StatCard } from '@';
+import { Card, Field, formatMicroUSD, Input, PageHeader, Select, StatCard } from '@';
 import { usePoll } from '../usePoll';
 import type { MessageKey } from '../i18n';
 import type { ScreenProps } from './props';
@@ -23,15 +23,8 @@ function dayStart(day: string): string | undefined {
   return day === '' ? undefined : new Date(`${day}T00:00:00`).toISOString();
 }
 
-// Costs arrive in millionths of a dollar (cost_*_micros, priced in USD by the gateway).
-// Shown as currency in the interface language, with up to four decimals for small runs.
-function formatUSD(micros: number): string {
-  return new Intl.NumberFormat(document.documentElement.lang || undefined, {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
-  }).format(micros / 1_000_000);
+function formatCost(micros: number): string {
+  return formatMicroUSD(micros, document.documentElement.lang || undefined);
 }
 
 export function UsageScreen({ client, t }: ScreenProps) {
@@ -83,48 +76,57 @@ export function UsageScreen({ client, t }: ScreenProps) {
           {error}
         </p>
       )}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-sm">
-        <StatCard label={t('usageTokensTotal')} value={totals.tokens} />
-        <StatCard label={t('usageCostKnown')} value={formatUSD(totals.known)} />
-        <StatCard label={t('usageCostEstimated')} value={formatUSD(totals.estimated)} />
-        <StatCard
-          label={t('usageUnknownRows')}
-          value={totals.unknown}
-          hint={totals.unknown > 0 ? t('usageUnknownHint') : undefined}
-          hintTone="warn"
-        />
-      </div>
-      <Card title={t(GROUP_KEY[groupBy])}>
-        {rows.length === 0 ? (
-          <p className="muted">{t('usageEmpty')}</p>
-        ) : (
-          <table className="table">
-            <caption className="sr-only">{`${t('navUsage')} · ${t(GROUP_KEY[groupBy])}`}</caption>
-            <thead>
-              <tr>
-                <th>{t('usageKey')}</th>
-                <th>{t('usageTokensIn')}</th>
-                <th>{t('usageTokensOut')}</th>
-                <th>{t('usageCostKnown')}</th>
-                <th>{t('usageCostEstimated')}</th>
-                <th>{t('usageUnknownRows')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.key}>
-                  <td>{row.key === '' ? '—' : row.key}</td>
-                  <td>{row.tokens_in}</td>
-                  <td>{row.tokens_out}</td>
-                  <td>{formatUSD(row.cost_known_micros)}</td>
-                  <td>{formatUSD(row.cost_estimated_micros)}</td>
-                  <td>{row.cost_unknown_rows}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
+      {data === null && error === null && (
+        <p className="muted" aria-live="polite">
+          {t('commonLoading')}
+        </p>
+      )}
+      {data !== null && error === null && (
+        <>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-sm">
+            <StatCard label={t('usageTokensTotal')} value={totals.tokens} />
+            <StatCard label={t('usageCostKnown')} value={formatCost(totals.known)} />
+            <StatCard label={t('usageCostEstimated')} value={formatCost(totals.estimated)} />
+            <StatCard
+              label={t('usageUnknownRows')}
+              value={totals.unknown}
+              hint={totals.unknown > 0 ? t('usageUnknownHint') : undefined}
+              hintTone="warn"
+            />
+          </div>
+          <Card title={t(GROUP_KEY[groupBy])}>
+            {rows.length === 0 ? (
+              <p className="muted">{t('usageEmpty')}</p>
+            ) : (
+              <table className="table">
+                <caption className="sr-only">{`${t('navUsage')} · ${t(GROUP_KEY[groupBy])}`}</caption>
+                <thead>
+                  <tr>
+                    <th>{t('usageKey')}</th>
+                    <th>{t('usageTokensIn')}</th>
+                    <th>{t('usageTokensOut')}</th>
+                    <th>{t('usageCostKnown')}</th>
+                    <th>{t('usageCostEstimated')}</th>
+                    <th>{t('usageUnknownRows')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.key}>
+                      <td>{row.key === '' ? '—' : row.key}</td>
+                      <td>{row.tokens_in}</td>
+                      <td>{row.tokens_out}</td>
+                      <td>{formatCost(row.cost_known_micros)}</td>
+                      <td>{formatCost(row.cost_estimated_micros)}</td>
+                      <td>{row.cost_unknown_rows}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Card>
+        </>
+      )}
     </section>
   );
 }

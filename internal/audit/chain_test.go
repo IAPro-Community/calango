@@ -115,3 +115,15 @@ func TestEmptyChainVerifiesWithoutCheckpoint(t *testing.T) {
 		t.Fatalf("empty chain: got %+v, want no break", got)
 	}
 }
+
+func TestUncheckpointedAppendIsDetected(t *testing.T) {
+	records, cp := threeEntries(t)
+	stale := &Checkpoint{MaxSeq: records[1].Seq, EntryCount: 2, HeadHash: records[1].EntryHash}
+	if got := Verify(records, stale); got.FirstBreak == nil {
+		t.Fatal("accepted a valid hash chain beyond its checkpoint")
+	}
+	cp.EntryCount--
+	if got := Verify(records, cp); got.FirstBreak == nil {
+		t.Fatal("accepted an inconsistent checkpoint count")
+	}
+}
