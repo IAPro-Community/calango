@@ -37,18 +37,24 @@ O script:
    cada um;
 8. mede **tarefas paralelas**: requisições `GET /v1/agents` simultâneas, com o
    tempo total da janela e a distribuição de latência por requisição;
-9. mede a **reconexão**: abre o WebSocket de eventos, fecha e abre de novo,
-   medindo o segundo handshake;
-10. imprime um JSON com ambiente (sistema, Node, Go, SHA do commit, CPU),
+9. mede um **turno completo**: envia uma mensagem, acompanha o WebSocket de
+   eventos e mede o instante do primeiro `run.step` de texto (o primeiro token
+   que o cliente vê) e o instante de `run.finished`. O provider é um servidor
+   local que fala o protocolo de Messages (`/v1/messages` com SSE), apontado
+   pelo daemon por `CALANGO_ANTHROPIC_BASE_URL`, que só aceita loopback.
+   A chave no cofre é um valor descartável e a resposta nunca sai da máquina;
+10. mede a **reconexão**: abre o WebSocket de eventos, fecha e abre de novo,
+    medindo o segundo handshake;
+11. imprime um JSON com ambiente (sistema, Node, Go, SHA do commit, CPU),
     hash SHA-256 do binário e todas as medições.
 
 O arquivo JSON é a evidência: ele deve ser anexado à issue junto com o
 ambiente. Medições de máquinas diferentes não são comparáveis entre si.
 
-O benchmark não chama provider: um turno de modelo exigiria credencial e
-custaria orçamento, e um número fabricado não seria reproduzível. O turno
-com provider fake, o primeiro token e a conversa longa são medidos pelo
-benchmark Go descrito abaixo.
+O benchmark não chama provider real: isso exigiria credencial e custaria
+orçamento, e um número fabricado não seria reproduzível. O turno com provider
+fake, o primeiro token e a conversa longa são medidos pelo benchmark Go
+descrito abaixo.
 
 ## Cenários de turno (benchmark Go, provider fake)
 
@@ -127,6 +133,21 @@ mesma máquina):
 | Latência por leitura em paralelo p50 / p95 | 18,275 ms / 21,867 ms |
 | Reconexão do WebSocket de eventos | 1,664 ms |
 
+Medição com o cenário de turno completo, sobre a `develop` no commit
+`d485c900` (10 amostras, mesma máquina):
+
+| Métrica | Valor |
+|---|---|
+| Cold start até `/healthz` | 45 ms |
+| Primeiro token no daemon (do `POST` da mensagem ao `run.step` de texto) | 10,594 ms |
+| Turno completo (`run.finished`) | 11,448 ms |
+| Latência `/healthz` p50 / p95 | 1,270 ms / 5,362 ms |
+| RSS de pico | 25.188 KiB |
+
+O primeiro token aqui é o caminho inteiro — fila do run, gateway, adaptador
+Anthropic, HTTP, SSE e WebSocket de eventos — por isso é ordens de grandeza
+maior que o benchmark Go, que mede o mesmo caminho sem HTTP nem disco.
+
 Uma medição anterior, com o go-sdk MCP v1.4.1, mediu 21.390.474 bytes, 122 ms
 de cold start, p50 0,722 ms, p95 16,585 ms e 23.212 KiB de RSS no mesmo
 ambiente: o p95 varia bastante com a carga da máquina, o que é exatamente o
@@ -145,12 +166,12 @@ homologação de performance.
 
 ## O que ainda falta para fechar #126
 
-- **Primeiro token contra provider real:** o benchmark mede o caminho do
-  Calango com provider fake e, pelo adaptador Anthropic, com HTTP e SSE contra
-  um servidor local; falta a medição ponta a ponta com um provider real, que
-  exige credencial e orçamento. O daemon continua fixando
-  `anthropic.DefaultBaseURL`, então apontá-lo a um servidor de teste exigiria
-  uma opção de configuração com trava de loopback — não implementada.
+- **Primeiro token contra provider real:** o caminho inteiro já é medido — no
+  benchmark Go, pelo adaptador Anthropic sobre HTTP e SSE contra um servidor
+  local, e no daemon completo com o servidor local apontado por
+  `CALANGO_ANTHROPIC_BASE_URL`. Falta a medição ponta a ponta com um provider
+  real, que exige credencial, orçamento e autorização; nada no repositório
+  pode fabricar esse número.
 - **Tokens estimados:** o caminho é coberto por teste
   (`TestCallMarksEstimatedTokensAsEstimatedCost`,
   `TestCallChargesTheEstimateWhenTheProviderReportsNothing`),
