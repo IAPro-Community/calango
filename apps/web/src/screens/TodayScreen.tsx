@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { Agent, Message, Routine, RoutineOccurrence, UsageRow } from '@calango/sdk-ts';
-import { Badge, Button, Card, Field, Input, PageHeader, Select, StatCard, Textarea, cn } from '@calango/ui';
+import { Badge, Button, Card, Field, Input, PageHeader, Select, StatCard, Textarea, cn, formatMicroUSD } from '@calango/ui';
 import { webClient, type WebSession } from '../api';
 import { useConnection } from '../connection';
 import { errorKey } from '../errors';
@@ -26,11 +26,6 @@ const OCCURRENCE_TONE: Record<OccurrenceStatus, 'neutral' | 'warn' | 'ok' | 'dan
   done: 'ok',
   failed: 'danger',
 };
-
-/** microsToUSD renders the price table amounts; the node bills in USD micros. */
-function microsToUSD(micros: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' }).format(micros / 1_000_000);
-}
 
 function formatDateTime(iso: string, locale: string): string {
   const date = new Date(iso);
@@ -113,31 +108,33 @@ export function TodayScreen({ session }: { session: WebSession }) {
 
       {plan !== null && <PlanHistory client={client} routine={plan} />}
 
-      <div className="grid grid-cols-1 gap-sm sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label={t('usageTokensTotal')}
-          value={totals.tokens.toLocaleString(locale)}
-          hint={t('webPlanCostPeriod')}
-        />
-        <StatCard
-          label={t('usageCostKnown')}
-          value={microsToUSD(totals.known, locale)}
-          hint={t('webPlanCostPeriod')}
-          hintTone="ok"
-        />
-        <StatCard
-          label={t('usageCostEstimated')}
-          value={microsToUSD(totals.estimated, locale)}
-          hint={t('webPlanCostPeriod')}
-          hintTone="warn"
-        />
-        <StatCard
-          label={t('usageCostUnknown')}
-          value={totals.unknownRows.toLocaleString(locale)}
-          hint={t('usageUnknownHint')}
-          hintTone={totals.unknownRows > 0 ? 'warn' : 'ok'}
-        />
-      </div>
+      {data !== null && error === null && (
+        <div className="grid grid-cols-1 gap-sm sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard
+            label={t('usageTokensTotal')}
+            value={totals.tokens.toLocaleString(locale)}
+            hint={t('webPlanCostPeriod')}
+          />
+          <StatCard
+            label={t('usageCostKnown')}
+            value={formatMicroUSD(totals.known, locale)}
+            hint={t('webPlanCostPeriod')}
+            hintTone="ok"
+          />
+          <StatCard
+            label={t('usageCostEstimated')}
+            value={formatMicroUSD(totals.estimated, locale)}
+            hint={t('webPlanCostPeriod')}
+            hintTone="warn"
+          />
+          <StatCard
+            label={t('usageCostUnknown')}
+            value={totals.unknownRows.toLocaleString(locale)}
+            hint={t('usageUnknownHint')}
+            hintTone={totals.unknownRows > 0 ? 'warn' : 'ok'}
+          />
+        </div>
+      )}
     </section>
   );
 }

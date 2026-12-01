@@ -1518,11 +1518,13 @@ export interface components {
             key: string;
             tokens_in: number;
             tokens_out: number;
-            /** @description Sum of known and estimated costs */
+            /** @description USD micros: sum of known and estimated costs; not an invoice */
             cost_micros: number;
+            /** @description USD micros: measured tokens times configured tariff; not an invoice */
             cost_known_micros: number;
-            /** @description Sum of estimated costs; a figure, not a billed amount */
+            /** @description USD micros: estimated token cost; not a billed amount */
             cost_estimated_micros: number;
+            /** @description Number of rows without a calculable cost */
             cost_unknown_rows: number;
         };
         /**
