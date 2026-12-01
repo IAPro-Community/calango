@@ -26,6 +26,7 @@ import (
 
 	"calango/internal/agents"
 	"calango/internal/approvals"
+	"calango/internal/audit"
 	"calango/internal/auth"
 	"calango/internal/conversations"
 	"calango/internal/core"
@@ -479,8 +480,8 @@ func TestNucleusProofConversationStreamsAndRecordsUsage(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("usage rows = %+v, want one", rows)
 	}
-	if rows[0].TokensIn != 12 || rows[0].TokensOut != 7 || rows[0].CostKnownMicros == 0 || rows[0].UnknownCostRows != 0 {
-		t.Fatalf("usage row = %+v, want 12/7 tokens with a known cost", rows[0])
+	if rows[0].TokensIn != 12 || rows[0].TokensOut != 7 || rows[0].CostKnownMicros != 141 || rows[0].CostMicros != 141 || rows[0].CostEstimatedMicros != 0 || rows[0].UnknownCostRows != 0 {
+		t.Fatalf("usage row = %+v, want 12/7 tokens with 141 USD micros calculated from the synthetic tariff", rows[0])
 	}
 	if env.provider.calls.Load() != 1 {
 		t.Fatalf("provider calls = %d, want 1", env.provider.calls.Load())
@@ -586,7 +587,7 @@ func TestNucleusProofApprovalDurabilityAndDenial(t *testing.T) {
 
 	// First write: pending, then approved through the API.
 	token := proofOpenTurn(t, env, runID)
-	text, isErr := proofCallTool(t, env, token, "notes__create_note", map[string]any{"title": "prova"})
+	text, isErr := proofCallTool(t, env, token, "notes__create_note", map[string]any{"title": "audit-private-note-approved-123"})
 	if isErr || !strings.Contains(text, "still pending") {
 		t.Fatalf("pending write = %q, %v", text, isErr)
 	}
@@ -610,7 +611,7 @@ func TestNucleusProofApprovalDurabilityAndDenial(t *testing.T) {
 
 	// The raw row is a sealed envelope, never the remote content.
 	row, err := env.store.GetApprovalResult(ctx, testOwner, approved.ID)
-	if err != nil || strings.Contains(row.Ciphertext, "prova") || row.KeyVersion != 1 || row.SizeBytes == 0 {
+	if err != nil || strings.Contains(row.Ciphertext, "audit-private-note-approved-123") || row.KeyVersion != 1 || row.SizeBytes == 0 {
 		t.Fatalf("stored result = %+v, %v", row, err)
 	}
 
@@ -627,7 +628,7 @@ func TestNucleusProofApprovalDurabilityAndDenial(t *testing.T) {
 	// The same run reconnects with a new turn token and reads the stored payload.
 	resumed := proofOpenTurn(t, restarted, runID)
 	text, isErr = proofCallTool(t, restarted, resumed, "approval_result", map[string]any{"approval_id": approved.ID})
-	if isErr || text != `created {"title":"prova"}` {
+	if isErr || text != `created {"title":"audit-private-note-approved-123"}` {
 		t.Fatalf("result after restart = %q, %v", text, isErr)
 	}
 
@@ -651,7 +652,7 @@ func TestNucleusProofApprovalDurabilityAndDenial(t *testing.T) {
 	}
 
 	// Denial: a second write is refused and the connector is never called.
-	text, isErr = proofCallTool(t, restarted, resumed, "notes__create_note", map[string]any{"title": "negada"})
+	text, isErr = proofCallTool(t, restarted, resumed, "notes__create_note", map[string]any{"title": "audit-private-note-denied-456"})
 	if isErr || !strings.Contains(text, "still pending") {
 		t.Fatalf("second pending write = %q, %v", text, isErr)
 	}
@@ -674,9 +675,10 @@ func TestNucleusProofApprovalDurabilityAndDenial(t *testing.T) {
 	if !verification.OK || verification.EntriesChecked == 0 {
 		t.Fatalf("audit verification = %+v", verification)
 	}
+	verifyProofAuditExport(t, restarted, conn.ID, remote.URL, approved, denied)
 	rows := proofDecode[[]usageRow](t,
 		restarted.do(t, http.MethodGet, "/v1/usage", ""), http.StatusOK)
-	if len(rows) != 1 || rows[0].TokensIn != 12 || rows[0].TokensOut != 7 || rows[0].CostKnownMicros == 0 {
+	if len(rows) != 1 || rows[0].TokensIn != 12 || rows[0].TokensOut != 7 || rows[0].CostKnownMicros != 141 || rows[0].CostMicros != 141 || rows[0].CostEstimatedMicros != 0 {
 		t.Fatalf("usage after restart = %+v", rows)
 	}
 }
@@ -768,5 +770,87 @@ func waitProofRun(t *testing.T, env *proofEnv, id string) runDetailResponse {
 			t.Fatalf("run %s status = %s, want a final state", id, detail.Status)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// verifyProofAuditExport checks the exported chain itself, not just the verify endpoint.
+// The test connector runs on loopback with synthetic content; no external service is used.
+func verifyProofAuditExport(t *testing.T, env *proofEnv, connectorID, connectorURL string, approved, denied core.Approval) {
+	t.Helper()
+	for _, format := range []string{"jsonl", "csv"} {
+		rec := env.do(t, http.MethodGet, "/v1/audit/export?format="+format, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("audit export %s status = %d", format, rec.Code)
+		}
+		for _, forbidden := range []string{"audit-private-note-approved-123", "audit-private-note-denied-456", connectorURL, testToken} {
+			if strings.Contains(rec.Body.String(), forbidden) {
+				t.Fatalf("audit %s export contains private fixture content", format)
+			}
+		}
+		if format == "csv" {
+			for _, action := range []string{"connector.created", "connector.grant_set", "approval.requested", "approval.decided", "approval.executed"} {
+				if !strings.Contains(rec.Body.String(), action) {
+					t.Fatalf("CSV missing action %s", action)
+				}
+			}
+			continue
+		}
+		lines := strings.Split(strings.TrimSpace(rec.Body.String()), "\n")
+		var cp auditExportCheckpoint
+		if err := json.Unmarshal([]byte(lines[0]), &cp); err != nil || cp.Type != "checkpoint" {
+			t.Fatalf("invalid exported checkpoint: %v", err)
+		}
+		records := make([]audit.Record, 0, len(lines)-1)
+		actions := make(map[string][]string)
+		for _, line := range lines[1:] {
+			var entry auditExportEntry
+			if err := json.Unmarshal([]byte(line), &entry); err != nil || entry.Type != "entry" {
+				t.Fatalf("invalid exported entry: %v", err)
+			}
+			records = append(records, audit.Record{
+				Seq: entry.Seq, ID: entry.ID, PrevHash: entry.PrevHash, EntryHash: entry.EntryHash,
+				Fields: audit.Fields{
+					At: entry.At, ActorKind: entry.ActorKind, ActorID: entry.ActorID,
+					Action: entry.Action, Subject: entry.Subject, FactsJSON: string(entry.Facts),
+				},
+			})
+			actions[entry.Subject] = append(actions[entry.Subject], entry.Action)
+			if entry.Subject == approved.ID || entry.Subject == denied.ID {
+				var facts map[string]any
+				if err := json.Unmarshal(entry.Facts, &facts); err != nil {
+					t.Fatal(err)
+				}
+				for key := range facts {
+					switch key {
+					case "kind", "digest", "run_id", "decision", "remember", "outcome", "result":
+					default:
+						t.Fatalf("unexpected approval audit fact %q", key)
+					}
+				}
+				want := approved.Digest
+				if entry.Subject == denied.ID {
+					want = denied.Digest
+				}
+				if facts["digest"] != want {
+					t.Fatalf("approval audit digest missing or changed")
+				}
+			}
+		}
+		checkpoint := &audit.Checkpoint{MaxSeq: cp.MaxSeq, EntryCount: cp.EntryCount, HeadHash: cp.HeadEntryHash}
+		if got := audit.Verify(records, checkpoint); got.FirstBreak != nil || got.EntriesChecked != len(records) {
+			t.Fatalf("exported chain failed verification: %+v", got)
+		}
+		for _, expected := range []struct {
+			subject string
+			actions string
+		}{
+			{connectorID, "connector.created,connector.grant_set"},
+			{approved.ID, "approval.requested,approval.decided,approval.executed"},
+			{denied.ID, "approval.requested,approval.decided"},
+		} {
+			if got := strings.Join(actions[expected.subject], ","); got != expected.actions {
+				t.Fatalf("audit actions for %s = %q, want %q", expected.subject, got, expected.actions)
+			}
+		}
 	}
 }

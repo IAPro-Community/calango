@@ -13,6 +13,7 @@
 
 - [Ondas de entrega e sprints](ONDAS_DE_ENTREGA.md)
 - [Styleguide e catálogo executável](STYLEGUIDE.md)
+- [Aceite de custos e auditoria](COST_AUDIT_ACCEPTANCE.md)
 - [Replicar o fluxo em outro projeto](REPLICAR_FLUXO.md)
 - [Como publicar uma release](RELEASE.md)
 

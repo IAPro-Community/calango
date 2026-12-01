@@ -2189,14 +2189,16 @@ final class UsageRow {
 
   final int tokensOut;
 
-  /// Sum of known and estimated costs
+  /// USD micros: sum of known and estimated costs; not an invoice
   final int costMicros;
 
+  /// USD micros: measured tokens times configured tariff; not an invoice
   final int costKnownMicros;
 
-  /// Sum of estimated costs; a figure, not a billed amount
+  /// USD micros: estimated token cost; not a billed amount
   final int costEstimatedMicros;
 
+  /// Number of rows without a calculable cost
   final int costUnknownRows;
 
   Map<String, Object?> toJson() {

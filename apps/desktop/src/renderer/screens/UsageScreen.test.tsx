@@ -45,7 +45,7 @@ describe('UsageScreen', () => {
       />,
     );
     const table = await screen.findByRole('table', { name: `${t('navUsage')} · ${t('usageGroupAgent')}` });
-    expect(table).toHaveTextContent('$0.0123');
+    expect(table).toHaveTextContent('$0.012345');
     expect(table).toHaveTextContent('$2.50');
   });
 
@@ -74,5 +74,6 @@ describe('UsageScreen', () => {
       <UsageScreen client={fakeClient({ getUsage: async () => Promise.reject(new Error('sem ledger')) })} t={t} />,
     );
     expect(await screen.findByText('sem ledger')).toBeInTheDocument();
+    expect(screen.queryByText(t('usageTokensTotal'))).not.toBeInTheDocument();
   });
 });

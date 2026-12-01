@@ -1647,10 +1647,10 @@ components:
         key: { type: string }
         tokens_in: { type: integer }
         tokens_out: { type: integer }
-        cost_micros: { type: integer, description: "Sum of known and estimated costs" }
-        cost_known_micros: { type: integer }
-        cost_estimated_micros: { type: integer, description: "Sum of estimated costs; a figure, not a billed amount" }
-        cost_unknown_rows: { type: integer }
+        cost_micros: { type: integer, description: "USD micros: sum of known and estimated costs; not an invoice" }
+        cost_known_micros: { type: integer, description: "USD micros: measured tokens times configured tariff; not an invoice" }
+        cost_estimated_micros: { type: integer, description: "USD micros: estimated token cost; not a billed amount" }
+        cost_unknown_rows: { type: integer, description: "Number of rows without a calculable cost" }
     DeviceScope:
       type: string
       description: "full: every route. approve_only: list and decide approvals. read: GET agents and memories. Creating pairing codes and managing devices require full."
