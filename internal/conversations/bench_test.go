@@ -2,12 +2,16 @@ package conversations_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
 	"calango/internal/agents"
+	"calango/internal/anthropic"
 	"calango/internal/conversations"
 	"calango/internal/core"
 	"calango/internal/events"
@@ -211,6 +215,67 @@ func isRunFinished(ev events.Event) bool {
 	return ev.Type == events.TypeRunFinished
 }
 
+// benchSecrets answers any vault read with a fixed key, so the Anthropic
+// adapter never touches a real vault.
+type benchSecrets struct{}
+
+func (benchSecrets) Reveal(context.Context, string) (string, error) { return "bench-key", nil }
+
+// sseServer answers /v1/messages with a Messages stream of the given chunks and
+// usage, flushing each event so the client sees them as they are produced.
+func sseServer(t testing.TB, chunks []string, tokensIn, tokensOut int64) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/messages" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("content-type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		send := func(payload string) {
+			fmt.Fprintf(w, "data: %s\n\n", payload)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		send(fmt.Sprintf(`{"type":"message_start","message":{"usage":{"input_tokens":%d}}}`, tokensIn))
+		for _, text := range chunks {
+			raw, err := json.Marshal(map[string]any{
+				"type":  "content_block_delta",
+				"delta": map[string]string{"type": "text_delta", "text": text},
+			})
+			if err != nil {
+				t.Errorf("encode delta: %v", err)
+				return
+			}
+			send(string(raw))
+		}
+		send(fmt.Sprintf(`{"type":"message_delta","usage":{"output_tokens":%d}}`, tokensOut))
+		send(`{"type":"message_stop"}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// BenchmarkFirstTokenAdapter measures the same first token, but through the
+// real Anthropic adapter over HTTP and SSE against a local fake server.
+func BenchmarkFirstTokenAdapter(b *testing.B) {
+	srv := sseServer(b, []string{"olá, ", "mundo"}, 12, 7)
+	provider, err := anthropic.NewAccount(benchSecrets{}, "bench-key", srv.URL)
+	if err != nil {
+		b.Fatalf("anthropic provider: %v", err)
+	}
+	e := newBenchEnv(b, provider, 0)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		start := time.Now()
+		e.send(b, "oi")
+		at := e.await(b, isTextStep)
+		b.ReportMetric(float64(at.Sub(start).Microseconds()), "first-token-us")
+		e.await(b, isRunFinished)
+	}
+}
+
 // BenchmarkFirstToken measures the time between sending a message and the first
 // text step reaching a connected client.
 func BenchmarkFirstToken(b *testing.B) {
@@ -288,6 +353,28 @@ func TestTurnLatencyBudget(t *testing.T) {
 	e.await(t, isRunFinished)
 	if turn := time.Since(start); turn > turnBudget {
 		t.Fatalf("turn in a long conversation took %s, budget %s", turn, turnBudget)
+	}
+}
+
+// TestAdapterTokensRecorded asserts the tokens the real adapter reads from the
+// stream are the ones billed: 12 in and 7 out, not an estimate.
+func TestAdapterTokensRecorded(t *testing.T) {
+	srv := sseServer(t, []string{"ok"}, 12, 7)
+	provider, err := anthropic.NewAccount(benchSecrets{}, "bench-key", srv.URL)
+	if err != nil {
+		t.Fatalf("anthropic provider: %v", err)
+	}
+	e := newBenchEnv(t, provider, 0)
+	e.send(t, "oi")
+	e.await(t, isRunFinished)
+
+	clk := e.clk
+	total, err := e.st.MonthlyTokens(context.Background(), e.agent, clk.now().Add(-time.Hour), clk.now().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("monthly tokens: %v", err)
+	}
+	if total != 19 {
+		t.Fatalf("recorded tokens = %d, want 19 (12 in + 7 out)", total)
 	}
 }
 
