@@ -624,6 +624,7 @@ func (s *Service) execute(ctx context.Context, run core.Run) {
 			slog.Error("prepare agent reply", "run", run.ID, "err", err)
 			status, errCode = core.RunFailed, core.ErrCodeStoreError
 		case reply == nil:
+			slog.Warn("completed run has no usable reply", "run", run.ID)
 			status, errCode = core.RunFailed, core.ErrCodeProviderError
 		}
 	}

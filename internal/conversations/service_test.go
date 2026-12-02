@@ -281,8 +281,14 @@ func waitStatus(t *testing.T, e *env, runID string, want core.RunStatus) core.Ru
 		if detail.Run.Status == want {
 			return detail.Run
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("run %s status = %s, want %s", runID, detail.Run.Status, want)
+		status := detail.Run.Status
+		if status == core.RunDone || status == core.RunFailed || status == core.RunStopped || time.Now().After(deadline) {
+			kinds := make([]string, 0, len(detail.Steps))
+			for _, step := range detail.Steps {
+				kinds = append(kinds, step.Kind)
+			}
+			t.Fatalf("run %s status = %s, want %s; code=%q tokens=%d/%d steps=%v",
+				runID, status, want, detail.Run.ErrorCode, detail.Run.TokensIn, detail.Run.TokensOut, kinds)
 		}
 		time.Sleep(time.Millisecond)
 	}
