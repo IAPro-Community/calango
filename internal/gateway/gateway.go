@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/IAPro-Community/IAPro-SDK/model"
+	"github.com/IAPro-Community/IAPro-SDK/providers/process"
 )
 
 var (
@@ -176,6 +177,25 @@ type Ledger interface {
 	RecordUsage(ctx context.Context, rec Record) error
 }
 
+// UsageAttempt is non-secret evidence persisted immediately before dispatch.
+// EstimatedTokens is a reservation, never a claim of actual consumption.
+type UsageAttempt struct {
+	ID              string
+	At              time.Time
+	Caller          Caller
+	Provider        string
+	Model           string
+	EstimatedTokens int64
+}
+
+// AttemptJournal is the durable host-owned accounting boundary. Begin refuses
+// another unsettled attempt for the agent, including after restart. Settle
+// atomically writes usage and removes the matching pending attempt.
+type AttemptJournal interface {
+	BeginUsageAttempt(context.Context, UsageAttempt) error
+	SettleUsageAttempt(context.Context, Record) error
+}
+
 // ThresholdEvent reports that an agent's monthly usage crossed a threshold.
 type ThresholdEvent struct {
 	AgentID     string
@@ -201,6 +221,7 @@ type Config struct {
 // Gateway checks budgets and records usage around every model call.
 type Gateway struct {
 	ledger      Ledger
+	journal     AttemptJournal
 	providers   map[string]Provider
 	resolve     func(ctx context.Context, name string) (Provider, error)
 	prices      PriceTable
@@ -240,8 +261,10 @@ func New(cfg Config) (*Gateway, error) {
 		providers[p.Name()] = p
 	}
 
+	journal, _ := cfg.Ledger.(AttemptJournal)
 	return &Gateway{
 		ledger:        cfg.Ledger,
+		journal:       journal,
 		providers:     providers,
 		resolve:       cfg.Resolve,
 		prices:        cfg.Prices,
@@ -322,6 +345,17 @@ func (g *Gateway) Call(ctx context.Context, who Caller, req Request, stream func
 	dispatchCtx := ctx
 	if req.AdmissionContext != nil {
 		dispatchCtx = req.AdmissionContext
+	}
+	if g.journal != nil {
+		attempt := UsageAttempt{ID: recordID, At: now, Caller: who, Provider: req.Provider, Model: req.Model, EstimatedTokens: reserve}
+		if err := g.journal.BeginUsageAttempt(dispatchCtx, attempt); err != nil {
+			// Complete was never entered. The account admission can safely
+			// finish, but no fallback is allowed around the accounting gate.
+			if finishAdmission != nil {
+				err = errors.Join(err, finishAdmission(process.ErrNotDispatched))
+			}
+			return Usage{}, fmt.Errorf("%w: begin usage attempt: %w", ErrLedger, err)
+		}
 	}
 	usage, callErr := completeProvider(dispatchCtx, provider, req, stream)
 	if errors.Is(callErr, ErrProviderPanic) {
@@ -426,7 +460,11 @@ func (g *Gateway) record(ctx context.Context, agentID string, limit int64, rec R
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	if err := g.ledger.RecordUsage(ctx, rec); err != nil {
+	write := g.ledger.RecordUsage
+	if g.journal != nil {
+		write = g.journal.SettleUsageAttempt
+	}
+	if err := write(ctx, rec); err != nil {
 		// Latch under the reservation lock, before the caller releases its
 		// estimate. Retrying a possibly committed write is not safe.
 		g.ledgerBlocked[agentID] = struct{}{}
