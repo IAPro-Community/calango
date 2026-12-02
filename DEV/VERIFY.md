@@ -584,13 +584,37 @@ Adicionado `apps/desktop/e2e/visual-audit.spec.ts`: navega pelas 11 áreas Elect
 
 | Verificação | Resultado |
 |---|---|
-| `npm run desktop:e2e` | PASS; 18/18 testes, incluindo a auditoria das 11 telas em dois temas e a jornada Web nas larguras previstas |
-| `GOTOOLCHAIN=go1.26.0 npm run quality` | PASS; qualidade, contratos, licenças, Go, Desktop, Web, UI kit e builds |
-| `npm run desktop:e2e` | PASS; 18/18 testes na base atualizada de `develop` |
+| `npm run desktop:e2e` | Reportado como 18/18; não comprova isolamento do display e não deve ser usado como evidência protegida |
+| `GOTOOLCHAIN=go1.26.0 npm run quality` | PASS nesta atualização; contratos, licenças, lint, typecheck, Go, testes Desktop, Web e UI kit, e builds |
 | `npm run format:web:check` / `npm run lint:web` / `npm run test -w apps/web` | PASS; 44 testes Web |
 | `git diff --check` | PASS |
 
-Limites: o contraste automatizado cobre os pares de tokens definidos, não cada combinação arbitrária de conteúdo. A cota Figma Starter ainda impede comparar D1–D6 e aprovar paridade visual; faltam revisão humana e comparação dos screenshots contra os frames oficiais. A rodada é local, sem commit, push, PR ou atualização externa de issue/Project.
+Retificação em 02/12: os registros anteriores que citavam `npm run desktop:e2e` não
+comprovam Xvfb e ficam como históricos, sem valor de evidência de isolamento. A rodada
+protegida está registrada abaixo.
+
+Limites: o contraste automatizado cobre os pares de tokens definidos, não cada combinação arbitrária de conteúdo. A cota Figma Starter ainda impede comparar D1–D6 e aprovar paridade visual; faltam revisão humana e comparação dos screenshots contra os frames oficiais. A rodada inicial registrada nesta seção foi somente local; a atualização posterior do PR está detalhada abaixo.
+
+## 2026-12-02 — Atualização do PR #242
+
+Ambiente: worktree `204-visual-audit`, branch `fix/204-visual-audit`, atualizada a partir de
+`origin/develop` (`ec21c93`). Provider fake e perfil temporário por teste. E2E em Xvfb com
+`WAYLAND_DISPLAY`, `DISPLAY` e `XDG_RUNTIME_DIR` removidos antes de iniciar o wrapper.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run web:build` | PASS; assets Web recompilados e copiados para o daemon |
+| `npm run desktop:build` | PASS; daemon, processo principal e renderer |
+| `GOTOOLCHAIN=go1.26.0 npm run quality` | PASS; contratos, licenças, lint, typecheck, Go, testes Desktop/Web/UI e builds |
+| `PATH=/tmp/xvfb-local/usr/bin:$PATH env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_RUNTIME_DIR XDG_SESSION_TYPE=x11 ELECTRON_OZONE_PLATFORM_HINT=x11 npm run desktop:e2e:headless` | PASS; 19/19 testes, incluindo navegação Web em 320/390/768/1440 px, dark/solar, e auditoria das 11 telas Electron nos dois temas |
+
+O lint concluiu com duas sugestões informativas preexistentes em `scripts/performance-baseline.mjs`; sem falhas.
+
+A primeira tentativa local falhou apenas no teste do custo porque o daemon foi compilado
+antes do `web:build` e serviu assets embutidos antigos. Depois da sequência documentada,
+o teste isolado e a suíte completa passaram. O E2E não substitui comparação Figma nem
+aceite visual humano. A auditoria Electron usa a janela padrão; reflow Electron a 320 px
+não foi coberto.
 
 ## 2026-11-30 — Verificação final da branch de integração #204
 

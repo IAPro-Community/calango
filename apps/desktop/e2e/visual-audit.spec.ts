@@ -19,6 +19,9 @@ const screens = [
 test('visual audit: telas Electron sem overflow horizontal em dark e solar', async ({ desktop }, testInfo) => {
   const { page } = desktop;
   await onboard(page);
+  await page.getByRole('button', { name: t('navSettings'), exact: true }).click();
+  await page.getByRole('combobox', { name: t('settingsTheme') }).selectOption('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
   for (const [theme, value] of [
     ['dark', 'dark'],
@@ -28,6 +31,7 @@ test('visual audit: telas Electron sem overflow horizontal em dark e solar', asy
       await page.getByRole('button', { name: t('navSettings'), exact: true }).click();
       await page.getByRole('combobox', { name: t('settingsTheme') }).selectOption(value);
     }
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 
     for (const [slug, key] of screens) {
       await page.getByRole('button', { name: t(key), exact: true }).click();

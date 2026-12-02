@@ -37,6 +37,48 @@ async function sendWeb(page: Page, message: string) {
   await page.getByRole('button', { name: t('actionSend'), exact: true }).click();
 }
 
+async function assertResponsiveNavigation(page: Page, width: number) {
+  const navigation = page.getByRole('navigation', { name: t('webNavLabel'), exact: true });
+  const metrics = await navigation.evaluate((element) => {
+    const list = element.querySelector('ul');
+    const main = document.querySelector('main');
+    if (list === null || main === null) throw new Error('navigation list or main content is missing');
+
+    const navRect = element.getBoundingClientRect();
+    const mainRect = main.getBoundingClientRect();
+    const items = Array.from(list.children, (item) => {
+      const rect = item.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width };
+    });
+    return {
+      documentWidth: document.documentElement.scrollWidth,
+      navLeft: navRect.left,
+      navRight: navRect.right,
+      navTop: navRect.top,
+      navBottom: navRect.bottom,
+      listClientWidth: list.clientWidth,
+      listScrollWidth: list.scrollWidth,
+      mainTop: mainRect.top,
+      items,
+    };
+  });
+
+  expect(metrics.documentWidth, JSON.stringify(metrics)).toBeLessThanOrEqual(width);
+  expect(metrics.listScrollWidth, JSON.stringify(metrics)).toBeLessThanOrEqual(metrics.listClientWidth);
+  expect(metrics.items).toHaveLength(3);
+  for (const [index, item] of metrics.items.entries()) {
+    expect(item.width, `nav item ${index} has width`).toBeGreaterThan(0);
+    expect(item.left, `nav item ${index} left edge`).toBeGreaterThanOrEqual(metrics.navLeft - 1);
+    expect(item.right, `nav item ${index} right edge`).toBeLessThanOrEqual(metrics.navRight + 1);
+    expect(item.top, `nav item ${index} top edge`).toBeGreaterThanOrEqual(metrics.navTop - 1);
+    expect(item.bottom, `nav item ${index} bottom edge`).toBeLessThanOrEqual(metrics.navBottom + 1);
+  }
+
+  if (width < 1024) {
+    expect(metrics.mainTop, `main follows navigation at ${width}px`).toBeGreaterThanOrEqual(metrics.navBottom);
+  }
+}
+
 test('web: pareamento, cookie, CSRF, privilégio e revogação isolada', async ({ desktop, browser }) => {
   await onboard(desktop.page);
   const first = await webContext(browser, desktop);
@@ -118,19 +160,7 @@ test('web: rotina diária, conversa, aprovação e evidências responsivas', asy
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       for (const width of [320, 390, 768, 1440]) {
         await page.setViewportSize({ width, height: 900 });
-        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-        const navMetrics = await page
-          .getByRole('navigation')
-          .locator('ul')
-          .evaluate((nav) => ({
-            clientWidth: nav.clientWidth,
-            scrollWidth: nav.scrollWidth,
-            items: Array.from(nav.children, (item) => {
-              const rect = item.getBoundingClientRect();
-              return { left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width) };
-            }),
-          }));
-        expect(navMetrics.scrollWidth, JSON.stringify(navMetrics)).toBeLessThanOrEqual(navMetrics.clientWidth);
+        await assertResponsiveNavigation(page, width);
         await page.screenshot({ path: testInfo.outputPath(`web-${theme}-${width}.png`), fullPage: true });
       }
     }
@@ -144,19 +174,7 @@ test('web: rotina diária, conversa, aprovação e evidências responsivas', asy
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       for (const width of [320, 390, 768, 1440]) {
         await page.setViewportSize({ width, height: 900 });
-        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-        const navMetrics = await page
-          .getByRole('navigation')
-          .locator('ul')
-          .evaluate((nav) => ({
-            clientWidth: nav.clientWidth,
-            scrollWidth: nav.scrollWidth,
-            items: Array.from(nav.children, (item) => {
-              const rect = item.getBoundingClientRect();
-              return { left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width) };
-            }),
-          }));
-        expect(navMetrics.scrollWidth, JSON.stringify(navMetrics)).toBeLessThanOrEqual(navMetrics.clientWidth);
+        await assertResponsiveNavigation(page, width);
         await page.screenshot({ path: testInfo.outputPath(`web-conversations-${theme}-${width}.png`), fullPage: true });
       }
     }
