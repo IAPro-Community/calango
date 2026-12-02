@@ -50,3 +50,7 @@ ReadOnlyHint é uma declaração do servidor MCP, não prova ausência de efeito
 ## Gates restantes
 
 Fixtures: ambiente, segredo, isolamento de contas, revogação, cancelamento antes/durante output, ausência de recibo, política de fallback. **Homologação Windows do processo e descendentes: feita na matriz nativa** (`ci-nativa`, três plataformas, com `go test -race`; ver a seção de evidência acima) — falta apenas a homologação manual de hardware real. Codex/Anthropic real com orçamento explícito. Linux/macOS antes de anunciar suporte. Aprovação dos perfis, comunicação dos limites na UI e documentação pública. Sem fechamento de #113/#41 apenas por CI verde.
+
+## Falha inesperada no adapter (#113)
+
+Um panic síncrono do adapter ou do callback de streaming após a entrada em `Complete` é uma falha de despacho de resultado incerto. O gateway não registra o valor bruto do panic, contabiliza a reserva como estimativa quando não há medição, preserva a classificação conservadora de efeitos e finaliza a admissão após o ledger. A política existente de contas dedicadas mantém o fence em erros ambíguos. Não é evidência de quiescência nem autorização para fallback. O recorte não contém panics de goroutines independentes, encerramento do processo ou falhas do ledger; esses casos continuam sujeitos à reconciliação e aos limites documentados.
