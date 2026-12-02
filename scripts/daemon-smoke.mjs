@@ -205,7 +205,10 @@ async function main() {
       timeout: 30_000,
     });
     const pending = JSON.parse(pendingOut);
-    check('usage-pending devolve snapshot vazio válido', pending.version === 1 && Array.isArray(pending.attempts) && pending.attempts.length === 0);
+    check(
+      'usage-pending devolve snapshot vazio válido',
+      pending.version === 1 && Array.isArray(pending.attempts) && pending.attempts.length === 0,
+    );
     check('usage-pending não imprime token', !pendingOut.includes(token));
 
     const stopAt = Date.now();
