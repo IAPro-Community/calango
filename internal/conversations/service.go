@@ -916,6 +916,8 @@ func attemptErrorCode(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, gateway.ErrLedger):
+		return core.ErrCodeStoreError
 	case errors.Is(err, harness.ErrSignedOut):
 		return core.ErrCodeHarnessSignedOut
 	case errors.Is(err, harness.ErrModelNotSupported):

@@ -11,7 +11,15 @@ import (
 	"calango/internal/gateway"
 )
 
-type journalFixtureProvider struct{ calls int }
+type journalFixtureProvider struct {
+	calls      int
+	admissions int
+}
+
+func (p *journalFixtureProvider) Admit(context.Context, *gateway.Request) (func(error) error, error) {
+	p.admissions++
+	return func(error) error { return nil }, nil
+}
 
 func (p *journalFixtureProvider) Name() string { return "fixture" }
 
@@ -64,8 +72,8 @@ func TestUsageAttemptSurvivesRestartAndSettlementFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := gateway.Request{Provider: "fixture", Model: "m", MaxOutputTokens: 10}
-	if _, err := g.Call(ctx, pending.Caller, req, nil); !errors.Is(err, gateway.ErrLedger) || provider.calls != 0 {
-		t.Fatalf("pending attempt did not fence restart: %v", err)
+	if _, err := g.Call(ctx, pending.Caller, req, nil); !errors.Is(err, gateway.ErrLedger) || provider.calls != 0 || provider.admissions != 0 {
+		t.Fatalf("pending attempt did not fence restart before admission: %v", err)
 	}
 	if _, err := g.Call(ctx, gateway.Caller{AgentID: other}, req, nil); err != nil || provider.calls != 1 {
 		t.Fatalf("unrelated agent blocked: %v", err)
@@ -84,7 +92,7 @@ func TestUsageAttemptSurvivesRestartAndSettlementFailure(t *testing.T) {
 	if err := st.SettleUsageAttempt(ctx, invalid); err == nil {
 		t.Fatal("invalid settlement succeeded")
 	}
-	if _, err := g.Call(ctx, pending.Caller, req, nil); !errors.Is(err, gateway.ErrLedger) || provider.calls != 1 {
+	if _, err := g.Call(ctx, pending.Caller, req, nil); !errors.Is(err, gateway.ErrLedger) || provider.calls != 1 || provider.admissions != 1 {
 		t.Fatalf("failed settlement removed fence: %v", err)
 	}
 	if err := st.SettleUsageAttempt(ctx, rec); err != nil {

@@ -192,6 +192,9 @@ type UsageAttempt struct {
 // another unsettled attempt for the agent, including after restart. Settle
 // atomically writes usage and removes the matching pending attempt.
 type AttemptJournal interface {
+	// CheckUsageAttempt rejects an existing unresolved attempt before any
+	// provider account admission. Begin still atomically rechecks the fence.
+	CheckUsageAttempt(context.Context, string) error
 	BeginUsageAttempt(context.Context, UsageAttempt) error
 	SettleUsageAttempt(context.Context, Record) error
 }
@@ -419,6 +422,11 @@ func (g *Gateway) reserve(ctx context.Context, agentID string, limit, tokens int
 
 	if _, blocked := g.ledgerBlocked[agentID]; blocked {
 		return fmt.Errorf("%w: agent accounting requires reconciliation", ErrLedger)
+	}
+	if g.journal != nil {
+		if err := g.journal.CheckUsageAttempt(ctx, agentID); err != nil {
+			return fmt.Errorf("%w: check usage attempt: %w", ErrLedger, err)
+		}
 	}
 	used, err := g.ledger.MonthlyTokens(ctx, agentID, from, to)
 	if err != nil {

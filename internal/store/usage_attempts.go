@@ -12,6 +12,20 @@ import (
 
 var _ gateway.AttemptJournal = (*Store)(nil)
 
+// CheckUsageAttempt is a read-only early refusal before account admission.
+// It is not itself an admission or proof of quiescence.
+func (s *Store) CheckUsageAttempt(ctx context.Context, agentID string) error {
+	var pending bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM usage_attempts WHERE agent_id = ?)`, agentID).Scan(&pending); err != nil {
+		return fmt.Errorf("read pending usage attempt: %w", err)
+	}
+	if pending {
+		return fmt.Errorf("%w: unresolved usage attempt", gateway.ErrLedger)
+	}
+	return nil
+}
+
 // BeginUsageAttempt is the last durable gate before model dispatch. The
 // transaction serializes writers, rechecks the current budget and prevents
 // another unsettled attempt for the same agent, even in another process.
