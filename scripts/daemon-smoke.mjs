@@ -144,6 +144,21 @@ async function main() {
       CALANGO_VAULT_KEY: randomBytes(32).toString('base64'),
     };
 
+    // An inspection must not create a data directory or database, even on first use.
+    const missingEnv = { ...env, CALANGO_DATA_DIR: path.join(work, 'missing-usage-db') };
+    let missingRejected = false;
+    try {
+      await execFileAsync(binary, ['usage-pending'], { env: missingEnv, timeout: 30_000 });
+    } catch (error) {
+      missingRejected = Number.isInteger(error.code) && error.code !== 0;
+    }
+    check('usage-pending recusa banco ausente', missingRejected);
+    const missingDir = await stat(missingEnv.CALANGO_DATA_DIR).catch((error) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    check('usage-pending não cria diretório', missingDir === null);
+
     const { stdout: tokenOut } = await execFileAsync(binary, ['print-token'], { env, timeout: 30_000 });
     const token = tokenOut.trim();
     check('print-token devolve token', token.length >= 16, `${token.length} caracteres`);
@@ -176,6 +191,22 @@ async function main() {
     check('token autentica na API', authed.status === 200, `GET /v1/agents → ${authed.status}`);
     const anon = await fetch(`${baseUrl}/v1/agents`);
     check('chamada sem token é recusada', anon.status === 401, `GET /v1/agents → ${anon.status}`);
+
+    // Read the real migrated SQLite database while the daemon is serving.
+    // No credentials are needed or printed by the inspection command.
+    const inspectEnv = { ...env };
+    delete inspectEnv.CALANGO_VAULT_KEY;
+    delete inspectEnv.CALANGO_VAULT_KEY_FILE;
+    delete inspectEnv.CALANGO_VAULT_KEY_PREVIOUS;
+    delete inspectEnv.CALANGO_VAULT_KEY_PREVIOUS_FILE;
+    delete inspectEnv.CALANGO_VAULT_KEY_VERSION;
+    const { stdout: pendingOut } = await execFileAsync(binary, ['usage-pending'], {
+      env: inspectEnv,
+      timeout: 30_000,
+    });
+    const pending = JSON.parse(pendingOut);
+    check('usage-pending devolve snapshot vazio válido', pending.version === 1 && Array.isArray(pending.attempts) && pending.attempts.length === 0);
+    check('usage-pending não imprime token', !pendingOut.includes(token));
 
     const stopAt = Date.now();
     // No Windows, child.kill() usa TerminateProcess: não há SIGTERM para o daemon tratar.

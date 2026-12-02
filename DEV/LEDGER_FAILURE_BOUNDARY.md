@@ -21,3 +21,7 @@ A verificação antecipada `CheckUsageAttempt` recusa pendências antes de adqui
 ## Prova integrada do núcleo (#31)
 
 `go test ./internal/api -run TestNucleusProof -count=1` inclui o cenário `TestNucleusProofPendingUsageFencesRestart`: cria tentativa sintética, fecha/reabre o SQLite, avança para outro mês e verifica duas mensagens pela API autenticada. Ambas falham com store_error, nenhuma chama provider, nenhuma gera linha de consumo, e a pendência original permanece consultável. O relógio é controlado; isso não é uma prova de crash físico nem homologação com provider real. O teste de chain existente cobre ausência de fallback em ErrLedger.
+
+## Smoke do binário
+
+`scripts/daemon-smoke.mjs` verifica o comando `usage-pending` antes da criação do banco e contra o daemon em execução, sem fornecer as chaves do Vault. A consulta deve recusar banco ausente sem criar diretório, devolver JSON versão 1 com lista vazia em um banco novo e não imprimir o token. A prova de restart com pendência permanece no teste Go integrado; o smoke não injeta consumo nem chama provider.
