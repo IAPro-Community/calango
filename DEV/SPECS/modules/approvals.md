@@ -31,7 +31,7 @@ No sensitive action happens without a person approving it.
 - With an "always approve" rule, the same action does not generate a card, but does generate an audit entry.
 - Repeating the same normalized action and target in the same run never creates a second approval or a second effect, with or without a rule. It returns the recorded state; a terminal one is not dispatched again.
 - A pending approval past its deadline becomes `expired` with its audit entry even when nobody opens it (startup and periodic sweep).
-- A panicking executor leaves a `failed` receipt with a fixed reason and is never retried.
+- A panicking executor leaves a `failed` receipt with a fixed, unknown-outcome reason and is never retried. Both direct and background calls use the same effect boundary; raw panic values are not logged or persisted. If receipt persistence fails, the in-process fence remains until startup reconciliation.
 
 ## Status (F1-T08, partial)
 - Done: canonical action and SHA-256 digest (`internal/core/approval.go`); migration `0004_approvals.sql` (snapshot columns, status and outcome change once, `approval_rules`); store (`internal/store/approvals.go`); service `internal/approvals` (request, decide, execute, sweep, "always allow" rules, 24 h expiry enforced in `Decide` and `Sweep`).
