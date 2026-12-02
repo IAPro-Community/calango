@@ -61,7 +61,7 @@ describe('TodayScreen', () => {
 
     expect(await screen.findByRole('button', { name: t('webPlanRunNow') })).toBeInTheDocument();
     expect(await screen.findByText(t('webPlanStateDone'))).toBeInTheDocument();
-    expect(screen.getByText('0 8 * * *')).toBeInTheDocument();
+    expect(screen.getByText('08:00')).toBeInTheDocument();
     expect(screen.getAllByText(t('usageCostUnknown')).length).toBeGreaterThan(0);
     expect(screen.getByText(/0[.,]0006/)).toBeInTheDocument();
 
