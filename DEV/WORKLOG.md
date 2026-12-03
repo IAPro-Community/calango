@@ -325,3 +325,20 @@
 - Dois defeitos de runtime achados na sondagem de navegador real (Chrome headless contra o binário): o `LocaleProvider` não era montado no entrypoint (página em branco por `useI18n must be used inside LocaleProvider`) e o build embutia fonte como `data:` URI, bloqueada pelo `font-src 'self'`. Ambos corrigidos, com teste de regressão.
 - Verificação: `npm run quality` (QUALITY_EXIT=0), `npm run web:build`, `npm run test -w apps/web` (40 testes), `npm run test -w packages/ui` (39), `npm run test:main -w apps/desktop` (42), `go test ./internal/api ./internal/webui -count=1`, `go test ./... -count=1`, `npm run typecheck`. Sondagem em navegador real: login 201, WebSocket same-origin abriu, `POST /v1/agents` 403, `POST /v1/routines` 404, logout sem CSRF 403, `theme-boot.js` 200 `text/javascript`.
 - Pendente: aceite visual de #175 (screenshots 390/768/1440 nos dois temas), TLS do piloto, provider real e E2E de navegador (#187/#188).
+
+## 2026-11-30 — Auditoria visual e responsividade (#204)
+
+- Na worktree `204-visual-audit`, criei a branch local `fix/204-visual-audit` a partir do `origin/develop` atual.
+- Corrigi a navegação Web em 320 px: os itens agora quebram em linhas e “Aprovações” não fica cortado. Ampliei a regressão responsiva para 320/390/768/1440 em dark/solar.
+- Acrescentei auditoria E2E das 11 áreas Desktop nos dois temas, com capturas e asserções de overflow da página/conteúdo. As capturas são evidência, não baseline de design aprovada.
+- `npm run desktop:e2e`: 18/18 foi reportado sem comprovação do display virtual; a evidência foi substituída pela rodada protegida de 02/12 abaixo. `GOTOOLCHAIN=go1.26.0 npm run quality`: resultado reportado na rodada anterior; testes Web: 44/44; lint, formatação e `git diff --check` passaram naquela rodada. Testes de contraste WCAG AA existentes passaram dentro dos pares cobertos.
+- Continuam pendentes: comparação Figma D1–D6 por limitação da cota Starter, revisão visual humana, revisão/integração da branch e homologações externas. Nenhum commit, push ou PR nesta rodada.
+
+## 2026-12-02 — Atualização do PR #242
+
+- Atualizei a worktree existente do PR até seu head remoto e incorporei `origin/develop` em `ec21c93`; sem conflito. Preservei as demais worktrees.
+- Reforcei o E2E Web para garantir que os três itens de navegação ficam dentro do nav e que, abaixo do breakpoint `lg`, o conteúdo começa depois da navegação. A seleção de tema dark agora é explícita antes da auditoria Electron.
+- Documentei a sequência correta de build dos assets Web antes do daemon. A primeira execução sem `web:build` usou artefatos embutidos antigos e falhou em um teste de custo; após reconstrução, o teste isolado e a suíte completa passaram.
+- `npm run web:build`: PASS; `npm run desktop:build`: PASS; E2E protegido pelo wrapper headless com Xvfb: 19/19.
+- `GOTOOLCHAIN=go1.26.0 npm run quality`: PASS após a atualização; lint apresentou duas sugestões informativas preexistentes em `scripts/performance-baseline.mjs`, sem falhas.
+- Pendente: revisão visual humana e frames Figma D1–D6; validação real em Windows/leitor de tela por Kyo pertence à #48; branch permanece draft até revisão/aceite.
