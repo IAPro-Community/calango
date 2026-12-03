@@ -6,6 +6,7 @@
 // The last prompt line with an "[e2e:...]" marker picks the behaviour, so each test
 // uses its own conversation:
 //   contains "[e2e:slow]" -> waits until it is killed (used to test cancellation)
+//   contains "[e2e:fail]" -> exits non-zero to simulate a provider failure
 //   contains "[e2e:tool]" -> calls the granted create_note tool through the turn's MCP
 //                            endpoint, waits for the approval and reports the result
 //   anything else         -> replies FAKE_REPLY
@@ -53,6 +54,9 @@ function emitReply(text) {
 if (lastLine.includes('[e2e:slow]')) {
   // Stays busy until the daemon stops the run and kills this process.
   setInterval(() => {}, 1_000);
+} else if (lastLine.includes('[e2e:fail]')) {
+  process.stderr.write('fake codex: simulated provider failure\n');
+  process.exit(1);
 } else if (lastLine.includes('[e2e:tool]')) {
   const result = await callNoteTool();
   emitReply(`Ferramenta respondeu: ${result}`);
