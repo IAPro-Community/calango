@@ -6,9 +6,16 @@ Issue #119. Os testes abrem o app desktop compilado (`apps/desktop/dist`) com o 
 
 ```bash
 npm ci
+npm run web:build
 npm run desktop:build
 npm run desktop:e2e:headless
 ```
+
+`web:build` gera os assets atuais e os copia para `internal/webui/assets`, que o daemon
+embute no binário. O build do Desktop, sozinho, pode reutilizar assets Web locais antigos
+e produzir um E2E que não representa o código-fonte atual. Em máquina local, confirme que
+`xvfb-run` está disponível antes de usar `desktop:e2e:headless`; hoje o script avisa e cai
+na sessão gráfica quando o wrapper não está instalado.
 
 Sem `xvfb-run`, o Electron abre janelas na sessão gráfica atual. A CI roda o job
 `desktop-e2e` em `ubuntu-latest` com Xvfb. Use `npm run desktop:e2e` só quando quiser

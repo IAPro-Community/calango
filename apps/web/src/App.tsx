@@ -211,7 +211,7 @@ function Authenticated({ session, onLogout }: { session: WebSession; onLogout: (
       <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-md px-md py-md lg:flex-row lg:gap-lg lg:px-lg">
         <aside className="flex w-full shrink-0 flex-col gap-sm lg:w-[208px]">
           <nav aria-label={t('webNavLabel')}>
-            <ul className="m-0 flex list-none gap-2xs overflow-x-auto p-0 lg:flex-col lg:overflow-visible">
+            <ul className="m-0 flex flex-wrap list-none gap-2xs overflow-visible p-0 lg:flex-col">
               <li>
                 <NavItem
                   className="w-auto shrink-0 lg:w-full"

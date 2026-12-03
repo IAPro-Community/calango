@@ -574,6 +574,48 @@ Ambiente: worktree `calango-wt/204-web-design-parity`, branch `feat/204-web-desi
 
 Não verificado: screenshots reais do fluxo de conversas nos seis pares de tema/largura, telas D2–D6, baseline visual aprovada, isolamento entre participantes, TLS e gates externos. A tentativa de E2E deixou diagnóstico em `apps/desktop/e2e-results/`.
 
+## 2026-11-30 — Auditoria visual ampla Web/Desktop (#204)
+
+Ambiente: worktree isolada `204-visual-audit`, branch `fix/204-visual-audit`, baseada no `origin/develop` atual. Fixtures e perfil Electron descartáveis; nenhuma conta, credencial ou provider real.
+
+Achado corrigido: em Web a 320 px, a navegação horizontal escondia parte do item “Aprovações”. A lista agora quebra em linhas em telas estreitas. O teste responsivo cobre 320, 390, 768 e 1440 px em dark/solar e verifica que a navegação e a página não criam overflow horizontal.
+
+Adicionado `apps/desktop/e2e/visual-audit.spec.ts`: navega pelas 11 áreas Electron em dark e solar, captura evidências e falha se página/conteúdo excederem a largura útil. As capturas são evidência de revisão, não baseline aprovada. Os testes de contraste WCAG AA do kit e do renderer permanecem aprovados: texto comum ≥4,5:1 e bordas/foco ≥3:1 nos pares cobertos.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run desktop:e2e` | Reportado como 18/18; não comprova isolamento do display e não deve ser usado como evidência protegida |
+| `GOTOOLCHAIN=go1.26.0 npm run quality` | PASS nesta atualização; contratos, licenças, lint, typecheck, Go, testes Desktop, Web e UI kit, e builds |
+| `npm run format:web:check` / `npm run lint:web` / `npm run test -w apps/web` | PASS; 44 testes Web |
+| `git diff --check` | PASS |
+
+Retificação em 02/12: os registros anteriores que citavam `npm run desktop:e2e` não
+comprovam Xvfb e ficam como históricos, sem valor de evidência de isolamento. A rodada
+protegida está registrada abaixo.
+
+Limites: o contraste automatizado cobre os pares de tokens definidos, não cada combinação arbitrária de conteúdo. A cota Figma Starter ainda impede comparar D1–D6 e aprovar paridade visual; faltam revisão humana e comparação dos screenshots contra os frames oficiais. A rodada inicial registrada nesta seção foi somente local; a atualização posterior do PR está detalhada abaixo.
+
+## 2026-12-02 — Atualização do PR #242
+
+Ambiente: worktree `204-visual-audit`, branch `fix/204-visual-audit`, atualizada a partir de
+`origin/develop` (`ec21c93`). Provider fake e perfil temporário por teste. E2E em Xvfb com
+`WAYLAND_DISPLAY`, `DISPLAY` e `XDG_RUNTIME_DIR` removidos antes de iniciar o wrapper.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run web:build` | PASS; assets Web recompilados e copiados para o daemon |
+| `npm run desktop:build` | PASS; daemon, processo principal e renderer |
+| `GOTOOLCHAIN=go1.26.0 npm run quality` | PASS; contratos, licenças, lint, typecheck, Go, testes Desktop/Web/UI e builds |
+| `PATH=/tmp/xvfb-local/usr/bin:$PATH env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_RUNTIME_DIR XDG_SESSION_TYPE=x11 ELECTRON_OZONE_PLATFORM_HINT=x11 npm run desktop:e2e:headless` | PASS; 19/19 testes, incluindo navegação Web em 320/390/768/1440 px, dark/solar, e auditoria das 11 telas Electron nos dois temas |
+
+O lint concluiu com duas sugestões informativas preexistentes em `scripts/performance-baseline.mjs`; sem falhas.
+
+A primeira tentativa local falhou apenas no teste do custo porque o daemon foi compilado
+antes do `web:build` e serviu assets embutidos antigos. Depois da sequência documentada,
+o teste isolado e a suíte completa passaram. O E2E não substitui comparação Figma nem
+aceite visual humano. A auditoria Electron usa a janela padrão; reflow Electron a 320 px
+não foi coberto.
+
 ## 2026-11-30 — Verificação final da branch de integração #204
 
 Ambiente: `feat/204-web-design-parity-ready`, sincronizada com `origin/develop` (`ebbbe29`), Linux; conta/provider e diretórios descartáveis nos testes E2E.
