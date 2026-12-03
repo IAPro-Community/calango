@@ -2,7 +2,7 @@
 // manual description — reconnection without duplication, a denied approval with no side
 // effect, stopping a run, and the cost/history of the daily plan. The fake provider and the fake MCP
 // server keep every value disposable; nothing here touches a real profile or provider.
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Browser, Page } from '@playwright/test';
 import { expect, FAKE_REPLY, fixturesDir, onboard, t, test, type Desktop } from './app';
@@ -233,6 +233,82 @@ test('web: plano diário mostra histórico e custo depois de executar', async ({
         return rows.reduce((total, row) => total + row.tokens_in, 0);
       })
       .toBeGreaterThan(0);
+  } finally {
+    await web.context.close();
+  }
+});
+
+test('web: aprovar ação externa executa a ferramenta uma única vez e registra recibo', async ({
+  desktop,
+  browser,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Approve E2E');
+    const effects = testInfo.outputPath('approve-effects.txt');
+    mkdirSync(path.dirname(effects), { recursive: true });
+    const [agent] = await desktop.api<{ id: string }[]>('GET', '/v1/agents');
+    const connector = await desktop.api<{ id: string }>('POST', '/v1/connectors', {
+      name: 'notas',
+      transport: 'stdio',
+      command: process.execPath,
+      args: [path.join(fixturesDir, 'fake-mcp.mjs'), effects],
+    });
+    await desktop.api('PUT', `/v1/agents/${agent.id}/tools/${connector.id}`, { access: 'write' });
+
+    await openConversation(page, 'Approve E2E');
+    await sendWeb(page, 'Salve uma nota [e2e:tool]');
+    await expect.poll(async () => (await desktop.api<unknown[]>('GET', '/v1/approvals?status=pending')).length).toBe(1);
+
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: t('navApprovals'), exact: true })
+      .click();
+    await page.getByRole('button', { name: t('actionApprove'), exact: true }).click();
+    await expect
+      .poll(async () => {
+        const [approved] = await desktop.api<{ outcome: string }[]>('GET', '/v1/approvals?status=approved');
+        return approved?.outcome;
+      })
+      .toBe('completed');
+    expect(existsSync(effects)).toBe(true);
+    expect(readFileSync(effects, 'utf8').trim().split('\n')).toHaveLength(1);
+    await expect(page.getByText(t('webApprovalOutcomeCompleted'), { exact: false }).first()).toBeVisible();
+  } finally {
+    await web.context.close();
+  }
+});
+
+test('web: pausar e retomar o plano diário persiste após recarga', async ({ desktop, browser }) => {
+  test.setTimeout(120_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Pause E2E');
+    await page.getByLabel(t('routinePrompt')).fill('Rotina pausável do gate');
+    await page.getByRole('button', { name: t('webPlanCreate'), exact: true }).click();
+
+    await page.getByRole('button', { name: t('routinePause'), exact: true }).click();
+    await expect(page.getByText(t('routinePaused'), { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: t('routineResume'), exact: true })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('navigation')).toBeVisible();
+    await expect(page.getByText(t('routinePaused'), { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: t('routineResume'), exact: true }).click();
+    await expect(page.getByText(t('routineActive'), { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: t('routinePause'), exact: true })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('navigation')).toBeVisible();
+    await expect(page.getByText(t('routineActive'), { exact: true })).toBeVisible();
   } finally {
     await web.context.close();
   }
