@@ -51,6 +51,25 @@ function timeOfDay(iso: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(date);
 }
 
+/** cronToTime extracts "HH:MM" from a daily cron "M H * * *". */
+function cronToTime(schedule: string): string {
+  const parts = schedule.split(' ');
+  if (parts.length < 2) return schedule;
+  const h = Number.parseInt(parts[1], 10);
+  const m = Number.parseInt(parts[0], 10);
+  if (Number.isNaN(h) || Number.isNaN(m)) return schedule;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/** timeToCron converts "HH:MM" to a daily cron "M H * * *". */
+function timeToCron(time: string): string {
+  const [hs, ms] = time.split(':');
+  const h = Number.parseInt(hs, 10);
+  const m = Number.parseInt(ms, 10);
+  if (Number.isNaN(h) || Number.isNaN(m)) return time;
+  return `${m} ${h} * * *`;
+}
+
 export function TodayScreen({ session }: { session: WebSession }) {
   const { t, locale } = useI18n();
   const { epoch } = useConnection();
@@ -291,6 +310,7 @@ function PlanCard({
   const [pending, setPending] = useState<'run' | 'pause' | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [queued, setQueued] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   async function runNow() {
     setActionError(null);
@@ -331,40 +351,133 @@ function PlanCard({
         </div>
       }
     >
-      <dl className="m-0 grid grid-cols-1 gap-xs sm:grid-cols-2">
-        <div className="flex flex-col">
-          <dt className="font-mono text-[11px] tracking-[0.08em] text-ink-soft uppercase">{t('routineNextRun')}</dt>
-          <dd className="m-0 font-body text-[14px] leading-5 text-ink">
-            {routine.next_run_at === ''
-              ? '—'
-              : `${timeOfDay(routine.next_run_at, locale)} · ${formatDateTime(routine.next_run_at, locale)}`}
-          </dd>
-        </div>
-        <div className="flex flex-col">
-          <dt className="font-mono text-[11px] tracking-[0.08em] text-ink-soft uppercase">{t('routineSchedule')}</dt>
-          <dd className="m-0 font-mono text-[13px] leading-5 text-ink">{routine.schedule}</dd>
-        </div>
-      </dl>
-      <div className="flex flex-wrap items-center gap-xs">
-        <Button onClick={() => void runNow()} disabled={pending !== null}>
-          {pending === 'run' ? t('webPlanRunning') : t('webPlanRunNow')}
-        </Button>
-        <Button variant="ghost" onClick={() => void toggle()} disabled={pending !== null}>
-          {routine.paused ? t('routineResume') : t('routinePause')}
-        </Button>
-      </div>
-      {queued && (
-        <output className="m-0 block font-body text-[12.5px] leading-[18px] text-moss-text" aria-live="polite">
-          {t('webPlanQueued')}
-        </output>
+      {editing ? (
+        <PlanEditForm
+          client={client}
+          routine={routine}
+          onSaved={() => {
+            setEditing(false);
+            onChanged();
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        <>
+          <dl className="m-0 grid grid-cols-1 gap-xs sm:grid-cols-2">
+            <div className="flex flex-col">
+              <dt className="font-mono text-[11px] tracking-[0.08em] text-ink-soft uppercase">{t('routineNextRun')}</dt>
+              <dd className="m-0 font-body text-[14px] leading-5 text-ink">
+                {routine.next_run_at === ''
+                  ? '—'
+                  : `${timeOfDay(routine.next_run_at, locale)} · ${formatDateTime(routine.next_run_at, locale)}`}
+              </dd>
+            </div>
+            <div className="flex flex-col">
+              <dt className="font-mono text-[11px] tracking-[0.08em] text-ink-soft uppercase">
+                {t('routineSchedule')}
+              </dt>
+              <dd className="m-0 font-body text-[14px] leading-5 text-ink">{cronToTime(routine.schedule)}</dd>
+            </div>
+          </dl>
+          <div className="flex flex-wrap items-center gap-xs">
+            <Button onClick={() => void runNow()} disabled={pending !== null}>
+              {pending === 'run' ? t('webPlanRunning') : t('webPlanRunNow')}
+            </Button>
+            <Button variant="ghost" onClick={() => void toggle()} disabled={pending !== null}>
+              {routine.paused ? t('routineResume') : t('routinePause')}
+            </Button>
+            <Button variant="ghost" onClick={() => setEditing(true)} disabled={pending !== null}>
+              {t('webPlanEdit')}
+            </Button>
+          </div>
+          {queued && (
+            <output className="m-0 block font-body text-[12.5px] leading-[18px] text-moss-text" aria-live="polite">
+              {t('webPlanQueued')}
+            </output>
+          )}
+          {actionError !== null && (
+            <p className="m-0 font-body text-[13px] leading-[18px] text-danger-text" role="alert">
+              {t(errorKey(actionError))}
+            </p>
+          )}
+          {routine.conversation_id !== undefined && (
+            <LastPlan client={client} conversationId={routine.conversation_id} />
+          )}
+        </>
       )}
-      {actionError !== null && (
+    </Card>
+  );
+}
+
+function PlanEditForm({
+  client,
+  routine,
+  onSaved,
+  onCancel,
+}: {
+  client: ReturnType<typeof webClient>;
+  routine: Routine;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const [time, setTime] = useState(() => cronToTime(routine.schedule));
+  const [prompt, setPrompt] = useState(routine.prompt);
+  const [notifyOn, setNotifyOn] = useState<'always' | 'news' | 'failure'>(
+    (routine.notify_on as 'always' | 'news' | 'failure') ?? 'failure',
+  );
+  const [pending, setPending] = useState(false);
+  const [formError, setFormError] = useState<unknown>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    setFormError(null);
+    const schedule = timeToCron(time);
+    setPending(true);
+    try {
+      await client.updateRoutine(routine.id, {
+        schedule,
+        prompt: prompt.trim() === '' ? routine.prompt : prompt.trim(),
+        notify_on: notifyOn,
+      });
+      onSaved();
+    } catch (err) {
+      setFormError(err);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <form className="flex flex-col gap-sm" onSubmit={(event) => void submit(event)}>
+      <Field label={t('webPlanTimeLabel')} hint={t('webPlanTimeHint')}>
+        <Input type="time" value={time} onChange={(event) => setTime(event.target.value)} required />
+      </Field>
+      <Field label={t('routineNotify')}>
+        <Select value={notifyOn} onChange={(event) => setNotifyOn(event.target.value as 'always' | 'news' | 'failure')}>
+          <option value="news">{t('notifyNews')}</option>
+          <option value="always">{t('notifyAlways')}</option>
+          <option value="failure">{t('notifyFailure')}</option>
+        </Select>
+      </Field>
+      <Field label={t('routinePrompt')} hint={t('webPlanPromptHint')}>
+        <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={4} />
+      </Field>
+      {formError !== null && (
         <p className="m-0 font-body text-[13px] leading-[18px] text-danger-text" role="alert">
-          {t(errorKey(actionError))}
+          {t(errorKey(formError))}
         </p>
       )}
-      {routine.conversation_id !== undefined && <LastPlan client={client} conversationId={routine.conversation_id} />}
-    </Card>
+      <div className="flex flex-wrap gap-xs">
+        <Button type="submit" variant="postit" disabled={pending}>
+          {t('webPlanSaveChanges')}
+        </Button>
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
+          {t('webPlanCancelEdit')}
+        </Button>
+      </div>
+    </form>
   );
 }
 
