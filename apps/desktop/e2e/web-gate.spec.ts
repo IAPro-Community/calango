@@ -313,3 +313,50 @@ test('web: pausar e retomar o plano diário persiste após recarga', async ({ de
     await web.context.close();
   }
 });
+
+test('web: falha do provider exibe estado de erro na conversa e permite recuperar', async ({ desktop, browser }) => {
+  test.setTimeout(150_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Failure Conv E2E');
+    await openConversation(page, 'Failure Conv E2E');
+    await sendWeb(page, 'Simule falha [e2e:fail]');
+    await expect(page.getByText(t('runFailed'), { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(t('webRunErrorProviderError'), { exact: true })).toBeVisible();
+
+    await sendWeb(page, 'Tente novamente sem falha');
+    await expect(page.getByRole('log').getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await web.context.close();
+  }
+});
+
+test('web: plano diário registra falha e recupera após edição', async ({ desktop, browser }) => {
+  test.setTimeout(150_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Failure Plan E2E');
+    await page.getByLabel(t('routinePrompt')).fill('Plano com falha [e2e:fail]');
+    await page.getByRole('button', { name: t('webPlanCreate'), exact: true }).click();
+    await page.getByRole('button', { name: t('webPlanRunNow'), exact: true }).click();
+
+    const history = page.locator('section').filter({ has: page.getByRole('heading', { name: t('webPlanHistory') }) });
+    await expect(history.getByText(t('webPlanStateFailed'), { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+
+    await page.getByRole('button', { name: t('webPlanEdit'), exact: true }).click();
+    await page.getByLabel(t('routinePrompt')).fill('Plano recuperado');
+    await page.getByRole('button', { name: t('webPlanSaveChanges'), exact: true }).click();
+    await page.getByRole('button', { name: t('webPlanRunNow'), exact: true }).click();
+
+    await expect(page.getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 35_000 });
+    await expect(history.getByText(t('webPlanStateDone'), { exact: true })).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await web.context.close();
+  }
+});

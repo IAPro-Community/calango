@@ -4,7 +4,7 @@ import { Badge, Button, Card, Field, Input, PageHeader, Select, Textarea, cn } f
 import type { BadgeProps } from '@calango/ui';
 import { webClient } from '../api';
 import { useConnection, useStreamEvents } from '../connection';
-import { applyRunFrame, isMessage, isRun, upsertMessage } from '../events';
+import { isMessage, isRun, upsertMessage } from '../events';
 import { errorKey } from '../errors';
 import { useI18n, type MessageKey } from '../i18n';
 import { useResource } from '../useResource';
@@ -287,7 +287,7 @@ function ConversationThread({ conversationId }: { conversationId: string }) {
       client
         .getRun(run.id)
         .then((detail) => {
-          if (alive) setRun((current) => applyRunFrame(detail, current ?? detail) ?? detail);
+          if (alive) setRun(detail);
         })
         .catch(() => {
           // The run frame or the next poll recovers the state.
