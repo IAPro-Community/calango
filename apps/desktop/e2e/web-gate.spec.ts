@@ -168,6 +168,44 @@ test('web: parar uma execução encerra a run e sobrevive à recarga sem duplica
   }
 });
 
+test('web: editar horário da rotina diária persiste e exibe horário amigável', async ({ desktop, browser }) => {
+  test.setTimeout(60_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Edit Routine E2E');
+    // Create the daily plan routine at 08:00.
+    await page.getByRole('button', { name: t('webPlanCreate'), exact: true }).click();
+    await expect(page.getByRole('button', { name: t('webPlanRunNow'), exact: true })).toBeVisible({ timeout: 15_000 });
+
+    // The schedule is displayed as a human-readable time, not raw cron.
+    await expect(page.getByText('08:00', { exact: true })).toBeVisible();
+
+    // Open the edit form, change the time to 09:30 and save.
+    await page.getByRole('button', { name: t('webPlanEdit'), exact: true }).click();
+    const timeInput = page.getByLabel(t('webPlanTimeLabel'));
+    await timeInput.fill('09:30');
+    await page.getByRole('button', { name: t('webPlanSaveChanges'), exact: true }).click();
+
+    // After saving, the card shows the new time and hides the form.
+    await expect(page.getByText('09:30', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: t('webPlanSaveChanges'), exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: t('webPlanRunNow'), exact: true })).toBeVisible();
+
+    // The daemon persisted the new schedule.
+    await expect
+      .poll(async () => {
+        const [routine] = await desktop.api<{ schedule: string }[]>('GET', '/v1/routines');
+        return routine?.schedule;
+      })
+      .toBe('30 9 * * *');
+  } finally {
+    await web.context.close();
+  }
+});
+
 test('web: plano diário mostra histórico e custo depois de executar', async ({ desktop, browser }) => {
   test.setTimeout(120_000);
   await onboard(desktop.page);
