@@ -28,3 +28,7 @@ A cadeia SHA-256 e checkpoint são verificados no mesmo snapshot; sequência fin
 - `npm run contracts:check`, `npm run test:renderer -w apps/desktop`, `npm run web:test`, `npm run ui:test`, `npm run quality`.
 
 Ainda não homologado: tabela comercial aprovada, sessão real, comparação com cobrança do provider, transporte remoto, revisão humana. Não fechar #60/#61 por testes sintéticos.
+
+### Recorte adicional: pareamento e revogação
+
+`go test ./internal/api -run TestDeviceAuditLifecycleDoesNotExportCredentials -count=1` verifica eventos de pareamento e revogação pela API local, atores e fatos permitidos, ausência de eventos de sucesso duplicados em replay/revogação repetida e ausência de códigos, tokens e digests nas duas exportações. Não substitui o aceite de ações remotas após #65.
