@@ -33,6 +33,9 @@ var (
 	// transport failure, HTTP 429 or 5xx, or a stream that broke. Adapters wrap
 	// it; the caller decides whether output had already reached the client.
 	ErrUnavailable = errors.New("gateway: provider unavailable")
+	// ErrProviderPanic means dispatch began but the adapter or its stream
+	// callback panicked. Effects and actual consumption are uncertain.
+	ErrProviderPanic = errors.New("gateway: provider execution interrupted; outcome unknown")
 )
 
 // maxOutputTokensPerCall bounds MaxOutputTokens so budget arithmetic cannot overflow.
@@ -315,7 +318,11 @@ func (g *Gateway) Call(ctx context.Context, who Caller, req Request, stream func
 	if req.AdmissionContext != nil {
 		dispatchCtx = req.AdmissionContext
 	}
-	usage, callErr := provider.Complete(dispatchCtx, req, stream)
+	usage, callErr := completeProvider(dispatchCtx, provider, req, stream)
+	if errors.Is(callErr, ErrProviderPanic) {
+		// A broken adapter cannot establish its advertised effect guarantees.
+		effects = true
+	}
 	switch {
 	case usage.TokensIn < 0 || usage.TokensOut < 0:
 		callErr = errors.Join(callErr, fmt.Errorf("gateway: provider %s reported negative tokens", provider.Name()))
@@ -345,6 +352,19 @@ func (g *Gateway) Call(ctx context.Context, who Caller, req Request, stream func
 		return usage, &attemptError{err: fmt.Errorf("gateway: call %s/%s: %w", req.Provider, req.Model, err), effects: effects}
 	}
 	return usage, nil
+}
+
+// completeProvider contains a panic from the adapter or the streaming sink at
+// the dispatch boundary. Do not expose the panic value: it may contain
+// credentials or private model output. The normal accounting and admission
+// finalization path must still run; a panic is not proof of quiescence.
+func completeProvider(ctx context.Context, provider Provider, req Request, stream func(Chunk)) (usage Usage, err error) {
+	defer func() {
+		if recover() != nil {
+			usage, err = Usage{}, ErrProviderPanic
+		}
+	}()
+	return provider.Complete(ctx, req, stream)
 }
 
 // reserve checks that tokens fit in the agent's remaining monthly budget,
