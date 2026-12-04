@@ -408,7 +408,7 @@ func (g *Gateway) remember(t turn) mcp.ToolHandler {
 }
 
 // approvalResult only reads a receipt and its stored payload under the active turn's
-// authority. It never dispatches the connector and never consumes the payload.
+// authority. It never dispatches the connector; a retained payload is consumed once.
 func (g *Gateway) approvalResult(t turn) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var in struct {
@@ -429,7 +429,7 @@ func (g *Gateway) approvalResult(t turn) mcp.ToolHandler {
 		if !ok || !bound || g.checkGrant(ctx, t.ownerID, t.agentID, connID, false) != nil {
 			return errorResult("approval unavailable in this run"), nil
 		}
-		if res, done := g.settled(ctx, t.ownerID, ap); done {
+		if res, done := g.settled(ctx, t, ap); done {
 			return res, nil
 		}
 		return unsettledResult(ap), nil
@@ -467,7 +467,7 @@ func (g *Gateway) callWithApproval(ctx context.Context, t turn, conn core.Connec
 		// Keep the run waiting until its last concurrent approval call stops waiting.
 		defer g.beginWait(context.WithoutCancel(ctx), t.runID)()
 	}
-	res := g.await(ctx, t.ownerID, ap.ID)
+	res := g.await(ctx, t, ap.ID)
 	if !created && ap.Status != core.ApprovalPending {
 		return withDedupeNotice(res, ap)
 	}
@@ -487,18 +487,18 @@ func withDedupeNotice(res *mcp.CallToolResult, ap core.Approval) *mcp.CallToolRe
 	return out
 }
 
-func (g *Gateway) await(ctx context.Context, ownerID, approvalID string) *mcp.CallToolResult {
+func (g *Gateway) await(ctx context.Context, t turn, approvalID string) *mcp.CallToolResult {
 	timer := time.NewTimer(g.window)
 	defer timer.Stop()
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 	for {
-		ap, err := g.cfg.Approvals.Get(ctx, ownerID, approvalID)
+		ap, err := g.cfg.Approvals.Get(ctx, t.ownerID, approvalID)
 		if err != nil {
 			g.logger.Warn("mcp approval not read", "approval", approvalID, "err", err)
 			return errorResult("could not read the approval; do not repeat the call automatically")
 		}
-		if res, done := g.settled(ctx, ownerID, ap); done {
+		if res, done := g.settled(ctx, t, ap); done {
 			return res
 		}
 		select {
@@ -552,7 +552,7 @@ func (g *Gateway) moveRun(ctx context.Context, runID string, from, to core.RunSt
 // settled maps an approval to a tool result once it can no longer change. A completed
 // action reads its sealed payload from durable storage, so a reconnected turn or a
 // restarted daemon can still see it without repeating the write.
-func (g *Gateway) settled(ctx context.Context, ownerID string, ap core.Approval) (*mcp.CallToolResult, bool) {
+func (g *Gateway) settled(ctx context.Context, t turn, ap core.Approval) (*mcp.CallToolResult, bool) {
 	switch ap.Status {
 	case core.ApprovalDenied:
 		return textResult("The person denied this action. Do not retry it."), true
@@ -563,7 +563,16 @@ func (g *Gateway) settled(ctx context.Context, ownerID string, ap core.Approval)
 		case "":
 			return nil, false
 		case core.OutcomeCompleted:
-			res, state := g.storedResult(ctx, ownerID, ap.ID)
+			// The original waiting call may outlive its grant. Apply the same
+			// current authority check as approval_result before consuming.
+			// Revocation cannot undo a dispatched effect, but it must prevent
+			// delivery when it is already visible at this boundary.
+			_, rest, ok := strings.Cut(ap.Action.Target, "/")
+			connID, _, bound := strings.Cut(rest, "/")
+			if ap.AgentID != t.agentID || !ok || !bound || g.checkGrant(ctx, t.ownerID, t.agentID, connID, false) != nil {
+				return errorResult("approval unavailable in this run"), true
+			}
+			res, state := g.storedResult(ctx, t.ownerID, ap.ID)
 			switch state {
 			case resultAvailable:
 				return res, true

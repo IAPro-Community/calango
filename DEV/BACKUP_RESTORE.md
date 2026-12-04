@@ -67,3 +67,7 @@ tar -C "$DATA_DIR" -xf "$BACKUP"
 ## Verification boundary
 
 `internal/store/backup_restore_test.go` creates a database at the previous migration version, snapshots it while closed, applies the pending migration, restores the snapshot, and verifies the record survives when the current binary reapplies that migration. It does **not** execute a previous released binary or validate a real OS keyring backup. Those platform-specific rollback checks remain release gates.
+
+### Encrypted vault snapshot fixture
+
+`TestOfflineVaultSnapshotRestoreAndRewrap` exercises the SQLite store and the vault service together: an offline snapshot containing a synthetic encrypted value, restoration into a separate directory, rejection of an incorrect historical key, rewrap to the current key, reopening without the historical key, audit-chain verification and a check for plaintext in the closed database files. This is a regression test with synthetic in-memory master keys, not a claim of native OS keyring recovery or cross-release binary compatibility. The previous-release binary and native keyring remain manual acceptance gates (#63).

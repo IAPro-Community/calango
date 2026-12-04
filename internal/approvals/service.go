@@ -138,7 +138,7 @@ func (s *Service) dispatch(ownerID string, a core.Approval) {
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				slog.Error("approved action panicked", "approval", a.ID, "panic", fmt.Sprint(r))
+				slog.Error("approval dispatch panicked", "approval", a.ID)
 				s.recordPanic(a.ID)
 			}
 		}()
@@ -332,7 +332,7 @@ func (s *Service) ExecuteReceipt(ctx context.Context, ownerID, id string, presen
 	s.executing[id] = struct{}{}
 	s.mu.Unlock()
 
-	receipt, runErr := run(ctx, a.Action)
+	receipt, runErr, panicked := invokeExecutor(ctx, a.Action, run)
 
 	// Keep the execution fenced until its receipt is durably stored. If
 	// recording fails, startup reconciliation must mark the outcome unknown;
@@ -353,9 +353,13 @@ func (s *Service) ExecuteReceipt(ctx context.Context, ownerID, id string, presen
 	} else {
 		reason = receipt.Reason
 	}
-	ev, evErr := s.event(id, s.now(), "approval.executed", map[string]any{
+	facts := map[string]any{
 		"outcome": string(outcome), "digest": a.Digest, "result": resultStatus,
-	})
+	}
+	if panicked {
+		facts["panic"] = true
+	}
+	ev, evErr := s.event(id, s.now(), "approval.executed", facts)
 	if evErr != nil {
 		s.mu.Unlock()
 		return core.Approval{}, evErr
@@ -371,6 +375,23 @@ func (s *Service) ExecuteReceipt(ctx context.Context, ownerID, id string, presen
 		return core.Approval{}, fmt.Errorf("record receipt for approval %s: %w", id, persistErr)
 	}
 	return s.repo.GetApproval(ctx, ownerID, id)
+}
+
+// invokeExecutor contains panics at the effect boundary, including direct
+// ExecuteReceipt callers. Never format the recovered value: it may contain
+// connector payloads or credentials. The normal receipt path keeps the fence
+// until the failed/unknown outcome has been persisted.
+func invokeExecutor(ctx context.Context, action core.Action, run func(context.Context, core.Action) (Receipt, error)) (receipt Receipt, err error, panicked bool) {
+	returned := false
+	defer func() {
+		if !returned {
+			_ = recover()
+			receipt, err, panicked = Receipt{}, errors.New(panicReason), true
+		}
+	}()
+	receipt, err = run(ctx, action)
+	returned = true
+	return receipt, err, false
 }
 
 // refuseLocked audits a refused execution and opens a new request for the presented

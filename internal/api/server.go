@@ -194,7 +194,8 @@ func principalOf(ctx context.Context) principal {
 }
 
 // authenticate resolves the bearer token to a principal. The local token is compared in
-// constant time and acts with full scope. Any other token must belong to an active device.
+// constant time and acts with full scope. Any other token must belong to an active
+// device of the configured owner.
 func (h *handler) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -221,7 +222,7 @@ func (h *handler) authenticate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(withPrincipal(r.Context(), principal{h.deviceID, core.ScopeFull})))
 			return
 		}
-		d, err := h.devices.Authenticate(r.Context(), token)
+		d, err := h.devices.AuthenticateForOwner(r.Context(), h.ownerID, token)
 		if err != nil {
 			if sess != nil {
 				// The device behind the session was revoked: end the session with it.
