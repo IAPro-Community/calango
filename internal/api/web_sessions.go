@@ -274,6 +274,26 @@ func (s *webSessionStore) lookup(sid string) (*webSession, bool) {
 	return sess, true
 }
 
+// active checks a previously authenticated session without extending its idle
+// lifetime. A background stream is not user activity.
+func (s *webSessionStore) active(sess *webSession) bool {
+	now := s.now()
+	s.mu.Lock()
+	current, ok := s.sessions[sess.digest]
+	if !ok || current != sess {
+		s.mu.Unlock()
+		return false
+	}
+	if now.After(sess.expiresAt) || now.Sub(sess.lastSeen) > s.idle {
+		delete(s.sessions, sess.digest)
+		s.mu.Unlock()
+		s.notify([]string{sess.deviceID})
+		return false
+	}
+	s.mu.Unlock()
+	return true
+}
+
 // remove ends one session by logout and revokes its device.
 func (s *webSessionStore) remove(sid string) {
 	if sid == "" {

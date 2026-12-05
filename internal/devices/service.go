@@ -124,6 +124,21 @@ func (s *Service) Pair(ctx context.Context, code, name, platform string) (Paired
 // Authenticate returns the active device that owns token and records the access. An
 // empty, unknown or revoked token is core.ErrUnauthorized.
 func (s *Service) Authenticate(ctx context.Context, token string) (core.Device, error) {
+	d, err := s.CheckToken(ctx, token)
+	if err != nil {
+		return core.Device{}, err
+	}
+	at := s.now()
+	if err := s.repo.TouchDevice(ctx, d.ID, at); err != nil {
+		return core.Device{}, err
+	}
+	d.LastSeenAt = at
+	return d, nil
+}
+
+// CheckToken validates a device credential without recording activity. Long-lived
+// streams use it to enforce revocation without keeping an idle session alive.
+func (s *Service) CheckToken(ctx context.Context, token string) (core.Device, error) {
 	if token == "" {
 		return core.Device{}, fmt.Errorf("%w: missing token", core.ErrUnauthorized)
 	}
@@ -137,11 +152,6 @@ func (s *Service) Authenticate(ctx context.Context, token string) (core.Device, 
 	if !d.Active() {
 		return core.Device{}, fmt.Errorf("%w: device revoked", core.ErrUnauthorized)
 	}
-	at := s.now()
-	if err := s.repo.TouchDevice(ctx, d.ID, at); err != nil {
-		return core.Device{}, err
-	}
-	d.LastSeenAt = at
 	return d, nil
 }
 
