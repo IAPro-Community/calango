@@ -235,14 +235,14 @@ func (s *Store) PostponeOccurrence(ctx context.Context, id string, until, now ti
 	return requireTransition(res, "occurrence "+id)
 }
 
-// FinishOccurrence stores the outcome of a running occurrence. It only applies while the
-// occurrence is still running, so a stale worker cannot overwrite a newer result.
+// FinishOccurrence stores the outcome only for the currently claimed attempt.
+// The attempt number fences a stale worker after recovery has reclaimed the same row.
 func (s *Store) FinishOccurrence(ctx context.Context, o core.Occurrence) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs SET
 		status = ?, run_id = ?, had_news = ?, last_error = ?, next_attempt_at = ?, updated_at = ?
-		WHERE id = ? AND status = 'running'`,
+		WHERE id = ? AND status = 'running' AND attempt = ?`,
 		string(o.Status), nullIfEmpty(o.RunID), nullBool(o.HadNews), o.LastError,
-		o.NextAttemptAt.UTC().Format(usageTimeLayout), o.UpdatedAt.UTC().Format(usageTimeLayout), o.ID)
+		o.NextAttemptAt.UTC().Format(usageTimeLayout), o.UpdatedAt.UTC().Format(usageTimeLayout), o.ID, o.Attempt)
 	if err != nil {
 		return fmt.Errorf("finish occurrence %s: %w", o.ID, err)
 	}
