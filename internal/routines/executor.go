@@ -17,9 +17,9 @@ type Chat interface {
 	WaitRun(ctx context.Context, ownerID, runID string) (conversations.RunDetail, error)
 }
 
-// ErrRecoveryUncertain marks an interrupted delivery that cannot be proven
-// complete. It must not automatically dispatch a fresh model call.
-var ErrRecoveryUncertain = errors.New("interrupted routine requires reconciliation")
+// ErrRecoveryUncertain marks an admitted or interrupted delivery whose outcome
+// cannot be proven complete. It must not automatically dispatch a fresh call.
+var ErrRecoveryUncertain = errors.New("routine execution requires reconciliation")
 
 type recoveryChat interface {
 	RecoverRunByKey(ctx context.Context, ownerID, agentID, conversationID, key string) (core.Run, error)
@@ -57,12 +57,24 @@ func (x *ChatExecutor) Execute(ctx context.Context, r core.Routine, o core.Occur
 
 	key := fmt.Sprintf("%s#%d", o.OccurrenceID, o.Attempt)
 	_, run, err := x.chat.SendMessage(ctx, r.OwnerID, convID, core.RoutineMessage(r.Prompt), key)
-	if err != nil {
-		return res, fmt.Errorf("send routine message: %w", err)
-	}
 	res.RunID = run.ID
+	if err != nil {
+		// Admission may have committed before the error reached the caller.
+		// Reconcile the same key; never retry admission with a fresh key.
+		recovered, recoverErr := x.recover(ctx, r, o, o.Attempt)
+		if recovered.RunID != "" {
+			return recovered, recoverErr
+		}
+		return res, ErrRecoveryUncertain
+	}
 
-	return x.result(ctx, r.OwnerID, res)
+	// Once admitted, even a failed or stopped run may have executed tools.
+	// Only a successful, readable result proves completion.
+	res, err = x.result(ctx, r.OwnerID, res)
+	if err != nil {
+		return res, ErrRecoveryUncertain
+	}
+	return res, nil
 }
 
 // recover reconciles the previous admitted run without calling SendMessage.
