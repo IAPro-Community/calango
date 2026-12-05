@@ -14,11 +14,21 @@ import (
 type journalFixtureProvider struct {
 	calls      int
 	admissions int
+	onAdmit    func(context.Context) error
+	finished   int
 }
 
-func (p *journalFixtureProvider) Admit(context.Context, *gateway.Request) (func(error) error, error) {
+func (p *journalFixtureProvider) Admit(ctx context.Context, _ *gateway.Request) (func(error) error, error) {
 	p.admissions++
-	return func(error) error { return nil }, nil
+	if p.onAdmit != nil {
+		if err := p.onAdmit(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return func(error) error {
+		p.finished++
+		return nil
+	}, nil
 }
 
 func (p *journalFixtureProvider) Name() string { return "fixture" }
@@ -111,5 +121,63 @@ func TestUsageAttemptSurvivesRestartAndSettlementFailure(t *testing.T) {
 	var count int
 	if err := st.db.QueryRowContext(ctx, "SELECT count(*) FROM usage_attempts").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("pending attempts = %d, %v", count, err)
+	}
+}
+
+func TestUsageAttemptRechecksBudgetAfterAdmission(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "budget.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	agent := strings.Repeat("a", 26)
+	if _, err := st.db.ExecContext(ctx, `INSERT INTO agents
+		(id, owner_id, name, token_limit_month, created_at, updated_at)
+		VALUES (?, 'owner', 'Assistant', 100, ?, ?)`, agent, now.Format(usageTimeLayout), now.Format(usageTimeLayout)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a budget change between the gateway reservation and the journal
+	// transaction. The final gate must refuse without dispatch or a pending row.
+	provider := &journalFixtureProvider{
+		onAdmit: func(ctx context.Context) error {
+			_, err := st.db.ExecContext(ctx, "UPDATE agents SET token_limit_month = 1 WHERE id = ?", agent)
+			return err
+		},
+	}
+	g, err := gateway.New(gateway.Config{
+		Ledger: st, Providers: []gateway.Provider{provider}, Now: func() time.Time { return now },
+		NewID: func(time.Time) (string, error) { return strings.Repeat("1", 26), nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	who := gateway.Caller{AgentID: agent}
+	req := gateway.Request{Provider: "fixture", Model: "m", MaxOutputTokens: 10}
+	if _, err := g.Call(ctx, who, req, nil); !errors.Is(err, gateway.ErrBudgetExceeded) || errors.Is(err, gateway.ErrLedger) {
+		t.Fatalf("budget refusal = %v, want budget exceeded without ledger error", err)
+	}
+	if provider.calls != 0 || provider.admissions != 1 || provider.finished != 1 {
+		t.Fatalf("dispatch/admission/finish = %d/%d/%d, want 0/1/1", provider.calls, provider.admissions, provider.finished)
+	}
+	if err := st.CheckUsageAttempt(ctx, agent); err != nil {
+		t.Fatalf("budget refusal left a pending attempt: %v", err)
+	}
+	if total, err := st.MonthlyTokens(ctx, agent, now.Add(-time.Hour), now.Add(time.Hour)); err != nil || total != 0 {
+		t.Fatalf("usage after refusal = %d, %v", total, err)
+	}
+
+	provider.onAdmit = nil
+	if _, err := st.db.ExecContext(ctx, "UPDATE agents SET token_limit_month = 100 WHERE id = ?", agent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Call(ctx, who, req, nil); err != nil || provider.calls != 1 {
+		t.Fatalf("restored budget did not permit a new call: %v", err)
+	}
+	if err := st.CheckUsageAttempt(ctx, agent); err != nil {
+		t.Fatalf("successful call left a pending attempt: %v", err)
 	}
 }
