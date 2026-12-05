@@ -41,8 +41,8 @@ func NewChatExecutor(chat Chat) *ChatExecutor {
 // returning the failed one. The conversation ID is returned even on failure, so a
 // retry does not open a second conversation.
 func (x *ChatExecutor) Execute(ctx context.Context, r core.Routine, o core.Occurrence) (Result, error) {
-	if o.LastError == "interrupted" {
-		return x.recover(ctx, r, o)
+	if attempt, interrupted := o.RecoveryAttempt(); interrupted {
+		return x.recover(ctx, r, o, attempt)
 	}
 	var res Result
 	convID := r.ConversationID
@@ -68,12 +68,12 @@ func (x *ChatExecutor) Execute(ctx context.Context, r core.Routine, o core.Occur
 // recover reconciles the previous admitted run without calling SendMessage.
 // An absent or non-successful run is deliberately not replayed: the previous
 // attempt might already have performed external effects.
-func (x *ChatExecutor) recover(ctx context.Context, r core.Routine, o core.Occurrence) (Result, error) {
+func (x *ChatExecutor) recover(ctx context.Context, r core.Routine, o core.Occurrence, attempt int) (Result, error) {
 	chat, ok := x.chat.(recoveryChat)
-	if !ok || o.Attempt < 2 {
+	if !ok || attempt < 1 {
 		return Result{}, ErrRecoveryUncertain
 	}
-	key := fmt.Sprintf("%s#%d", o.OccurrenceID, o.Attempt-1)
+	key := fmt.Sprintf("%s#%d", o.OccurrenceID, attempt)
 	run, err := chat.RecoverRunByKey(ctx, r.OwnerID, r.AgentID, r.ConversationID, key)
 	if err != nil {
 		return Result{}, ErrRecoveryUncertain
