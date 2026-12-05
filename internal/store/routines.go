@@ -274,8 +274,12 @@ func (s *Store) FinishOccurrenceWithRoutine(ctx context.Context, o core.Occurren
 func (s *Store) RequeueInterruptedOccurrences(ctx context.Context, now time.Time) (int64, error) {
 	ts := now.UTC().Format(usageTimeLayout)
 	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs
-		SET status = 'pending', last_error = 'interrupted', next_attempt_at = ?, updated_at = ?
-		WHERE status = 'running'`, ts, ts)
+		SET status = 'pending',
+			last_error = CASE WHEN substr(last_error, 1, ?) = ? THEN last_error
+				ELSE ? || CAST(attempt AS TEXT) END,
+			next_attempt_at = ?, updated_at = ?
+		WHERE status = 'running'`, len(core.OccurrenceInterruptedPrefix), core.OccurrenceInterruptedPrefix,
+		core.OccurrenceInterruptedPrefix, ts, ts)
 	if err != nil {
 		return 0, fmt.Errorf("requeue interrupted occurrences: %w", err)
 	}
