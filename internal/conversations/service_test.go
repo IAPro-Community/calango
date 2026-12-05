@@ -173,7 +173,9 @@ func newEnvWithUsageID(t *testing.T, set providerSet, chain []chainEntry, tokenL
 	t.Helper()
 	ctx := context.Background()
 
-	st, err := store.OpenMemory(ctx)
+	// Use the daemon's disk-backed WAL database: shared-cache memory SQLite
+	// has different locking semantics under concurrent scheduler and ledger writes.
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "calango.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
