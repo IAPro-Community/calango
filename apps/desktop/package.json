@@ -26,15 +26,17 @@
   },
   "dependencies": {
     "@calango/sdk-ts": "0.1.0",
+    "@calango/ui": "0.1.0",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "qrcode-generator": "2.0.4",
     "react": "19.2.0",
-    "react-dom": "19.2.0",
-    "@calango/ui": "0.1.0"
+    "react-dom": "19.2.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.10.1",
     "@calango/sdk-ts": "0.1.0",
+    "@calango/ui": "0.1.0",
     "@fontsource-variable/bricolage-grotesque": "5.3.0",
     "@fontsource-variable/instrument-sans": "5.3.0",
     "@fontsource-variable/jetbrains-mono": "5.3.0",
@@ -49,6 +51,7 @@
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
     "@vitejs/plugin-react": "5.1.0",
+    "axe-core": "^4.10.3",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "electron": "45.4.1",
@@ -59,7 +62,6 @@
     "tailwind-merge": "3.7.1",
     "tailwindcss": "4.3.5",
     "vite": "7.3.7",
-    "vitest": "5.1.0",
-    "@calango/ui": "0.1.0"
+    "vitest": "5.1.0"
   }
 }
