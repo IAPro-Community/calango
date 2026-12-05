@@ -2,6 +2,7 @@ package routines
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"calango/internal/conversations"
@@ -14,6 +15,14 @@ type Chat interface {
 	CreateDM(ctx context.Context, ownerID, agentID, title string) (core.Conversation, error)
 	SendMessage(ctx context.Context, ownerID, conversationID, body, idempotencyKey string) (core.Message, core.Run, error)
 	WaitRun(ctx context.Context, ownerID, runID string) (conversations.RunDetail, error)
+}
+
+// ErrRecoveryUncertain marks an interrupted delivery that cannot be proven
+// complete. It must not automatically dispatch a fresh model call.
+var ErrRecoveryUncertain = errors.New("interrupted routine requires reconciliation")
+
+type recoveryChat interface {
+	RecoverRunByKey(ctx context.Context, ownerID, agentID, conversationID, key string) (core.Run, error)
 }
 
 // ChatExecutor runs each routine in a DM of its own: one conversation per routine, one
@@ -32,6 +41,9 @@ func NewChatExecutor(chat Chat) *ChatExecutor {
 // returning the failed one. The conversation ID is returned even on failure, so a
 // retry does not open a second conversation.
 func (x *ChatExecutor) Execute(ctx context.Context, r core.Routine, o core.Occurrence) (Result, error) {
+	if o.LastError == "interrupted" {
+		return x.recover(ctx, r, o)
+	}
 	var res Result
 	convID := r.ConversationID
 	if convID == "" {
@@ -50,12 +62,37 @@ func (x *ChatExecutor) Execute(ctx context.Context, r core.Routine, o core.Occur
 	}
 	res.RunID = run.ID
 
-	detail, err := x.chat.WaitRun(ctx, r.OwnerID, run.ID)
+	return x.result(ctx, r.OwnerID, res)
+}
+
+// recover reconciles the previous admitted run without calling SendMessage.
+// An absent or non-successful run is deliberately not replayed: the previous
+// attempt might already have performed external effects.
+func (x *ChatExecutor) recover(ctx context.Context, r core.Routine, o core.Occurrence) (Result, error) {
+	chat, ok := x.chat.(recoveryChat)
+	if !ok || o.Attempt < 2 {
+		return Result{}, ErrRecoveryUncertain
+	}
+	key := fmt.Sprintf("%s#%d", o.OccurrenceID, o.Attempt-1)
+	run, err := chat.RecoverRunByKey(ctx, r.OwnerID, r.AgentID, r.ConversationID, key)
 	if err != nil {
-		return res, fmt.Errorf("wait for run %s: %w", run.ID, err)
+		return Result{}, ErrRecoveryUncertain
+	}
+	res := Result{RunID: run.ID, ConversationID: run.ConversationID}
+	res, err = x.result(ctx, r.OwnerID, res)
+	if err != nil {
+		return res, ErrRecoveryUncertain
+	}
+	return res, nil
+}
+
+func (x *ChatExecutor) result(ctx context.Context, ownerID string, res Result) (Result, error) {
+	detail, err := x.chat.WaitRun(ctx, ownerID, res.RunID)
+	if err != nil {
+		return res, fmt.Errorf("wait for run %s: %w", res.RunID, err)
 	}
 	if detail.Run.Status != core.RunDone {
-		return res, fmt.Errorf("run %s ended %s: %s", run.ID, detail.Run.Status, detail.Run.ErrorCode)
+		return res, fmt.Errorf("run %s ended %s: %s", res.RunID, detail.Run.Status, detail.Run.ErrorCode)
 	}
 
 	reply, err := conversations.ReplyText(detail.Steps)
