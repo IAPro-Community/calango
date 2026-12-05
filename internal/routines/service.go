@@ -409,20 +409,9 @@ func (s *Service) execute(ctx context.Context, r core.Routine, o core.Occurrence
 	if err != nil {
 		return err
 	}
-	routineChanged := false
-	if res.ConversationID != "" && fresh.ConversationID == "" {
-		fresh.ConversationID = res.ConversationID
-		routineChanged = true
-	}
-	if execErr == nil && res.Finish && fresh.EndedAt == nil {
-		fresh.EndedAt = &finished
-		routineChanged = true
-	}
-	if routineChanged {
-		fresh.UpdatedAt = finished
-		if err := s.store.UpdateRoutine(ctx, fresh); err != nil {
-			return err
-		}
+	var endedAt *time.Time
+	if execErr == nil && res.Finish {
+		endedAt = &finished
 	}
 
 	o.UpdatedAt = finished
@@ -433,7 +422,7 @@ func (s *Service) execute(ctx context.Context, r core.Routine, o core.Occurrence
 		o.RunID = res.RunID
 		o.HadNews = &hadNews
 		o.LastError = ""
-		if err := s.store.FinishOccurrence(ctx, o); err != nil {
+		if err := s.store.FinishOccurrenceWithRoutine(ctx, o, res.ConversationID, endedAt); err != nil {
 			return err
 		}
 		if fresh.NotifyOn == core.NotifyAlways || (fresh.NotifyOn == core.NotifyNews && hadNews) {
@@ -446,10 +435,10 @@ func (s *Service) execute(ctx context.Context, r core.Routine, o core.Occurrence
 	if o.Attempt <= fresh.MaxRetries {
 		o.Status = core.OccurrencePending
 		o.NextAttemptAt = finished.Add(core.RetryBackoff(o.Attempt))
-		return s.store.FinishOccurrence(ctx, o)
+		return s.store.FinishOccurrenceWithRoutine(ctx, o, res.ConversationID, endedAt)
 	}
 	o.Status = core.OccurrenceFailed
-	if err := s.store.FinishOccurrence(ctx, o); err != nil {
+	if err := s.store.FinishOccurrenceWithRoutine(ctx, o, res.ConversationID, endedAt); err != nil {
 		return err
 	}
 	s.notify(Event{Kind: EventFailed, OwnerID: fresh.OwnerID, RoutineID: fresh.ID, OccurrenceID: o.OccurrenceID, Attempt: o.Attempt, Error: o.LastError})
