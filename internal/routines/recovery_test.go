@@ -1,0 +1,69 @@
+package routines
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"calango/internal/conversations"
+	"calango/internal/core"
+)
+
+type recoverableChat struct {
+	fakeChat
+	key string
+	run core.Run
+	err error
+}
+
+func (c *recoverableChat) RecoverRunByKey(_ context.Context, _, _, _, key string) (core.Run, error) {
+	c.key = key
+	return c.run, c.err
+}
+
+func TestInterruptedRoutineReconcilesWithoutDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		run       core.Run
+		detail    conversations.RunDetail
+		lookupErr error
+		wantErr   bool
+	}{
+		{name: "completed", run: core.Run{ID: "old-run", ConversationID: "old-conv"}, detail: doneRun("ok")},
+		{name: "interrupted", run: core.Run{ID: "old-run", ConversationID: "old-conv"}, detail: conversations.RunDetail{Run: core.Run{Status: core.RunFailed}}, wantErr: true},
+		{name: "missing", lookupErr: core.ErrNotFound, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chat := &recoverableChat{fakeChat: fakeChat{detail: tc.detail}, run: tc.run, err: tc.lookupErr}
+			o := occurrence(2)
+			o.LastError = "interrupted"
+			res, err := NewChatExecutor(chat).Execute(context.Background(), routineFor(), o)
+			if tc.wantErr {
+				if !errors.Is(err, ErrRecoveryUncertain) {
+					t.Fatalf("recovery error = %v, want uncertain", err)
+				}
+			} else if err != nil || res.RunID != "old-run" || res.ConversationID != "old-conv" {
+				t.Fatalf("recovered result = %+v, err=%v", res, err)
+			}
+			if chat.key != "r1@occ#1" || chat.creates != 0 || len(chat.keys) != 0 {
+				t.Fatalf("unexpected dispatch: lookup=%q creates=%d keys=%v", chat.key, chat.creates, chat.keys)
+			}
+		})
+	}
+}
+
+func TestUncertainRecoveryDoesNotScheduleRetry(t *testing.T) {
+	exec := &fakeExec{errs: []error{ErrRecoveryUncertain}}
+	e := newEnv(t, exec, at(8, 0))
+	r := e.routine(nil)
+	e.clk.t = at(9, 0)
+	e.tick()
+	rows := e.occurrences(r.ID)
+	if len(rows) != 1 || rows[0].Status != core.OccurrenceFailed || rows[0].Attempt != 1 {
+		t.Fatalf("uncertain occurrence must fail closed: %+v", rows)
+	}
+	e.clk.t = at(9, 30)
+	if n := e.tick(); n != 0 || len(exec.calls) != 1 {
+		t.Fatalf("uncertain occurrence retried: ticks=%d calls=%d", n, len(exec.calls))
+	}
+}
