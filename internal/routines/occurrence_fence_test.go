@@ -40,8 +40,13 @@ func TestOccurrenceCompletionRejectsStaleAttempt(t *testing.T) {
 	stale.LastError = "stale worker"
 	stale.UpdatedAt = e.clk.now()
 	stale.NextAttemptAt = e.clk.now()
-	if err := e.st.FinishOccurrence(e.ctx, stale); err == nil {
+	ended := e.clk.now()
+	if err := e.st.FinishOccurrenceWithRoutine(e.ctx, stale, "", &ended); err == nil {
 		t.Fatal("stale attempt was allowed to finalize the current claim")
+	}
+	stored, err := e.st.GetRoutineByID(e.ctx, r.ID)
+	if err != nil || stored.EndedAt != nil {
+		t.Fatalf("stale worker modified routine metadata: %+v, err=%v", stored, err)
 	}
 
 	rows := e.occurrences(r.ID)
@@ -53,12 +58,16 @@ func TestOccurrenceCompletionRejectsStaleAttempt(t *testing.T) {
 	current.LastError = ""
 	current.UpdatedAt = e.clk.now()
 	current.NextAttemptAt = e.clk.now()
-	if err := e.st.FinishOccurrence(e.ctx, current); err != nil {
+	if err := e.st.FinishOccurrenceWithRoutine(e.ctx, current, "", &ended); err != nil {
 		t.Fatalf("current attempt failed to finalize: %v", err)
 	}
 
 	rows = e.occurrences(r.ID)
 	if len(rows) != 1 || rows[0].Status != core.OccurrenceDone || rows[0].Attempt != 2 || rows[0].LastError != "" {
 		t.Fatalf("unexpected final occurrence: %+v", rows)
+	}
+	stored, err = e.st.GetRoutineByID(e.ctx, r.ID)
+	if err != nil || stored.EndedAt == nil || !stored.EndedAt.Equal(ended) {
+		t.Fatalf("current worker did not persist completion metadata: %+v, err=%v", stored, err)
 	}
 }
