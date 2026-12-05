@@ -5,6 +5,7 @@ package routines
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -432,7 +433,10 @@ func (s *Service) execute(ctx context.Context, r core.Routine, o core.Occurrence
 	}
 
 	o.LastError = execErr.Error()
-	if o.Attempt <= fresh.MaxRetries {
+	if res.RunID != "" {
+		o.RunID = res.RunID
+	}
+	if !errors.Is(execErr, ErrRecoveryUncertain) && o.Attempt <= fresh.MaxRetries {
 		o.Status = core.OccurrencePending
 		o.NextAttemptAt = finished.Add(core.RetryBackoff(o.Attempt))
 		return s.store.FinishOccurrenceWithRoutine(ctx, o, res.ConversationID, endedAt)
