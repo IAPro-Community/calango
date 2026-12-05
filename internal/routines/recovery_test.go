@@ -126,3 +126,76 @@ func TestMalformedRecoveryMarkerFailsClosed(t *testing.T) {
 		})
 	}
 }
+
+type ambiguousChat struct {
+	recoverableChat
+	sendErr error
+	waitErr error
+}
+
+func (c *ambiguousChat) SendMessage(ctx context.Context, owner, conv, body, key string) (core.Message, core.Run, error) {
+	msg, run, err := c.fakeChat.SendMessage(ctx, owner, conv, body, key)
+	if c.sendErr != nil {
+		return core.Message{}, core.Run{}, c.sendErr
+	}
+	return msg, run, err
+}
+
+func (c *ambiguousChat) WaitRun(ctx context.Context, owner, runID string) (conversations.RunDetail, error) {
+	if c.waitErr != nil {
+		return conversations.RunDetail{}, c.waitErr
+	}
+	return c.fakeChat.WaitRun(ctx, owner, runID)
+}
+
+func TestAmbiguousAdmissionReconcilesSameKey(t *testing.T) {
+	chat := &ambiguousChat{
+		recoverableChat: recoverableChat{
+			fakeChat: fakeChat{detail: doneRun("ok")},
+			run:      core.Run{ID: "committed-run", ConversationID: "conv-1"},
+		},
+		sendErr: errors.New("admission response lost"),
+	}
+	res, err := NewChatExecutor(chat).Execute(context.Background(), routineFor(), occurrence(1))
+	if err != nil || res.RunID != "committed-run" || res.ConversationID != "conv-1" {
+		t.Fatalf("reconciled result = %+v, err=%v", res, err)
+	}
+	if chat.key != "r1@occ#1" || len(chat.keys) != 1 || chat.keys[0] != chat.key {
+		t.Fatalf("lookup=%q sends=%v, want one admission and lookup of same key", chat.key, chat.keys)
+	}
+}
+
+func TestAmbiguousDeliveryCannotRetryWithFreshKey(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		sendErr error
+		waitErr error
+		detail  conversations.RunDetail
+	}{
+		{name: "unknown admission", sendErr: errors.New("admission response lost")},
+		{name: "lost wait response", waitErr: errors.New("connection lost")},
+		{name: "failed run", detail: conversations.RunDetail{Run: core.Run{Status: core.RunFailed}}},
+		{name: "stopped run", detail: conversations.RunDetail{Run: core.Run{Status: core.RunStopped}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chat := &ambiguousChat{
+				recoverableChat: recoverableChat{
+					fakeChat: fakeChat{detail: tc.detail},
+					err:      core.ErrNotFound,
+				},
+				sendErr: tc.sendErr,
+				waitErr: tc.waitErr,
+			}
+			res, err := NewChatExecutor(chat).Execute(context.Background(), routineFor(), occurrence(1))
+			if !errors.Is(err, ErrRecoveryUncertain) || len(chat.keys) != 1 {
+				t.Fatalf("result=%+v err=%v sends=%v, want one send and uncertain outcome", res, err, chat.keys)
+			}
+			if tc.sendErr == nil && res.RunID != "run-r1@occ#1" {
+				t.Fatalf("admitted run identity was lost: %+v", res)
+			}
+			if tc.sendErr != nil && chat.key != "r1@occ#1" {
+				t.Fatalf("missing lookup of ambiguous admission: %q", chat.key)
+			}
+		})
+	}
+}
