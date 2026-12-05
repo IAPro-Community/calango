@@ -355,7 +355,14 @@ func (g *Gateway) Call(ctx context.Context, who Caller, req Request, stream func
 			// Complete was never entered. The account admission can safely
 			// finish, but no fallback is allowed around the accounting gate.
 			if finishAdmission != nil {
-				err = errors.Join(err, finishAdmission(process.ErrNotDispatched))
+				if finishErr := finishAdmission(process.ErrNotDispatched); finishErr != nil {
+					return Usage{}, fmt.Errorf("%w: begin usage attempt: %w", ErrLedger, errors.Join(err, finishErr))
+				}
+			}
+			// A concurrent budget change is an expected refusal, not a broken ledger.
+			// Keep accounting failures distinct, including a failed admission cleanup.
+			if errors.Is(err, ErrBudgetExceeded) && !errors.Is(err, ErrLedger) {
+				return Usage{}, fmt.Errorf("gateway: begin usage attempt: %w", err)
 			}
 			return Usage{}, fmt.Errorf("%w: begin usage attempt: %w", ErrLedger, err)
 		}
