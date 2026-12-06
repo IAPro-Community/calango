@@ -100,6 +100,57 @@ describe('TodayScreen', () => {
     await waitFor(() => expect(api.state.routines[0].paused).toBe(true));
   });
 
+  it.each([
+    { status: 'done', label: 'webPlanStateDone' },
+    { status: 'failed', label: 'webPlanStateFailed' },
+  ] as const)('acompanha a execução manual até $status sem confundir recibos antigos', async ({ status, label }) => {
+    const previous = occurrenceFixture({ id: 'anterior', status: 'done' });
+    const api = createFakeApi({
+      routines: [routineFixture({ id: 'routine-1' })],
+      occurrences: { 'routine-1': [previous] },
+    });
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={session} />);
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: t('webPlanRunNow') }));
+    expect(await screen.findByText(t('webPlanQueued'))).toBeInTheDocument();
+    const [manualRun] = api.state.occurrences['routine-1'];
+    expect(manualRun.id).not.toBe(previous.id);
+    expect(await screen.findByText(t('webPlanStatePending'))).toBeInTheDocument();
+
+    api.state.occurrences['routine-1'] = [{ ...manualRun, status: 'running' }, previous];
+    await user.click(screen.getByRole('button', { name: t('commonRefresh') }));
+    expect(await screen.findByText(t('webPlanRunning'))).toBeInTheDocument();
+    expect(screen.queryByText(t('webPlanQueued'))).not.toBeInTheDocument();
+
+    api.state.occurrences['routine-1'] = [{ ...manualRun, status }, previous];
+    await user.click(screen.getByRole('button', { name: t('commonRefresh') }));
+    await waitFor(() => expect(screen.queryByText(t('webPlanRunning'))).not.toBeInTheDocument());
+    expect(screen.queryByText(t('webPlanQueued'))).not.toBeInTheDocument();
+    expect(screen.getAllByText(t(label))).toHaveLength(status === 'done' ? 2 : 1);
+  });
+
+  it('encerra o aviso quando a execução termina antes da primeira atualização do histórico', async () => {
+    const api = createFakeApi({ routines: [routineFixture({ id: 'routine-1' })] });
+    const fetch = api.fetch;
+    api.fetch = async (input, init) => {
+      const response = await fetch(input, init);
+      if (init?.method === 'POST' && String(input).endsWith('/v1/routines/routine-1/run')) {
+        const [manualRun] = api.state.occurrences['routine-1'];
+        api.state.occurrences['routine-1'] = [{ ...manualRun, status: 'done' }];
+      }
+      return response;
+    };
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={session} />);
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: t('webPlanRunNow') }));
+    expect(await screen.findByText(t('webPlanStateDone'))).toBeInTheDocument();
+    expect(screen.queryByText(t('webPlanQueued'))).not.toBeInTheDocument();
+  });
+
   it('edita o horário e o prompt da rotina existente', async () => {
     const api = createFakeApi({
       agents: [agentFixture()],

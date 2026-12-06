@@ -17,7 +17,7 @@ import { webClient, type WebSession } from '../api';
 import { useConnection } from '../connection';
 import { errorKey } from '../errors';
 import { useI18n, type MessageKey } from '../i18n';
-import { useResource } from '../useResource';
+import { useResource, type Resource } from '../useResource';
 
 // The daily plan is one routine the browser remembers by id, so renaming it in the desktop
 // does not break the Web. Without the id, the default name identifies it.
@@ -91,6 +91,17 @@ export function TodayScreen({ session }: { session: WebSession }) {
   const usage: UsageRow[] = data?.usage ?? [];
 
   const plan = useMemo(() => findPlan(routines, t('webPlanRoutineName')), [routines, t]);
+  const planId = plan?.id;
+  const loadHistory = useCallback(
+    () => (planId === undefined ? Promise.resolve([]) : client.listRoutineRuns(planId)),
+    [client, planId],
+  );
+  const history = useResource(loadHistory, [client, planId, epoch], 20_000);
+
+  function refreshToday() {
+    refresh();
+    history.refresh();
+  }
 
   const totals = useMemo(() => {
     return usage.reduce(
@@ -110,7 +121,7 @@ export function TodayScreen({ session }: { session: WebSession }) {
         title={t('webNavToday')}
         meta={`${t('webPlanTimezone')}: ${session.timezone}`}
         actions={
-          <Button variant="ghost" onClick={refresh}>
+          <Button variant="ghost" onClick={refreshToday}>
             {t('commonRefresh')}
           </Button>
         }
@@ -122,7 +133,7 @@ export function TodayScreen({ session }: { session: WebSession }) {
           role="alert"
         >
           <span className="font-body text-[13px] leading-[18px] text-danger-text">{t(errorKey(error))}</span>
-          <Button size="sm" variant="ghost" onClick={refresh}>
+          <Button size="sm" variant="ghost" onClick={refreshToday}>
             {t('commonRetry')}
           </Button>
         </div>
@@ -135,10 +146,17 @@ export function TodayScreen({ session }: { session: WebSession }) {
       ) : plan === null ? (
         <PlanForm client={client} agents={agents} onCreated={refresh} />
       ) : (
-        <PlanCard client={client} routine={plan} timeZone={session.timezone} onChanged={refresh} />
+        <PlanCard
+          key={plan.id}
+          client={client}
+          routine={plan}
+          occurrences={history.data}
+          timeZone={session.timezone}
+          onChanged={refreshToday}
+        />
       )}
 
-      {plan !== null && <PlanHistory client={client} routine={plan} timeZone={session.timezone} />}
+      {plan !== null && <PlanHistory history={history} timeZone={session.timezone} />}
 
       {data !== null && error === null && (
         <div className="grid grid-cols-1 gap-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -301,26 +319,30 @@ function PlanForm({
 function PlanCard({
   client,
   routine,
+  occurrences,
   timeZone,
   onChanged,
 }: {
   client: ReturnType<typeof webClient>;
   routine: Routine;
+  occurrences: RoutineOccurrence[] | null;
   timeZone: string;
   onChanged: () => void;
 }) {
   const { t, locale } = useI18n();
   const [pending, setPending] = useState<'run' | 'pause' | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
-  const [queued, setQueued] = useState(false);
+  const [manualRunId, setManualRunId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const manualRunStatus = occurrences?.find((occurrence) => occurrence.id === manualRunId)?.status;
+  const showManualRun = manualRunId !== null && manualRunStatus !== 'done' && manualRunStatus !== 'failed';
 
   async function runNow() {
     setActionError(null);
     setPending('run');
     try {
-      await client.runRoutineNow(routine.id);
-      setQueued(true);
+      const occurrence = await client.runRoutineNow(routine.id);
+      setManualRunId(occurrence.id);
       onChanged();
     } catch (err) {
       setActionError(err);
@@ -391,9 +413,9 @@ function PlanCard({
               {t('webPlanEdit')}
             </Button>
           </div>
-          {queued && (
+          {showManualRun && (
             <output className="m-0 block font-body text-[12.5px] leading-[18px] text-moss-text" aria-live="polite">
-              {t('webPlanQueued')}
+              {t(manualRunStatus === 'running' ? 'webPlanRunning' : 'webPlanQueued')}
             </output>
           )}
           {actionError !== null && (
@@ -529,19 +551,9 @@ function lastAgentMessage(messages: Message[]): Message | null {
   return null;
 }
 
-function PlanHistory({
-  client,
-  routine,
-  timeZone,
-}: {
-  client: ReturnType<typeof webClient>;
-  routine: Routine;
-  timeZone: string;
-}) {
+function PlanHistory({ history, timeZone }: { history: Resource<RoutineOccurrence[]>; timeZone: string }) {
   const { t, locale } = useI18n();
-  const { epoch } = useConnection();
-  const load = useCallback(() => client.listRoutineRuns(routine.id), [client, routine.id]);
-  const { data, loading, error } = useResource(load, [client, routine.id, epoch], 20_000);
+  const { data, loading, error } = history;
 
   return (
     <Card title={t('webPlanHistory')}>
