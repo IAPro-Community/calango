@@ -314,7 +314,8 @@ jobs:
             curl -sS -k --max-time 10 -o /dev/null -w '%{http_code}' \
               --resolve calango.test:443:127.0.0.1 https://calango.test/web/theme-boot.js
           }
-          test "$(web_status)" = 404
+          # With Web disabled, anonymous asset requests fall through to API authentication.
+          test "$(web_status)" = 401
           if curl -fsS --max-time 3 http://127.0.0.1:7317/healthz; then
             echo "::error::a porta do nó não deveria estar publicada"; exit 1
           fi
@@ -334,7 +335,7 @@ jobs:
           curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
           test "$(web_status)" = 200
           sudo sh deploy/install.sh --image calango/calango:ci --no-pull --disable-web
-          test "$(web_status)" = 404
+          test "$(web_status)" = 401
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
       - name: Logs em caso de falha
         if: failure()
