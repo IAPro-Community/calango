@@ -1,5 +1,7 @@
 github.com/IAPro-Community/IAPro-SDK v0.0.0-20261201014408-028ae3a56c48 h1:XrmDfm2XweeutJdeQnm9SPJ6w++sKEgvhaGlqcV4d0o=
 github.com/IAPro-Community/IAPro-SDK v0.0.0-20261201014408-028ae3a56c48/go.mod h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=
+github.com/IAPro-Community/IAPro-SDK v0.0.0-20261203184928-232b511c66f9 h1:fw9bhpLsaDUnvX1Dg59cbQFPGQXEAVO6TnDAuS1QfGk=
+github.com/IAPro-Community/IAPro-SDK v0.0.0-20261203184928-232b511c66f9/go.mod h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
 github.com/creack/pty v1.1.24/go.mod h1:08sCNb52WyoAwi2QDyzUCTgcvVFhUzewun7wtTfvcwE=
 github.com/danieljoos/wincred v1.2.3 h1:v7dZC2x32Ut3nEfRH+vhoZGvN72+dQ/snVXo/vMFLdQ=
