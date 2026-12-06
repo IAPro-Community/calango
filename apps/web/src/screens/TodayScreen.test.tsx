@@ -151,6 +151,23 @@ describe('TodayScreen', () => {
     expect(screen.queryByText(t('webPlanQueued'))).not.toBeInTheDocument();
   });
 
+  it('não oferece execução manual enquanto o plano está pausado e reabilita ao retomar', async () => {
+    const api = createFakeApi({ routines: [routineFixture({ id: 'routine-1', paused: true })] });
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={session} />);
+
+    const user = userEvent.setup();
+    const runNow = await screen.findByRole('button', { name: t('webPlanRunNow') });
+    expect(runNow).toBeDisabled();
+    await user.click(runNow);
+    expect(api.calls.some((call) => call.method === 'POST' && call.path === '/v1/routines/routine-1/run')).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: t('routineResume') }));
+    await waitFor(() => expect(runNow).toBeEnabled());
+    await user.click(runNow);
+    expect(await screen.findByText(t('webPlanQueued'))).toBeInTheDocument();
+  });
+
   it('edita o horário e o prompt da rotina existente', async () => {
     const api = createFakeApi({
       agents: [agentFixture()],

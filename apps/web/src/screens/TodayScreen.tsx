@@ -403,7 +403,7 @@ function PlanCard({
             </div>
           </dl>
           <div className="flex flex-wrap items-center gap-xs">
-            <Button onClick={() => void runNow()} disabled={pending !== null}>
+            <Button onClick={() => void runNow()} disabled={pending !== null || routine.paused}>
               {pending === 'run' ? t('webPlanRunning') : t('webPlanRunNow')}
             </Button>
             <Button variant="ghost" onClick={() => void toggle()} disabled={pending !== null}>
