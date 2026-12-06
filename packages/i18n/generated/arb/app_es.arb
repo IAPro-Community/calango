@@ -131,6 +131,7 @@
   "routineNextRun": "Próxima ejecución",
   "routinePaused": "Pausada",
   "routineActive": "Activa",
+  "routineEnded": "Finalizada",
   "routinePause": "Pausar",
   "routineResume": "Reanudar",
   "triggerCron": "Horario (cron)",
