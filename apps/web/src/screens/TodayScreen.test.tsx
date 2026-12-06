@@ -168,6 +168,43 @@ describe('TodayScreen', () => {
     expect(await screen.findByText(t('webPlanQueued'))).toBeInTheDocument();
   });
 
+  it('preserva o histórico do plano encerrado e só cria outro mediante ação explícita', async () => {
+    const oldPlan = routineFixture({ id: 'routine-1', ended_at: '2026-12-06T14:00:00Z' });
+    const api = createFakeApi({
+      routines: [oldPlan],
+      occurrences: { 'routine-1': [occurrenceFixture({ status: 'done' })] },
+    });
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={session} />);
+
+    expect(await screen.findByText(t('routineEnded'))).toBeInTheDocument();
+    expect(await screen.findByText(t('webPlanStateDone'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: t('webPlanRunNow') })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: t('webPlanEdit') })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: t('routinePause') })).not.toBeInTheDocument();
+    expect(api.state.routines).toEqual([oldPlan]);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: t('webPlanCreate') }));
+    expect(await screen.findByRole('button', { name: t('webPlanRunNow') })).toBeEnabled();
+    expect(api.state.routines).toHaveLength(2);
+    expect(api.state.routines[0]).toEqual(oldPlan);
+    expect(api.state.occurrences['routine-1']).toHaveLength(1);
+    expect(screen.queryByText(t('webPlanStateDone'))).not.toBeInTheDocument();
+  });
+
+  it('prefere o plano ativo se o navegador ainda lembra um plano encerrado', async () => {
+    const oldPlan = routineFixture({ id: 'routine-1', ended_at: '2026-12-06T14:00:00Z' });
+    const api = createFakeApi({ routines: [oldPlan, routineFixture({ id: 'routine-2', ended_at: null })] });
+    await primeSession(api);
+    window.localStorage.setItem('calango.planRoutine', oldPlan.id);
+    renderWithProviders(<TodayScreen session={session} />);
+
+    expect(await screen.findByRole('button', { name: t('webPlanRunNow') })).toBeEnabled();
+    expect(screen.queryByText(t('routineEnded'))).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: t('webPlanCreate') })).not.toBeInTheDocument();
+  });
+
   it('edita o horário e o prompt da rotina existente', async () => {
     const api = createFakeApi({
       agents: [agentFixture()],

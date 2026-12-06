@@ -131,6 +131,7 @@
   "routineNextRun": "Next run",
   "routinePaused": "Paused",
   "routineActive": "Active",
+  "routineEnded": "Ended",
   "routinePause": "Pause",
   "routineResume": "Resume",
   "triggerCron": "Schedule (cron)",

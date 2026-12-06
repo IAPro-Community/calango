@@ -93,10 +93,14 @@ export function TodayScreen({ session }: { session: WebSession }) {
   const plan = useMemo(() => findPlan(routines, t('webPlanRoutineName')), [routines, t]);
   const planId = plan?.id;
   const loadHistory = useCallback(
-    () => (planId === undefined ? Promise.resolve([]) : client.listRoutineRuns(planId)),
+    async () => ({ planId, occurrences: planId === undefined ? [] : await client.listRoutineRuns(planId) }),
     [client, planId],
   );
   const history = useResource(loadHistory, [client, planId, epoch], 20_000);
+  const planHistory = {
+    ...history,
+    data: history.data?.planId === planId ? (history.data?.occurrences ?? null) : null,
+  };
 
   function refreshToday() {
     refresh();
@@ -150,13 +154,14 @@ export function TodayScreen({ session }: { session: WebSession }) {
           key={plan.id}
           client={client}
           routine={plan}
-          occurrences={history.data}
+          occurrences={planHistory.data}
           timeZone={session.timezone}
           onChanged={refreshToday}
         />
       )}
 
-      {plan !== null && <PlanHistory history={history} timeZone={session.timezone} />}
+      {plan !== null && <PlanHistory history={planHistory} timeZone={session.timezone} />}
+      {plan !== null && isPlanEnded(plan) && <PlanForm client={client} agents={agents} onCreated={refresh} />}
 
       {data !== null && error === null && (
         <div className="grid grid-cols-1 gap-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -189,7 +194,11 @@ export function TodayScreen({ session }: { session: WebSession }) {
   );
 }
 
-/** findPlan prefers the remembered id, then the default name. */
+function isPlanEnded(routine: Routine): boolean {
+  return routine.ended_at != null;
+}
+
+/** Prefer an active plan; preserve a completed plan as read-only until replaced. */
 function findPlan(routines: Routine[], defaultName: string): Routine | null {
   let remembered: string | null = null;
   try {
@@ -197,11 +206,10 @@ function findPlan(routines: Routine[], defaultName: string): Routine | null {
   } catch {
     remembered = null;
   }
-  if (remembered !== null) {
-    const byId = routines.find((routine) => routine.id === remembered);
-    if (byId !== undefined) return byId;
-  }
-  return routines.find((routine) => routine.name === defaultName) ?? null;
+  const byId = remembered === null ? undefined : routines.find((routine) => routine.id === remembered);
+  if (byId !== undefined && !isPlanEnded(byId)) return byId;
+  const named = routines.filter((routine) => routine.name === defaultName);
+  return named.find((routine) => !isPlanEnded(routine)) ?? byId ?? named[0] ?? null;
 }
 
 function PlanForm({
@@ -334,6 +342,7 @@ function PlanCard({
   const [actionError, setActionError] = useState<unknown>(null);
   const [manualRunId, setManualRunId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const ended = isPlanEnded(routine);
   const manualRunStatus = occurrences?.find((occurrence) => occurrence.id === manualRunId)?.status;
   const showManualRun = manualRunId !== null && manualRunStatus !== 'done' && manualRunStatus !== 'failed';
 
@@ -369,14 +378,14 @@ function PlanCard({
       title={routine.name}
       aside={
         <div className="flex flex-wrap items-center gap-2xs">
-          <Badge tone={routine.paused ? 'neutral' : 'ok'}>
-            {routine.paused ? t('routinePaused') : t('routineActive')}
+          <Badge tone={ended || routine.paused ? 'neutral' : 'ok'}>
+            {t(ended ? 'routineEnded' : routine.paused ? 'routinePaused' : 'routineActive')}
           </Badge>
           <Badge tone="warn">{t('webPlanDaily')}</Badge>
         </div>
       }
     >
-      {editing ? (
+      {editing && !ended ? (
         <PlanEditForm
           client={client}
           routine={routine}
@@ -392,7 +401,7 @@ function PlanCard({
             <div className="flex flex-col">
               <dt className="font-mono text-[11px] tracking-[0.08em] text-ink-soft uppercase">{t('routineNextRun')}</dt>
               <dd className="m-0 font-body text-[14px] leading-5 text-ink">
-                {routine.next_run_at === '' ? '—' : formatDateTime(routine.next_run_at, locale, timeZone)}
+                {ended || routine.next_run_at === '' ? '—' : formatDateTime(routine.next_run_at, locale, timeZone)}
               </dd>
             </div>
             <div className="flex flex-col">
@@ -402,18 +411,20 @@ function PlanCard({
               <dd className="m-0 font-body text-[14px] leading-5 text-ink">{cronToTime(routine.schedule)}</dd>
             </div>
           </dl>
-          <div className="flex flex-wrap items-center gap-xs">
-            <Button onClick={() => void runNow()} disabled={pending !== null || routine.paused}>
-              {pending === 'run' ? t('webPlanRunning') : t('webPlanRunNow')}
-            </Button>
-            <Button variant="ghost" onClick={() => void toggle()} disabled={pending !== null}>
-              {routine.paused ? t('routineResume') : t('routinePause')}
-            </Button>
-            <Button variant="ghost" onClick={() => setEditing(true)} disabled={pending !== null}>
-              {t('webPlanEdit')}
-            </Button>
-          </div>
-          {showManualRun && (
+          {!ended && (
+            <div className="flex flex-wrap items-center gap-xs">
+              <Button onClick={() => void runNow()} disabled={pending !== null || routine.paused}>
+                {pending === 'run' ? t('webPlanRunning') : t('webPlanRunNow')}
+              </Button>
+              <Button variant="ghost" onClick={() => void toggle()} disabled={pending !== null}>
+                {routine.paused ? t('routineResume') : t('routinePause')}
+              </Button>
+              <Button variant="ghost" onClick={() => setEditing(true)} disabled={pending !== null}>
+                {t('webPlanEdit')}
+              </Button>
+            </div>
+          )}
+          {!ended && showManualRun && (
             <output className="m-0 block font-body text-[12.5px] leading-[18px] text-moss-text" aria-live="polite">
               {t(manualRunStatus === 'running' ? 'webPlanRunning' : 'webPlanQueued')}
             </output>
@@ -551,7 +562,13 @@ function lastAgentMessage(messages: Message[]): Message | null {
   return null;
 }
 
-function PlanHistory({ history, timeZone }: { history: Resource<RoutineOccurrence[]>; timeZone: string }) {
+function PlanHistory({
+  history,
+  timeZone,
+}: {
+  history: Pick<Resource<RoutineOccurrence[]>, 'data' | 'loading' | 'error'>;
+  timeZone: string;
+}) {
   const { t, locale } = useI18n();
   const { data, loading, error } = history;
 
