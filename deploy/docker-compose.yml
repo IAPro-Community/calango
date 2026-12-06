@@ -1,6 +1,6 @@
 # Calango no VPS: nó + proxy Caddy com TLS automático.
 # Gerado por deploy/install.sh (sh deploy/install.sh --print-compose); a CI exige os dois iguais.
-# Variáveis no .env ao lado: CALANGO_IMAGE, CALANGO_DOMAIN, CALANGO_SUBNET e CALANGO_TLS.
+# Variáveis no .env: CALANGO_IMAGE, CALANGO_DOMAIN, CALANGO_SUBNET, CALANGO_TLS e CALANGO_WEB.
 # A chave do cofre fica em ./secrets/vault.key (base64 de 32 bytes, dono 65532, modo 0400).
 name: calango
 
@@ -24,6 +24,7 @@ services:
     environment:
       CALANGO_ADDR: 0.0.0.0:7317
       CALANGO_DATA_DIR: /data
+      CALANGO_WEB: ${CALANGO_WEB:-0}
       CALANGO_VAULT_KEY_FILE: /run/secrets/calango_vault_key
       # Só o proxy e o próprio nó estão nesta rede; o nó não publica porta no host.
       CALANGO_TRUSTED_PROXIES: ${CALANGO_SUBNET:-172.30.117.0/24}

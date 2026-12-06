@@ -45,6 +45,8 @@ Instalação (rodar de novo é seguro: mantém chave, dados e token):
   --dir DIR          diretório de instalação (padrão: /opt/calango)
   --subnet CIDR      sub-rede interna do Compose (padrão: 172.30.117.0/24)
   --tls-internal     certificado da CA interna do Caddy (só testes/rede local)
+  --enable-web       serve /web/ só pelo proxy TLS do VPS (desligado por padrão)
+  --disable-web      desliga /web/; sem flag, mantém a escolha gravada
   --no-pull          não baixa a imagem (usa a que já está no Docker)
 
 Remoção:
@@ -63,7 +65,7 @@ print_compose() {
 	cat <<'EOF'
 # Calango no VPS: nó + proxy Caddy com TLS automático.
 # Gerado por deploy/install.sh (sh deploy/install.sh --print-compose); a CI exige os dois iguais.
-# Variáveis no .env ao lado: CALANGO_IMAGE, CALANGO_DOMAIN, CALANGO_SUBNET e CALANGO_TLS.
+# Variáveis no .env: CALANGO_IMAGE, CALANGO_DOMAIN, CALANGO_SUBNET, CALANGO_TLS e CALANGO_WEB.
 # A chave do cofre fica em ./secrets/vault.key (base64 de 32 bytes, dono 65532, modo 0400).
 name: calango
 
@@ -87,6 +89,7 @@ services:
     environment:
       CALANGO_ADDR: 0.0.0.0:7317
       CALANGO_DATA_DIR: /data
+      CALANGO_WEB: ${CALANGO_WEB:-0}
       CALANGO_VAULT_KEY_FILE: /run/secrets/calango_vault_key
       # Só o proxy e o próprio nó estão nesta rede; o nó não publica porta no host.
       CALANGO_TRUSTED_PROXIES: ${CALANGO_SUBNET:-172.30.117.0/24}
@@ -312,7 +315,7 @@ wait_node_healthy() {
 
 check_proxy() {
 	if ! command -v curl >/dev/null 2>&1; then
-		warn "curl não encontrado; pulei a conferência de https://$DOMAIN/healthz pelo proxy."
+		warn "curl não encontrado; pulei a conferência de https://$DOMAIN pelo proxy."
 		return 0
 	fi
 	insecure=""
@@ -323,6 +326,17 @@ check_proxy() {
 		# shellcheck disable=SC2086
 		if curl -fsS --max-time 10 $insecure --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/healthz" >/dev/null 2>&1; then
 			say "Proxy OK: https://$DOMAIN/healthz respondeu."
+			if [ "$WEB" = 1 ]; then
+				# O index sozinho poderia ser a página de instruções de um binário sem assets.
+				# shellcheck disable=SC2086
+				web_status=$(curl -sS --max-time 10 $insecure --resolve "$DOMAIN:443:127.0.0.1" \
+					-o /dev/null -w '%{http_code}' "https://$DOMAIN/web/theme-boot.js" 2>/dev/null || true)
+				if [ "$web_status" = 200 ]; then
+					say "Web OK pelo proxy: https://$DOMAIN/web/"
+				else
+					warn "Web habilitado, mas /web/theme-boot.js não respondeu 200 pelo proxy. Confira se a imagem contém o build Web."
+				fi
+			fi
 			return 0
 		fi
 		i=$((i + 1))
@@ -369,6 +383,15 @@ install() {
 	[ -n "$TLS" ] || TLS=$(env_get "$envfile" CALANGO_TLS)
 	[ -n "$TLS" ] || TLS=acme
 
+	[ -n "$WEB" ] || WEB=$(env_get "$envfile" CALANGO_WEB)
+	[ -n "$WEB" ] || WEB=0
+	case "$WEB" in
+	0 | 1) ;;
+	*) die "CALANGO_WEB deve ser 0 ou 1; passe --enable-web ou --disable-web." ;;
+	esac
+	# A opção gravada não deve ser sobrescrita pelo ambiente de quem invocou o instalador.
+	export CALANGO_WEB="$WEB"
+
 	mkdir -p "$DIR"
 	chmod 750 "$DIR"
 	ensure_vault_key
@@ -389,6 +412,7 @@ CALANGO_IMAGE=$pinned
 CALANGO_DOMAIN=$DOMAIN
 CALANGO_SUBNET=$SUBNET
 CALANGO_TLS=$TLS
+CALANGO_WEB=$WEB
 EOF
 	print_compose | write_file "$DIR/docker-compose.yml" 644
 	print_caddyfile | write_file "$DIR/Caddyfile" 644
@@ -460,6 +484,7 @@ main() {
 	IMAGE=""
 	SUBNET=""
 	TLS=""
+	WEB=""
 	PULL=1
 	ACTION=install
 	PURGE=0
@@ -473,6 +498,8 @@ main() {
 		--dir) [ $# -ge 2 ] || die "$1 precisa de valor"; DIR=$2; shift ;;
 		--subnet) [ $# -ge 2 ] || die "$1 precisa de valor"; SUBNET=$2; shift ;;
 		--tls-internal) TLS=internal ;;
+		--enable-web) WEB=1 ;;
+		--disable-web) WEB=0 ;;
 		--no-pull) PULL=0 ;;
 		--uninstall) ACTION=uninstall ;;
 		--purge) PURGE=1 ;;

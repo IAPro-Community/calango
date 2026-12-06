@@ -29,6 +29,14 @@ O passo a passo para participantes e para a equipe está em [GUIA_PILOTO_WEB.md]
   no loopback e o proxy encaminha; `CALANGO_WEB=1` só é necessário quando o daemon
   escuta fora do loopback.
 
+No VPS montado pelo instalador oficial, use `--enable-web` para alimentar
+`CALANGO_WEB=1` no Compose; sem opção o padrão é desligado. A escolha é mantida
+em reinstalações e `--disable-web` a revoga, sem afetar o volume. Antes de
+convidar participantes, confira `https://<domínio>/web/` e que o asset
+`/web/theme-boot.js` responde 200 via Caddy com o certificado confiável. Um
+`/healthz` bem-sucedido só confirma que o daemon está saudável. O instalador não
+monta automaticamente ambientes independentes para participantes.
+
 ## 2. CSP e cabeçalhos atuais
 
 O handler estático (`internal/webui/webui.go`) responde com:

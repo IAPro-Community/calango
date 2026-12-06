@@ -310,6 +310,11 @@ jobs:
         run: |
           c="sudo docker compose -f /opt/calango/docker-compose.yml"
           curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          web_status() {
+            curl -sS -k --max-time 10 -o /dev/null -w '%{http_code}' \
+              --resolve calango.test:443:127.0.0.1 https://calango.test/web/theme-boot.js
+          }
+          test "$(web_status)" = 404
           if curl -fsS --max-time 3 http://127.0.0.1:7317/healthz; then
             echo "::error::a porta do nó não deveria estar publicada"; exit 1
           fi
@@ -318,7 +323,8 @@ jobs:
           code=$(curl -s -k -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $($c exec -T calango calango print-token)" \
             --resolve calango.test:443:127.0.0.1 https://calango.test/v1/devices)
           test "$code" = 200
-          sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
+          sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal --enable-web
+          test "$(web_status)" = 200
           test "$key1" = "$(sudo sha256sum /opt/calango/secrets/vault.key)"
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
           sudo sh deploy/install.sh --uninstall
@@ -326,6 +332,10 @@ jobs:
           sudo sh deploy/install.sh --image calango/calango:ci --no-pull
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
           curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          test "$(web_status)" = 200
+          sudo sh deploy/install.sh --image calango/calango:ci --no-pull --disable-web
+          test "$(web_status)" = 404
+          test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
       - name: Logs em caso de falha
         if: failure()
         run: sudo docker compose -f /opt/calango/docker-compose.yml logs --no-color || true
