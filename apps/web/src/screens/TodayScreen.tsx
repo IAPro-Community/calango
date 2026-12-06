@@ -39,16 +39,17 @@ const OCCURRENCE_TONE: Record<OccurrenceStatus, 'neutral' | 'warn' | 'ok' | 'dan
   failed: 'danger',
 };
 
-function formatDateTime(iso: string, locale: string): string {
+function formatDateTime(iso: string, locale: string, timeZone: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(date);
-}
-
-function timeOfDay(iso: string, locale: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(date);
+  try {
+    return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short', timeZone }).format(date);
+  } catch (error) {
+    // Some nodes report Go's "Local" instead of an IANA name. Keep the explicit
+    // offset from the API rather than silently displaying the browser's zone.
+    if (error instanceof RangeError) return iso;
+    throw error;
+  }
 }
 
 /** cronToTime extracts "HH:MM" from a daily cron "M H * * *". */
@@ -134,10 +135,10 @@ export function TodayScreen({ session }: { session: WebSession }) {
       ) : plan === null ? (
         <PlanForm client={client} agents={agents} onCreated={refresh} />
       ) : (
-        <PlanCard client={client} routine={plan} onChanged={refresh} />
+        <PlanCard client={client} routine={plan} timeZone={session.timezone} onChanged={refresh} />
       )}
 
-      {plan !== null && <PlanHistory client={client} routine={plan} />}
+      {plan !== null && <PlanHistory client={client} routine={plan} timeZone={session.timezone} />}
 
       {data !== null && error === null && (
         <div className="grid grid-cols-1 gap-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -300,10 +301,12 @@ function PlanForm({
 function PlanCard({
   client,
   routine,
+  timeZone,
   onChanged,
 }: {
   client: ReturnType<typeof webClient>;
   routine: Routine;
+  timeZone: string;
   onChanged: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -367,9 +370,7 @@ function PlanCard({
             <div className="flex flex-col">
               <dt className="font-mono text-[11px] tracking-[0.08em] text-ink-soft uppercase">{t('routineNextRun')}</dt>
               <dd className="m-0 font-body text-[14px] leading-5 text-ink">
-                {routine.next_run_at === ''
-                  ? '—'
-                  : `${timeOfDay(routine.next_run_at, locale)} · ${formatDateTime(routine.next_run_at, locale)}`}
+                {routine.next_run_at === '' ? '—' : formatDateTime(routine.next_run_at, locale, timeZone)}
               </dd>
             </div>
             <div className="flex flex-col">
@@ -401,7 +402,7 @@ function PlanCard({
             </p>
           )}
           {routine.conversation_id !== undefined && (
-            <LastPlan client={client} conversationId={routine.conversation_id} />
+            <LastPlan client={client} conversationId={routine.conversation_id} timeZone={timeZone} />
           )}
         </>
       )}
@@ -481,7 +482,15 @@ function PlanEditForm({
   );
 }
 
-function LastPlan({ client, conversationId }: { client: ReturnType<typeof webClient>; conversationId: string }) {
+function LastPlan({
+  client,
+  conversationId,
+  timeZone,
+}: {
+  client: ReturnType<typeof webClient>;
+  conversationId: string;
+  timeZone: string;
+}) {
   const { t, locale } = useI18n();
   const { epoch } = useConnection();
   const load = useCallback(() => client.listMessages(conversationId), [client, conversationId]);
@@ -506,7 +515,7 @@ function LastPlan({ client, conversationId }: { client: ReturnType<typeof webCli
       ) : (
         <article className="flex flex-col gap-2xs rounded-sm bg-paper px-sm py-xs">
           <p className="m-0 whitespace-pre-wrap font-body text-[14px] leading-[21px] text-ink">{last.body}</p>
-          <p className="m-0 font-mono text-[11px] text-ink-soft">{formatDateTime(last.created_at, locale)}</p>
+          <p className="m-0 font-mono text-[11px] text-ink-soft">{formatDateTime(last.created_at, locale, timeZone)}</p>
         </article>
       )}
     </section>
@@ -520,7 +529,15 @@ function lastAgentMessage(messages: Message[]): Message | null {
   return null;
 }
 
-function PlanHistory({ client, routine }: { client: ReturnType<typeof webClient>; routine: Routine }) {
+function PlanHistory({
+  client,
+  routine,
+  timeZone,
+}: {
+  client: ReturnType<typeof webClient>;
+  routine: Routine;
+  timeZone: string;
+}) {
   const { t, locale } = useI18n();
   const { epoch } = useConnection();
   const load = useCallback(() => client.listRoutineRuns(routine.id), [client, routine.id]);
@@ -550,7 +567,7 @@ function PlanHistory({ client, routine }: { client: ReturnType<typeof webClient>
                 )}
               >
                 <span className="font-mono text-[12px] text-ink-soft">
-                  {formatDateTime(occurrence.scheduled_for, locale)}
+                  {formatDateTime(occurrence.scheduled_for, locale, timeZone)}
                 </span>
                 <span className="flex flex-wrap items-center gap-2xs">
                   {occurrence.last_error !== undefined && occurrence.last_error !== '' && (

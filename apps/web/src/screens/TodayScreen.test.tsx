@@ -30,6 +30,32 @@ describe('TodayScreen', () => {
     expect(await screen.findByRole('button', { name: t('webPlanRunNow') })).toBeInTheDocument();
   });
 
+  it('mostra próxima execução e histórico no fuso do nó, não no do navegador', async () => {
+    const instant = '2026-12-06T11:00:00Z';
+    const api = createFakeApi({
+      routines: [routineFixture({ id: 'routine-1', next_run_at: instant })],
+      occurrences: { 'routine-1': [occurrenceFixture({ scheduled_for: instant, status: 'done' })] },
+    });
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={session} />);
+    const localDate = new Intl.DateTimeFormat('pt-BR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+      timeZone: 'America/Sao_Paulo',
+    }).format(new Date(instant));
+
+    await waitFor(() => expect(screen.getAllByText(localDate, { exact: true })).toHaveLength(2));
+  });
+
+  it('preserva o offset explícito quando o nó não informa um fuso reconhecido', async () => {
+    const instant = '2026-12-06T08:00:00-03:00';
+    const api = createFakeApi({ routines: [routineFixture({ next_run_at: instant })] });
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={sessionFixture({ timezone: 'Local' })} />);
+
+    expect(await screen.findByText(instant, { exact: true })).toBeInTheDocument();
+  });
+
   it('explica o estado vazio quando não há agente', async () => {
     const api = createFakeApi({ agents: [] });
     await primeSession(api);
