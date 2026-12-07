@@ -78,6 +78,31 @@ A porta 7317 nunca deve ficar aberta sem TLS. Dois caminhos:
 
 O instalador `deploy/install.sh` gera Compose e Caddy, configura o segredo do cofre e mantém o nó sem porta publicada. A integração com TLS interno foi testada em ambiente controlado; DNS/certificados públicos e rede privada ainda exigem homologação. Veja [Deployment](../../DEV/DEPLOYMENT.md) antes de expor qualquer serviço.
 
+### 6. Pré-checagem do piloto Web (somente em ambiente autorizado)
+
+O guia manual acima é para a API. No VPS com Caddy do instalador, o Web começa
+desligado: use `--enable-web` na instalação do candidato. Reinstalar sem essa flag
+preserva a escolha; `--disable-web` desliga o Web sem apagar o volume. Habilitar a
+interface não cria nós separados para os participantes.
+
+Da máquina que abrirá o Web, confirme DNS e o certificado antes de parear. O comando
+abaixo não envia código, cookie ou token; substitua o domínio pelo nó de teste.
+Ambas as linhas devem mostrar `200`. Não use `-k`: certificado não confiável é
+motivo para interromper a homologação.
+
+```sh
+base=https://calango.example.com
+for path in /web/ /web/theme-boot.js; do
+  code=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "$base$path") || exit 1
+  printf '%s %s\n' "$code" "$path"
+  [ "$code" = 200 ] || exit 1
+done
+```
+
+Se a saúde da API estiver OK mas o Web falhar, confirme a flag, os assets do candidato
+e o roteamento do Caddy. Essa checagem não substitui o pareamento, a validação de
+isolamento ou o [roteiro do piloto](../../DEV/WEB_PILOTO.md#5-roteiro-de-validação-visual-obrigatório-antes-do-piloto).
+
 ## Limitações conhecidas
 
 - O Compose atual define o volume, `CALANGO_DATA_DIR` e `CALANGO_VAULT_KEY_FILE`. Precisa do `.env` e do arquivo `secrets/vault.key` preparados pelo instalador, ou da configuração manual documentada em Deployment. Não publique a porta interna do nó.
