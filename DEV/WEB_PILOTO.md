@@ -24,10 +24,20 @@ O passo a passo para participantes e para a equipe está em [GUIA_PILOTO_WEB.md]
   configure `CALANGO_TRUSTED_PROXIES` com a rede/endereço efetivo do proxy. O daemon
   só confia no protocolo encaminhado por peers autorizados e compara o esquema e Host
   de `Origin` com o transporte efetivo (403 para origem cruzada).
-- Não abrir a API do daemon direto na internet: o piloto usa o proxy, com o daemon
-  preso ao loopback. Se a terminação TLS acontecer em outra máquina, o daemon escuta
-  no loopback e o proxy encaminha; `CALANGO_WEB=1` só é necessário quando o daemon
-  escuta fora do loopback.
+- Não publique a porta do daemon na internet. Um proxy no mesmo host pode usar
+  loopback; no Compose do instalador, Caddy usa a rede privada do Compose. Um proxy
+  em outro host não alcança o loopback do daemon: precisa de um caminho privado e
+  protegido até ele, sem abrir a API ao público. Use `CALANGO_WEB=1` se o daemon
+  escutar fora do loopback, só atrás do proxy TLS confiável.
+
+No VPS montado pelo instalador oficial, use `--enable-web` para alimentar
+`CALANGO_WEB=1` no Compose; sem opção o padrão é desligado. A escolha é mantida
+em reinstalações e `--disable-web` a revoga, sem afetar o volume. Antes de
+convidar participantes, confira `https://<domínio>/web/` e que o asset
+`/web/theme-boot.js` responde 200 como JavaScript via Caddy com o certificado confiável,
+não como fallback HTML. Veja a [pré-checagem](../docs/guia/vps.md#6-pré-checagem-do-piloto-web-somente-em-ambiente-autorizado). Um
+`/healthz` bem-sucedido só confirma que o daemon está saudável. O instalador não
+monta automaticamente ambientes independentes para participantes.
 
 ## 2. CSP e cabeçalhos atuais
 

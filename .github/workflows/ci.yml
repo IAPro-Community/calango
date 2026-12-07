@@ -310,6 +310,29 @@ jobs:
         run: |
           c="sudo docker compose -f /opt/calango/docker-compose.yml"
           curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          web_response() {
+            curl -sS -k --max-time 10 -o /dev/null -w '%{http_code} %{content_type}' \
+              --resolve calango.test:443:127.0.0.1 "https://calango.test$1"
+          }
+          web_status() {
+            local response
+            response=$(web_response /web/theme-boot.js) || return 1
+            printf '%s\n' "${response%% *}"
+          }
+          check_web_assets() {
+            local index script
+            index=$(web_response /web/) || return 1
+            script=$(web_response /web/theme-boot.js) || return 1
+            if [[ "${index%%;*}" == "200 text/html" ]]; then
+              case "${script%%;*}" in
+                '200 text/javascript' | '200 application/javascript') return 0 ;;
+              esac
+            fi
+            printf 'Unexpected Web response: /web/=%s; theme-boot.js=%s\n' "$index" "$script" >&2
+            return 1
+          }
+          # With Web disabled, anonymous asset requests fall through to API authentication.
+          test "$(web_status)" = 401
           if curl -fsS --max-time 3 http://127.0.0.1:7317/healthz; then
             echo "::error::a porta do nó não deveria estar publicada"; exit 1
           fi
@@ -318,7 +341,8 @@ jobs:
           code=$(curl -s -k -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $($c exec -T calango calango print-token)" \
             --resolve calango.test:443:127.0.0.1 https://calango.test/v1/devices)
           test "$code" = 200
-          sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
+          sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal --enable-web
+          check_web_assets
           test "$key1" = "$(sudo sha256sum /opt/calango/secrets/vault.key)"
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
           sudo sh deploy/install.sh --uninstall
@@ -326,6 +350,10 @@ jobs:
           sudo sh deploy/install.sh --image calango/calango:ci --no-pull
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
           curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          check_web_assets
+          sudo sh deploy/install.sh --image calango/calango:ci --no-pull --disable-web
+          test "$(web_status)" = 401
+          test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
       - name: Logs em caso de falha
         if: failure()
         run: sudo docker compose -f /opt/calango/docker-compose.yml logs --no-color || true
