@@ -327,15 +327,18 @@ check_proxy() {
 		if curl -fsS --max-time 10 $insecure --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/healthz" >/dev/null 2>&1; then
 			say "Proxy OK: https://$DOMAIN/healthz respondeu."
 			if [ "$WEB" = 1 ]; then
-				# O index sozinho poderia ser a página de instruções de um binário sem assets.
+				# Um 200 sozinho pode ser HTML de fallback em vez do JavaScript do app.
 				# shellcheck disable=SC2086
-				web_status=$(curl -sS --max-time 10 $insecure --resolve "$DOMAIN:443:127.0.0.1" \
-					-o /dev/null -w '%{http_code}' "https://$DOMAIN/web/theme-boot.js" 2>/dev/null || true)
-				if [ "$web_status" = 200 ]; then
-					say "Web OK pelo proxy: https://$DOMAIN/web/"
+				if web_response=$(curl -fsS --max-time 10 $insecure --resolve "$DOMAIN:443:127.0.0.1" \
+					-o /dev/null -w '%{http_code} %{content_type}' "https://$DOMAIN/web/theme-boot.js" 2>/dev/null); then
+					web_response=$(printf '%s' "${web_response%%;*}" | LC_ALL=C tr '[:upper:]' '[:lower:]')
 				else
-					warn "Web habilitado, mas /web/theme-boot.js não respondeu 200 pelo proxy. Confira se a imagem contém o build Web."
+					web_response=""
 				fi
+				case "$web_response" in
+				'200 application/javascript' | '200 text/javascript') say "Web OK pelo proxy: https://$DOMAIN/web/" ;;
+				*) warn "Web habilitado, mas /web/theme-boot.js não respondeu 200 com tipo JavaScript. Confira a imagem e a rota do proxy." ;;
+				esac
 			fi
 			return 0
 		fi
