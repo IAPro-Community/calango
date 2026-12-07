@@ -87,15 +87,22 @@ interface não cria nós separados para os participantes.
 
 Da máquina que abrirá o Web, confirme DNS e o certificado antes de parear. O comando
 abaixo não envia código, cookie ou token; substitua o domínio pelo nó de teste.
-Ambas as linhas devem mostrar `200`. Não use `-k`: certificado não confiável é
+Ambas as linhas devem mostrar `200`, com HTML no índice e JavaScript no asset.
+Um proxy com fallback para HTML pode devolver `200` para os dois caminhos, mas isso não é um Web funcional. Não use `-k`: certificado não confiável é
 motivo para interromper a homologação.
 
 ```sh
 base=https://calango.example.com
 for path in /web/ /web/theme-boot.js; do
-  code=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "$base$path") || exit 1
-  printf '%s %s\n' "$code" "$path"
-  [ "$code" = 200 ] || exit 1
+  response=$(curl --silent --show-error --max-time 10 --output /dev/null \
+    --write-out '%{http_code} %{content_type}' "$base$path") || exit 1
+  printf '%s %s\n' "$response" "$path"
+  # Ignora parâmetros como charset, mas não aceita HTML no lugar do script.
+  case "$path ${response%%;*}" in
+    '/web/ 200 text/html' | '/web/theme-boot.js 200 text/javascript' | \
+    '/web/theme-boot.js 200 application/javascript') ;;
+    *) exit 1 ;;
+  esac
 done
 ```
 

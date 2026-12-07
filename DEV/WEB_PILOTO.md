@@ -34,7 +34,8 @@ No VPS montado pelo instalador oficial, use `--enable-web` para alimentar
 `CALANGO_WEB=1` no Compose; sem opção o padrão é desligado. A escolha é mantida
 em reinstalações e `--disable-web` a revoga, sem afetar o volume. Antes de
 convidar participantes, confira `https://<domínio>/web/` e que o asset
-`/web/theme-boot.js` responde 200 via Caddy com o certificado confiável. Um
+`/web/theme-boot.js` responde 200 como JavaScript via Caddy com o certificado confiável,
+não como fallback HTML. Veja a [pré-checagem](../docs/guia/vps.md#6-pré-checagem-do-piloto-web-somente-em-ambiente-autorizado). Um
 `/healthz` bem-sucedido só confirma que o daemon está saudável. O instalador não
 monta automaticamente ambientes independentes para participantes.
 
