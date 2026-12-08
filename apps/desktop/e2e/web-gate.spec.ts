@@ -2,7 +2,7 @@
 // manual description — reconnection without duplication, a denied approval with no side
 // effect, stopping a run, and the cost/history of the daily plan. The fake provider and the fake MCP
 // server keep every value disposable; nothing here touches a real profile or provider.
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Browser, Page } from '@playwright/test';
 import { expect, FAKE_REPLY, fixturesDir, onboard, t, test, type Desktop } from './app';
@@ -168,6 +168,44 @@ test('web: parar uma execução encerra a run e sobrevive à recarga sem duplica
   }
 });
 
+test('web: editar horário da rotina diária persiste e exibe horário amigável', async ({ desktop, browser }) => {
+  test.setTimeout(60_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Edit Routine E2E');
+    // Create the daily plan routine at 08:00.
+    await page.getByRole('button', { name: t('webPlanCreate'), exact: true }).click();
+    await expect(page.getByRole('button', { name: t('webPlanRunNow'), exact: true })).toBeVisible({ timeout: 15_000 });
+
+    // The schedule is displayed as a human-readable time, not raw cron.
+    await expect(page.getByText('08:00', { exact: true })).toBeVisible();
+
+    // Open the edit form, change the time to 09:30 and save.
+    await page.getByRole('button', { name: t('webPlanEdit'), exact: true }).click();
+    const timeInput = page.getByLabel(t('webPlanTimeLabel'));
+    await timeInput.fill('09:30');
+    await page.getByRole('button', { name: t('webPlanSaveChanges'), exact: true }).click();
+
+    // After saving, the card shows the new time and hides the form.
+    await expect(page.getByText('09:30', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: t('webPlanSaveChanges'), exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: t('webPlanRunNow'), exact: true })).toBeVisible();
+
+    // The daemon persisted the new schedule.
+    await expect
+      .poll(async () => {
+        const [routine] = await desktop.api<{ schedule: string }[]>('GET', '/v1/routines');
+        return routine?.schedule;
+      })
+      .toBe('30 9 * * *');
+  } finally {
+    await web.context.close();
+  }
+});
+
 test('web: plano diário mostra histórico e custo depois de executar', async ({ desktop, browser }) => {
   test.setTimeout(120_000);
   await onboard(desktop.page);
@@ -195,6 +233,147 @@ test('web: plano diário mostra histórico e custo depois de executar', async ({
         return rows.reduce((total, row) => total + row.tokens_in, 0);
       })
       .toBeGreaterThan(0);
+  } finally {
+    await web.context.close();
+  }
+});
+
+test('web: aprovar ação externa executa a ferramenta uma única vez e registra recibo', async ({
+  desktop,
+  browser,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Approve E2E');
+    const effects = testInfo.outputPath('approve-effects.txt');
+    mkdirSync(path.dirname(effects), { recursive: true });
+    const [agent] = await desktop.api<{ id: string }[]>('GET', '/v1/agents');
+    const connector = await desktop.api<{ id: string }>('POST', '/v1/connectors', {
+      name: 'notas',
+      transport: 'stdio',
+      command: process.execPath,
+      args: [path.join(fixturesDir, 'fake-mcp.mjs'), effects],
+    });
+    await desktop.api('PUT', `/v1/agents/${agent.id}/tools/${connector.id}`, { access: 'write' });
+
+    await openConversation(page, 'Approve E2E');
+    await sendWeb(page, 'Salve uma nota [e2e:tool]');
+    await expect.poll(async () => (await desktop.api<unknown[]>('GET', '/v1/approvals?status=pending')).length).toBe(1);
+
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: t('navApprovals'), exact: true })
+      .click();
+    await page.getByRole('button', { name: t('actionApprove'), exact: true }).click();
+    await expect
+      .poll(async () => {
+        const [approved] = await desktop.api<{ outcome: string }[]>('GET', '/v1/approvals?status=approved');
+        return approved?.outcome;
+      })
+      .toBe('completed');
+    expect(existsSync(effects)).toBe(true);
+    expect(readFileSync(effects, 'utf8').trim().split('\n')).toHaveLength(1);
+    await expect(page.getByText(t('webApprovalOutcomeCompleted'), { exact: false }).first()).toBeVisible();
+
+    // A fresh browser load must reconstruct the completed receipt from persisted
+    // state, without offering the decision again or replaying the tool.
+    const beforeReload = await desktop.api<{ id: string; outcome: string }[]>('GET', '/v1/approvals?status=approved');
+    expect(beforeReload).toHaveLength(1);
+    const recordedEffects = readFileSync(effects, 'utf8');
+
+    await page.reload();
+    await expect(page.getByRole('navigation')).toBeVisible();
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: t('navApprovals'), exact: true })
+      .click();
+    await expect(page.getByText(t('webApprovalOutcomeCompleted'), { exact: false }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: t('actionApprove'), exact: true })).toHaveCount(0);
+    const afterReload = await desktop.api<{ id: string; outcome: string }[]>('GET', '/v1/approvals?status=approved');
+    expect(afterReload).toEqual(beforeReload);
+    expect(readFileSync(effects, 'utf8')).toBe(recordedEffects);
+  } finally {
+    await web.context.close();
+  }
+});
+
+test('web: pausar e retomar o plano diário persiste após recarga', async ({ desktop, browser }) => {
+  test.setTimeout(120_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Pause E2E');
+    await page.getByLabel(t('routinePrompt')).fill('Rotina pausável do gate');
+    await page.getByRole('button', { name: t('webPlanCreate'), exact: true }).click();
+
+    await page.getByRole('button', { name: t('routinePause'), exact: true }).click();
+    await expect(page.getByText(t('routinePaused'), { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: t('routineResume'), exact: true })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('navigation')).toBeVisible();
+    await expect(page.getByText(t('routinePaused'), { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: t('routineResume'), exact: true }).click();
+    await expect(page.getByText(t('routineActive'), { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: t('routinePause'), exact: true })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('navigation')).toBeVisible();
+    await expect(page.getByText(t('routineActive'), { exact: true })).toBeVisible();
+  } finally {
+    await web.context.close();
+  }
+});
+
+test('web: falha do provider exibe estado de erro na conversa e permite recuperar', async ({ desktop, browser }) => {
+  test.setTimeout(150_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Failure Conv E2E');
+    await openConversation(page, 'Failure Conv E2E');
+    await sendWeb(page, 'Simule falha [e2e:fail]');
+    await expect(page.getByText(t('runFailed'), { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(t('webRunErrorProviderError'), { exact: true })).toBeVisible();
+
+    await sendWeb(page, 'Tente novamente sem falha');
+    await expect(page.getByRole('log').getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await web.context.close();
+  }
+});
+
+test('web: plano diário registra falha e recupera após edição', async ({ desktop, browser }) => {
+  test.setTimeout(150_000);
+  await onboard(desktop.page);
+  const web = await webContext(browser, desktop);
+  const page = web.page;
+
+  try {
+    await pair(page, desktop, web.baseUrl, 'Failure Plan E2E');
+    await page.getByLabel(t('routinePrompt')).fill('Plano com falha [e2e:fail]');
+    await page.getByRole('button', { name: t('webPlanCreate'), exact: true }).click();
+    await page.getByRole('button', { name: t('webPlanRunNow'), exact: true }).click();
+
+    const history = page.locator('section').filter({ has: page.getByRole('heading', { name: t('webPlanHistory') }) });
+    await expect(history.getByText(t('webPlanStateFailed'), { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+
+    await page.getByRole('button', { name: t('webPlanEdit'), exact: true }).click();
+    await page.getByLabel(t('routinePrompt')).fill('Plano recuperado');
+    await page.getByRole('button', { name: t('webPlanSaveChanges'), exact: true }).click();
+    await page.getByRole('button', { name: t('webPlanRunNow'), exact: true }).click();
+
+    await expect(page.getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 35_000 });
+    await expect(history.getByText(t('webPlanStateDone'), { exact: true })).toBeVisible({ timeout: 30_000 });
   } finally {
     await web.context.close();
   }
