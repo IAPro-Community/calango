@@ -97,33 +97,6 @@ jobs:
       - run: go test ./... -count=1
       - run: go test -race ./... -count=1 -timeout 5m
       - run: test -z "$(gofmt -l cmd internal)"
-      # Temporary evidence for PR #275 only; do not merge this probe.
-      - name: Validate newer official SDK candidate (without changing the committed pin)
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 275 && github.head_ref == 'test/128-sdk-official-pin'
-        env:
-          SDK_COMMIT: "5a3fa468b7a22f8898519af0feadd89b61c99865"
-          GOWORK: "off"
-        shell: bash
-        run: |
-          set -euo pipefail
-          module=github.com/IAPro-Community/IAPro-SDK
-          go get "${module}@${SDK_COMMIT}"
-          go mod download -json "$module" > "$RUNNER_TEMP/sdk-candidate.json"
-          python3 - "$RUNNER_TEMP/sdk-candidate.json" "$SDK_COMMIT" <<'PY'
-          import json, sys
-          data = json.load(open(sys.argv[1]))
-          assert data.get("Version", "").endswith("-" + sys.argv[2][:12]), data
-          assert data.get("Sum") and data.get("GoModSum"), data
-          print(data["Path"], data["Version"], data["Sum"], data["GoModSum"])
-          PY
-          test "$(go list -m -f '{{if .Replace}}replaced{{end}}' "$module")" = ""
-          go mod verify
-          go vet ./...
-          go test -race -count=1 -timeout 5m ./...
-          git diff -- go.mod go.sum
-          git restore -- go.mod go.sum
-          git diff --exit-code -- go.mod go.sum
-
 
   cross-build:
     name: Build ${{ matrix.goos }}-${{ matrix.goarch }}
