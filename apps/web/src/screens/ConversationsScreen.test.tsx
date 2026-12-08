@@ -57,7 +57,7 @@ describe('ConversationsScreen', () => {
     const { stream } = renderWithProviders(<ConversationsScreen />);
 
     const list = await screen.findByRole('list');
-    await userEvent.click(within(list).getByRole('button', { name: /Plano de hoje/ }));
+    await userEvent.click(within(list).getByRole('button', { name: 'Plano de hoje' }));
 
     expect(await screen.findByText('Bom dia')).toBeInTheDocument();
     expect(screen.getByRole('log', { name: t('conversationMessagesLabel') })).toBeInTheDocument();
@@ -138,4 +138,39 @@ describe('ConversationsScreen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(t('webErrorServer'));
     expect(screen.getByRole('button', { name: t('commonRefresh') })).toBeInTheDocument();
   });
+
+  it('fixa, arquiva, restaura e busca conversas sem alterar a seleção', async () => {
+    window.localStorage.removeItem('calango.web.conversationOrganization.v1');
+    const api = createFakeApi({
+      conversations: [
+        conversationFixture({ id: 'conv-1', title: 'Plano de hoje' }),
+        conversationFixture({ id: 'conv-2', title: 'Revisão do produto' }),
+      ],
+    });
+    await primeSession(api);
+    renderWithProviders(<ConversationsScreen />);
+
+    await screen.findByRole('heading', { name: 'Conversas · Plano de hoje' }, { timeout: 8000 });
+    await userEvent.click(screen.getByRole('button', { name: `${t('conversationPin')}: Revisão do produto` }));
+    const items = screen.getAllByRole('listitem').map((item) => item.textContent ?? '');
+    expect(items[0]).toContain('Revisão do produto');
+
+    await userEvent.click(screen.getByRole('button', { name: `${t('conversationArchive')}: Plano de hoje` }));
+    expect(screen.queryByRole('button', { name: 'Plano de hoje' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Conversas · Plano de hoje' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: t('conversationShowArchived') }));
+    const rowButtons = screen
+      .getAllByRole('button', { name: /Plano de hoje/ })
+      .filter((button) => button.getAttribute('aria-label') === null);
+    expect(rowButtons).toHaveLength(1);
+
+    await userEvent.type(screen.getByRole('searchbox'), 'zzz');
+    expect(screen.getByText(t('conversationNoResults'))).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem('calango.web.conversationOrganization.v1') ?? '{}')).toEqual({
+      pinned: ['conv-2'],
+      archived: ['conv-1'],
+    });
+    window.localStorage.removeItem('calango.web.conversationOrganization.v1');
+  }, 15000);
 });

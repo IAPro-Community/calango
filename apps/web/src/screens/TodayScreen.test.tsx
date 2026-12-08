@@ -61,7 +61,7 @@ describe('TodayScreen', () => {
 
     expect(await screen.findByRole('button', { name: t('webPlanRunNow') })).toBeInTheDocument();
     expect(await screen.findByText(t('webPlanStateDone'))).toBeInTheDocument();
-    expect(screen.getByText('0 8 * * *')).toBeInTheDocument();
+    expect(screen.getByText('08:00')).toBeInTheDocument();
     expect(screen.getAllByText(t('usageCostUnknown')).length).toBeGreaterThan(0);
     expect(screen.getByText(/0[.,]0006/)).toBeInTheDocument();
 
@@ -72,6 +72,50 @@ describe('TodayScreen', () => {
 
     await user.click(screen.getByRole('button', { name: t('routinePause') }));
     await waitFor(() => expect(api.state.routines[0].paused).toBe(true));
+  });
+
+  it('edita o horário e o prompt da rotina existente', async () => {
+    const api = createFakeApi({
+      agents: [agentFixture()],
+      routines: [routineFixture({ id: 'routine-1' })],
+    });
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={session} />);
+
+    expect(await screen.findByRole('button', { name: t('webPlanEdit') })).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: t('webPlanEdit') }));
+
+    expect(await screen.findByRole('button', { name: t('webPlanSaveChanges') })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: t('webPlanCancelEdit') })).toBeInTheDocument();
+
+    const time = screen.getByLabelText(new RegExp(t('webPlanTimeLabel')));
+    fireEvent.change(time, { target: { value: '09:15' } });
+
+    await user.click(screen.getByRole('button', { name: t('webPlanSaveChanges') }));
+
+    await waitFor(() => expect(api.state.routines[0].schedule).toBe('15 9 * * *'));
+    expect(await screen.findByRole('button', { name: t('webPlanRunNow') })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: t('webPlanSaveChanges') })).not.toBeInTheDocument();
+  });
+
+  it('cancela a edição sem alterar a rotina', async () => {
+    const api = createFakeApi({
+      agents: [agentFixture()],
+      routines: [routineFixture({ id: 'routine-1' })],
+    });
+    await primeSession(api);
+    renderWithProviders(<TodayScreen session={session} />);
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: t('webPlanEdit') }));
+
+    expect(await screen.findByRole('button', { name: t('webPlanCancelEdit') })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: t('webPlanCancelEdit') }));
+
+    expect(await screen.findByRole('button', { name: t('webPlanEdit') })).toBeInTheDocument();
+    expect(api.state.routines[0].schedule).toBe('0 8 * * *');
   });
 
   it('mostra erro e permite tentar de novo quando a rotina não carrega', async () => {

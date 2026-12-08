@@ -4,12 +4,36 @@ import { Badge, Button, Card, Field, Input, PageHeader, Select, Textarea, cn } f
 import type { BadgeProps } from '@calango/ui';
 import { webClient } from '../api';
 import { useConnection, useStreamEvents } from '../connection';
-import { applyRunFrame, isMessage, isRun, upsertMessage } from '../events';
+import { isMessage, isRun, upsertMessage } from '../events';
 import { errorKey } from '../errors';
+import {
+  CONVERSATION_PREFS_KEY,
+  organizeConversations,
+  parsePrefs,
+  toggleArchived,
+  togglePinned,
+  type ConversationPrefs,
+} from '../conversationOrganization';
 import { useI18n, type MessageKey } from '../i18n';
 import { useResource } from '../useResource';
 
 type RunStatus = NonNullable<Run['status']>;
+
+function readPrefs(): ConversationPrefs {
+  try {
+    return parsePrefs(window.localStorage.getItem(CONVERSATION_PREFS_KEY));
+  } catch {
+    return parsePrefs(null);
+  }
+}
+
+function writePrefs(prefs: ConversationPrefs): void {
+  try {
+    window.localStorage.setItem(CONVERSATION_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Armazenamento indisponível: a organização vale só nesta sessão.
+  }
+}
 
 const RUN_STATUS_KEY: Record<RunStatus, MessageKey> = {
   queued: 'runQueued',
@@ -62,10 +86,19 @@ export function ConversationsScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const createPanelId = useId();
+  const [prefs, setPrefs] = useState<ConversationPrefs>(() => readPrefs());
+  const [query, setQuery] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const searchId = useId();
 
   const conversations: Conversation[] = data?.conversations ?? [];
   const agents = data?.agents ?? [];
   const selectedConversation = conversations.find((conversation) => conversation.id === selected);
+  const visibleConversations = organizeConversations(conversations, prefs, { query, showArchived });
+
+  useEffect(() => {
+    writePrefs(prefs);
+  }, [prefs]);
 
   useEffect(() => {
     if (selected === null && conversations[0] !== undefined) setSelected(conversations[0].id);
@@ -123,30 +156,79 @@ export function ConversationsScreen() {
             ) : conversations.length === 0 ? (
               <p className="m-0 font-body text-[13px] leading-[19px] text-ink-soft">{t('conversationEmptyList')}</p>
             ) : (
-              <ul className="m-0 flex list-none flex-col gap-2xs p-0">
-                {conversations.map((conversation) => {
-                  const active = conversation.id === selected;
-                  return (
-                    <li key={conversation.id}>
-                      <button
-                        type="button"
-                        aria-current={active ? 'true' : undefined}
-                        className={cn(
-                          'flex w-full cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit',
-                          active ? 'border-leaf bg-ok-soft' : 'border-line bg-paper hover:brightness-110',
-                        )}
-                        onClick={() => setSelected(conversation.id)}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={cn('size-2 shrink-0 rounded-[2px]', active ? 'bg-leaf' : 'bg-clay')}
-                        />
-                        <span className="truncate">{conversation.title}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <>
+                <div className="flex flex-col gap-xs">
+                  <label htmlFor={searchId} className="font-body text-[13px] font-semibold text-ink">
+                    {t('conversationSearchLabel')}
+                  </label>
+                  <input
+                    id={searchId}
+                    type="search"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    className="rounded-md border border-line bg-paper px-sm py-xs font-body text-[14px] text-ink"
+                  />
+                  <button
+                    type="button"
+                    aria-pressed={showArchived}
+                    className="cursor-pointer self-start rounded-md border border-line bg-paper px-sm py-2xs font-body text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit"
+                    onClick={() => setShowArchived((value) => !value)}
+                  >
+                    {t('conversationShowArchived')}
+                  </button>
+                </div>
+                {visibleConversations.length === 0 ? (
+                  <p className="m-0 font-body text-[13px] leading-[19px] text-ink-soft" aria-live="polite">
+                    {t('conversationNoResults')}
+                  </p>
+                ) : (
+                  <ul className="m-0 flex list-none flex-col gap-2xs p-0">
+                    {visibleConversations.map((conversation) => {
+                      const active = conversation.id === selected;
+                      const pinned = prefs.pinned.includes(conversation.id);
+                      const archived = prefs.archived.includes(conversation.id);
+                      return (
+                        <li key={conversation.id} className="flex items-stretch gap-2xs">
+                          <button
+                            type="button"
+                            aria-current={active ? 'true' : undefined}
+                            className={cn(
+                              'flex min-w-0 flex-1 cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit',
+                              active ? 'border-leaf bg-ok-soft' : 'border-line bg-paper hover:brightness-110',
+                            )}
+                            onClick={() => setSelected(conversation.id)}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={cn('size-2 shrink-0 rounded-[2px]', active ? 'bg-leaf' : 'bg-clay')}
+                            />
+                            <span className="truncate">{conversation.title}</span>
+                            {pinned && <span className="sr-only">{`, ${t('conversationPinnedBadge')}`}</span>}
+                            {archived && <span className="sr-only">{`, ${t('conversationArchivedBadge')}`}</span>}
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={pinned}
+                            aria-label={`${pinned ? t('conversationUnpin') : t('conversationPin')}: ${conversation.title}`}
+                            className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit"
+                            onClick={() => setPrefs((current) => togglePinned(current, conversation.id))}
+                          >
+                            {pinned ? t('conversationUnpin') : t('conversationPin')}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`${archived ? t('conversationRestore') : t('conversationArchive')}: ${conversation.title}`}
+                            className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit"
+                            onClick={() => setPrefs((current) => toggleArchived(current, conversation.id))}
+                          >
+                            {archived ? t('conversationRestore') : t('conversationArchive')}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </>
             )}
           </Card>
         </div>
@@ -287,7 +369,7 @@ function ConversationThread({ conversationId }: { conversationId: string }) {
       client
         .getRun(run.id)
         .then((detail) => {
-          if (alive) setRun((current) => applyRunFrame(detail, current ?? detail) ?? detail);
+          if (alive) setRun(detail);
         })
         .catch(() => {
           // The run frame or the next poll recovers the state.
