@@ -94,6 +94,8 @@ jobs:
         run: npm run web:build
       - run: go vet ./...
       - run: go run honnef.co/go/tools/cmd/staticcheck@2025.1.1 ./...
+      - name: Regressão repetida de steer e fila por agente
+        run: go test -race ./internal/conversations -run '^Test(SteerQueuedRunStopsItAndQueuesGuidedContinuation|SteerRunningRunInterruptsAndContinuesWithPartialOutput|AgentQueuedRunsResumeInFIFOOrderAcrossDMs|CancelingQueuedAgentRunDoesNotStarveNext)$' -count=20 -timeout 5m
       - run: go test ./... -count=1
       - run: go test -race ./... -count=1 -timeout 5m
       - run: test -z "$(gofmt -l cmd internal)"

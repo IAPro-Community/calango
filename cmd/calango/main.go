@@ -51,8 +51,9 @@ const desktopOrigin = "app://calango"
 
 func main() {
 	printingToken := len(os.Args) > 1 && os.Args[1] == "print-token"
+	inspectingUsage := len(os.Args) > 1 && os.Args[1] == "usage-pending"
 	loadConfig := config.Load
-	if printingToken {
+	if printingToken || inspectingUsage {
 		loadConfig = config.LoadForPrintToken
 	}
 	cfg, err := loadConfig()
@@ -62,6 +63,15 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if inspectingUsage {
+		if len(os.Args) != 2 {
+			log.Fatal("usage-pending takes no arguments")
+		}
+		if err := printPendingUsage(ctx, cfg, os.Stdout); err != nil {
+			log.Fatalf("usage-pending: %v", err)
+		}
+		return
+	}
 	if printingToken {
 		if err := printToken(ctx, cfg); err != nil {
 			log.Fatalf("print-token: %v", err)
