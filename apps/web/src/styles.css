@@ -36,12 +36,8 @@ kbd {
 
 /* Foco visível em qualquer elemento, com contraste nos dois temas (WCAG 2.4.11/1.4.11). */
 :focus-visible {
-  outline: 3px solid var(--calango-color-sand);
+  outline: 3px solid var(--cl-focus);
   outline-offset: 2px;
-}
-
-[data-theme="light"] :focus-visible {
-  outline-color: var(--calango-color-postit-deep);
 }
 
 /* Movimento discreto: quem pede menos animação não recebe transição nenhuma. */

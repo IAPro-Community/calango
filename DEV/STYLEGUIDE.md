@@ -21,3 +21,5 @@ Abra [o catálogo local](http://127.0.0.1:5173/catalog.html). Ele usa os compone
 - Executar `npm run contracts:check` e `npm run test:renderer -w apps/desktop`. Registrar a versão, a evidência e o aceite humano em #175.
 
 O alias `@` do desktop reexporta `@calango/ui`; Web importa o mesmo pacote diretamente. O tema semântico está em [packages/ui/src/styles/theme.css](../packages/ui/src/styles/theme.css). Consulte a [matriz Figma/código](DESIGN_TRACEABILITY.md) para revisão e baseline visual. `node --test scripts/design-contracts.test.mjs` verifica o contrato compartilhado, incluindo cores fora do tema e os IDs oficiais.
+
+O foco de teclado usa `--cl-focus`: amarelo de marca no tema escuro e argila escura no tema claro solar. A argila é um ajuste de acessibilidade em relação ao amarelo: preserva o contraste mínimo de 3:1 nas superfícies de fundo, cartão e papel, verificado no teste de contraste do kit. A comparação visual com o Figma continua no aceite humano da #175.

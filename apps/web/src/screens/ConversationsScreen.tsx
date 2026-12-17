@@ -171,7 +171,7 @@ export function ConversationsScreen() {
                   <button
                     type="button"
                     aria-pressed={showArchived}
-                    className="cursor-pointer self-start rounded-md border border-line bg-paper px-sm py-2xs font-body text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit"
+                    className="cursor-pointer self-start rounded-md border border-line bg-paper px-sm py-2xs font-body text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                     onClick={() => setShowArchived((value) => !value)}
                   >
                     {t('conversationShowArchived')}
@@ -193,7 +193,7 @@ export function ConversationsScreen() {
                             type="button"
                             aria-current={active ? 'true' : undefined}
                             className={cn(
-                              'flex min-w-0 flex-1 cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit',
+                              'flex min-w-0 flex-1 cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
                               active ? 'border-leaf bg-ok-soft' : 'border-line bg-paper hover:brightness-110',
                             )}
                             onClick={() => setSelected(conversation.id)}
@@ -210,7 +210,7 @@ export function ConversationsScreen() {
                             type="button"
                             aria-pressed={pinned}
                             aria-label={`${pinned ? t('conversationUnpin') : t('conversationPin')}: ${conversation.title}`}
-                            className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit"
+                            className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                             onClick={() => setPrefs((current) => togglePinned(current, conversation.id))}
                           >
                             {pinned ? t('conversationUnpin') : t('conversationPin')}
@@ -218,7 +218,7 @@ export function ConversationsScreen() {
                           <button
                             type="button"
                             aria-label={`${archived ? t('conversationRestore') : t('conversationArchive')}: ${conversation.title}`}
-                            className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit"
+                            className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                             onClick={() => setPrefs((current) => toggleArchived(current, conversation.id))}
                           >
                             {archived ? t('conversationRestore') : t('conversationArchive')}
