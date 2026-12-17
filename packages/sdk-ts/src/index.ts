@@ -23,6 +23,8 @@ export type RoutineOccurrence = Schemas['RoutineOccurrence'];
 export type AuditVerification = Schemas['AuditVerification'];
 export type UsageRow = Schemas['UsageRow'];
 export type VaultItem = Schemas['VaultItem'];
+export type ConnectorSummary = Schemas['ConnectorSummary'];
+export type ConnectorCatalogProbe = Schemas['ConnectorCatalogProbe'];
 export type MaestroStatus = Schemas['MaestroStatus'];
 export type MaestroUpdateResult = Schemas['MaestroUpdateResult'];
 export type PtySession = Schemas['PtySession'];
@@ -87,6 +89,8 @@ export interface CalangoClient {
   /** Stores a secret in the vault. The value is write-only; the API never returns it. */
   setVaultSecret(name: string, value: string): Promise<void>;
   /** Lists metadata only; secret values are never returned. */
+  listConnectorSummaries(): Promise<ConnectorSummary[]>;
+  probeConnectorCatalog(id: string): Promise<ConnectorCatalogProbe>;
   listVaultItems(): Promise<VaultItem[]>;
   /** Deletes a secret; the daemon protects its API-token item. */
   deleteVaultSecret(name: string): Promise<void>;
@@ -218,6 +222,9 @@ export function createClient(options: ClientOptions): CalangoClient {
     refreshProviderCapacity: (accountId) =>
       request<ProviderAccount>('POST', `/v1/provider-accounts/${encodeURIComponent(accountId)}/capacity/refresh`),
     setVaultSecret: (name, value) => request<void>('PUT', `/v1/vault/${encodeURIComponent(name)}`, { value }),
+    listConnectorSummaries: () => request<ConnectorSummary[]>('GET', '/v1/connectors/summary'),
+    probeConnectorCatalog: (id) =>
+      request<ConnectorCatalogProbe>('POST', `/v1/connectors/${encodeURIComponent(id)}/catalog-probe`),
     listVaultItems: () => request<VaultItem[]>('GET', '/v1/vault'),
     deleteVaultSecret: (name) => request<void>('DELETE', `/v1/vault/${encodeURIComponent(name)}`),
 

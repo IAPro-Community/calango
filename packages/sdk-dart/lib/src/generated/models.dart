@@ -145,6 +145,56 @@ final class Connector {
   }
 }
 
+final class ConnectorSummary {
+  const ConnectorSummary({
+    required this.id,
+    required this.name,
+    required this.transport,
+  });
+
+  factory ConnectorSummary.fromJson(Map<String, Object?> json) {
+    return ConnectorSummary(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      transport: ConnectorSummaryTransport.fromJson(json['transport'] as String),
+    );
+  }
+
+  final String id;
+
+  final String name;
+
+  final ConnectorSummaryTransport transport;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'name': name,
+      'transport': transport.toJson(),
+    };
+  }
+}
+
+final class ConnectorCatalogProbe {
+  const ConnectorCatalogProbe({
+    required this.toolCount,
+  });
+
+  factory ConnectorCatalogProbe.fromJson(Map<String, Object?> json) {
+    return ConnectorCatalogProbe(
+      toolCount: json['tool_count'] as int,
+    );
+  }
+
+  final int toolCount;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'tool_count': toolCount,
+    };
+  }
+}
+
 final class ConnectorTool {
   const ConnectorTool({
     required this.name,
@@ -2527,6 +2577,25 @@ enum ApprovalStatus {
       if (candidate.value == value) return candidate;
     }
     throw FormatException('Unknown ApprovalStatus value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum ConnectorSummaryTransport {
+  stdio('stdio'),
+  http('http');
+
+  const ConnectorSummaryTransport(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ConnectorSummaryTransport fromJson(String value) {
+    for (final candidate in ConnectorSummaryTransport.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ConnectorSummaryTransport value', value);
   }
 
   String toJson() => value;

@@ -56,12 +56,58 @@ type agentToolBody struct {
 }
 
 func (h *handler) registerTools(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/connectors/summary", h.connectorOwnerOnly(h.listConnectorSummaries))
+	mux.HandleFunc("POST /v1/connectors/{id}/catalog-probe", h.connectorOwnerOnly(h.probeConnectorCatalog))
 	mux.HandleFunc("GET /v1/connectors", h.need(core.PermRead, h.listConnectors))
 	mux.HandleFunc("POST /v1/connectors", h.need(core.PermWrite, h.createConnector))
 	mux.HandleFunc("DELETE /v1/connectors/{id}", h.need(core.PermWrite, h.deleteConnector))
 	mux.HandleFunc("GET /v1/connectors/{id}/tools", h.need(core.PermRead, h.connectorTools))
 	mux.HandleFunc("GET /v1/agents/{id}/tools", h.need(core.PermRead, h.agentTools))
 	mux.HandleFunc("PUT /v1/agents/{id}/tools/{connectorID}", h.need(core.PermWrite, h.setAgentTool))
+}
+
+type connectorSummary struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Transport string `json:"transport"`
+}
+
+// The desktop diagnostic endpoints accept the existing local owner bearer only.
+func (h *handler) connectorOwnerOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !h.localToken.Matches(bearerToken(r)) {
+			writeError(w, http.StatusForbidden, codeForbidden, "this operation requires the local owner token")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (h *handler) listConnectorSummaries(w http.ResponseWriter, r *http.Request) {
+	list, err := h.tools.List(r.Context(), h.ownerID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, codeInternal, "the connector list is unavailable")
+		return
+	}
+	out := make([]connectorSummary, 0, len(list))
+	for _, c := range list {
+		out = append(out, connectorSummary{ID: c.ID, Name: c.Name, Transport: string(c.Transport)})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *handler) probeConnectorCatalog(w http.ResponseWriter, r *http.Request) {
+	infos, err := h.tools.Catalog(r.Context(), h.ownerID, r.PathValue("id"))
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		writeError(w, http.StatusNotFound, codeNotFound, "connector not found")
+	case err != nil:
+		writeError(w, http.StatusBadGateway, codeConnectorUnavailable, "the connector did not list its tools")
+	default:
+		writeJSON(w, http.StatusOK, struct {
+			Count int `json:"tool_count"`
+		}{Count: len(infos)})
+	}
 }
 
 func (h *handler) listConnectors(w http.ResponseWriter, r *http.Request) {

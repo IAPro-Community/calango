@@ -1,6 +1,15 @@
 {
   "$comment": "Single source of interface translations. Generates the TypeScript catalog and Flutter ARB files.",
   "pt-BR": {
+    "settingsConnectorTitle": "Conectores MCP",
+    "settingsConnectorHelp": "O teste consulta o catálogo sem executar ferramentas. Um conector local pode iniciar o processo configurado.",
+    "settingsConnectorListError": "Não foi possível carregar os conectores.",
+    "settingsConnectorEmpty": "Nenhum conector configurado.",
+    "settingsConnectorStdio": "Local (stdio)",
+    "settingsConnectorHttp": "HTTP",
+    "settingsConnectorTest": "Testar catálogo",
+    "settingsConnectorTestError": "Não foi possível consultar o catálogo deste conector.",
+    "settingsConnectorToolCount": "Ferramentas anunciadas: {count}",
     "appName": "Calango",
     "navForYou": "Para você",
     "navConversations": "Conversas",
@@ -485,6 +494,15 @@
     "webApprovalArgsNote": "Valores de token, senha ou chave são mascarados pelo servidor antes de aparecer aqui."
   },
   "en": {
+    "settingsConnectorTitle": "MCP connectors",
+    "settingsConnectorHelp": "Testing reads the catalog without running tools. A local connector may start its configured process.",
+    "settingsConnectorListError": "Could not load connectors.",
+    "settingsConnectorEmpty": "No connectors configured.",
+    "settingsConnectorStdio": "Local (stdio)",
+    "settingsConnectorHttp": "HTTP",
+    "settingsConnectorTest": "Test catalog",
+    "settingsConnectorTestError": "Could not read this connector’s catalog.",
+    "settingsConnectorToolCount": "Tools advertised: {count}",
     "appName": "Calango",
     "navForYou": "For you",
     "navConversations": "Conversations",
@@ -969,6 +987,15 @@
     "webApprovalArgsNote": "Token, password and key values are masked by the server before they appear here."
   },
   "es": {
+    "settingsConnectorTitle": "Conectores MCP",
+    "settingsConnectorHelp": "La prueba consulta el catálogo sin ejecutar herramientas. Un conector local puede iniciar el proceso configurado.",
+    "settingsConnectorListError": "No se pudieron cargar los conectores.",
+    "settingsConnectorEmpty": "No hay conectores configurados.",
+    "settingsConnectorStdio": "Local (stdio)",
+    "settingsConnectorHttp": "HTTP",
+    "settingsConnectorTest": "Probar catálogo",
+    "settingsConnectorTestError": "No se pudo consultar el catálogo de este conector.",
+    "settingsConnectorToolCount": "Herramientas anunciadas: {count}",
     "appName": "Calango",
     "navForYou": "Para ti",
     "navConversations": "Conversaciones",
