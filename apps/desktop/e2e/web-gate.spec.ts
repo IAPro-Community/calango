@@ -278,6 +278,24 @@ test('web: aprovar ação externa executa a ferramenta uma única vez e registra
     expect(existsSync(effects)).toBe(true);
     expect(readFileSync(effects, 'utf8').trim().split('\n')).toHaveLength(1);
     await expect(page.getByText(t('webApprovalOutcomeCompleted'), { exact: false }).first()).toBeVisible();
+
+    // A fresh browser load must reconstruct the completed receipt from persisted
+    // state, without offering the decision again or replaying the tool.
+    const beforeReload = await desktop.api<{ id: string; outcome: string }[]>('GET', '/v1/approvals?status=approved');
+    expect(beforeReload).toHaveLength(1);
+    const recordedEffects = readFileSync(effects, 'utf8');
+
+    await page.reload();
+    await expect(page.getByRole('navigation')).toBeVisible();
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: t('navApprovals'), exact: true })
+      .click();
+    await expect(page.getByText(t('webApprovalOutcomeCompleted'), { exact: false }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: t('actionApprove'), exact: true })).toHaveCount(0);
+    const afterReload = await desktop.api<{ id: string; outcome: string }[]>('GET', '/v1/approvals?status=approved');
+    expect(afterReload).toEqual(beforeReload);
+    expect(readFileSync(effects, 'utf8')).toBe(recordedEffects);
   } finally {
     await web.context.close();
   }
