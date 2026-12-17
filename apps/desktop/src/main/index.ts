@@ -26,7 +26,7 @@ import { Daemon } from './daemon';
 import { PtyBridge } from './pty';
 import { messages, type Locale } from './trayMessages';
 import { fallbackTrayIcon, loadTrayIcon, TRAY_ICON_PNG } from './trayIcon';
-import { linuxAutostartEnabled, linuxAutostartFilePath, setLinuxAutostart } from './startup';
+import { linuxAutostartCommand, linuxAutostartEnabled, linuxAutostartFilePath, setLinuxAutostart } from './startup';
 
 const APP_SCHEME = 'app';
 const APP_ORIGIN = `${APP_SCHEME}://calango`;
@@ -248,9 +248,9 @@ async function launchAtLoginEnabled(): Promise<boolean> {
 
 async function applyLaunchAtLogin(enabled: boolean): Promise<boolean> {
   if (process.platform === 'linux') {
-    const args = app.isPackaged ? [] : [app.getAppPath()];
+    const command = linuxAutostartCommand(process.execPath, app.isPackaged, app.getAppPath(), process.env.APPIMAGE);
     const filePath = linuxAutostartPath();
-    await setLinuxAutostart(filePath, enabled, process.execPath, args);
+    await setLinuxAutostart(filePath, enabled, command.executable, command.args);
     return linuxAutostartEnabled(filePath);
   }
   app.setLoginItemSettings({ openAtLogin: enabled });
