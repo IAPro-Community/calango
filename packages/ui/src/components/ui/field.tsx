@@ -4,7 +4,7 @@ import { cn } from '../../utils';
 // Form controls of the Figma composer (D1) and settings panels. The clay border keeps the
 // 3:1 contrast that WCAG 1.4.11 asks of input boundaries.
 const control =
-  'w-full min-h-11 rounded-sm border border-clay bg-paper px-sm py-xs font-body text-[14px] leading-5 text-ink placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit disabled:cursor-not-allowed disabled:opacity-55';
+  'w-full min-h-11 rounded-sm border border-clay bg-paper px-sm py-xs font-body text-[14px] leading-5 text-ink placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-55';
 
 export function Input({ className, ...props }: ComponentProps<'input'>) {
   return <input className={cn(control, className)} {...props} />;

@@ -5,7 +5,7 @@ import { cn } from '../../utils';
 
 // Figma "Button" (7:133): Primary (green), Postit (brand highlight), Ghost and Danger.
 export const buttonVariants = cva(
-  'inline-flex min-h-11 items-center justify-center gap-xs rounded-sm border px-md py-sm font-body text-[14px] leading-5 font-semibold whitespace-nowrap transition-[filter,background-color] duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit disabled:cursor-not-allowed disabled:opacity-55',
+  'inline-flex min-h-11 items-center justify-center gap-xs rounded-sm border px-md py-sm font-body text-[14px] leading-5 font-semibold whitespace-nowrap transition-[filter,background-color] duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-55',
   {
     variants: {
       variant: {

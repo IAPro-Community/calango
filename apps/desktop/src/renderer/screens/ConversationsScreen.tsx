@@ -66,7 +66,7 @@ export function ConversationsScreen({ client, t }: ScreenProps) {
                     <button
                       type="button"
                       className={cn(
-                        'flex w-full cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit',
+                        'flex w-full cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
                         active ? 'border-leaf bg-ok-soft' : 'border-line bg-paper hover:brightness-110',
                       )}
                       aria-current={active ? 'true' : undefined}
