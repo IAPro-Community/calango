@@ -55,6 +55,15 @@ Sem `.deb` anterior, o script reempacota o atual com a versão `<versão>~anteri
 
 O job `desktop-linux-package` roda o empacotamento e esse teste, extrai e verifica o AppImage e disponibiliza os dois pacotes temporariamente no artefato `calango-linux-interno-nao-assinado-x64` (Actions, 14 dias). O job não entrou no `quality-gate`.
 
+### Comparar duas builds reais antes de testar no Pop!_OS
+
+Baixe os dois artefatos de runs bem-sucedidas com SHAs distintos em pastas separadas. Confira `sha256sum --check SHA256SUMS` em cada pasta e registre os SHAs, runs e checksums. Confira `dpkg-deb -f arquivo.deb Version` para ambos.
+
+- Versões de pacote diferentes, anterior menor: `bash scripts/test-linux-package.sh <atual.deb> <anterior.deb>`.
+- Mesma versão, builds diferentes: `bash scripts/test-linux-package.sh <atual.deb> <anterior.deb> --same-version-distinct-builds`. O teste compara o daemon e o app empacotado e recusa cargas idênticas; roda a reinstalação via apt sem alterar versões.
+
+O segundo caminho comprova preservação de estado entre builds no contêiner. Não é upgrade de versão nem aceite de Pop!_OS. As opções são manuais; o fluxo padrão da CI permanece com o pacote anterior reempacotado.
+
 ### Testar no Pop!_OS x64
 
 Nas Actions do commit escolhido, baixe o artefato de uma execução bem-sucedida. Descompacte e abra um terminal na pasta que contém os dois pacotes e o manifesto. Confira a integridade antes de instalar:
