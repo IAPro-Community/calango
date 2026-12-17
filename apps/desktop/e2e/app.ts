@@ -78,6 +78,14 @@ export const test = base.extend<{ desktop: Desktop }>({
         ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
       },
     });
+    const child = app.process();
+    child.stdout?.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+
     try {
       const isolated = await app.evaluate(({ app: main }, expectedDisplay) => {
         return (
@@ -92,14 +100,6 @@ export const test = base.extend<{ desktop: Desktop }>({
       rmSync(profile, { recursive: true, force: true });
       throw error;
     }
-    const child = app.process();
-    child.stdout?.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
-    });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
-    });
-
     // Traces and screenshots are kept only for failures; every value in them is fake.
     await app.context().tracing.start({ screenshots: true, snapshots: true });
     const page = await app.firstWindow();
