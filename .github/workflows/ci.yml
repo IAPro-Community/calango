@@ -423,8 +423,16 @@ jobs:
       - run: npm run desktop:build
       - name: Install Chromium for Web E2E
         run: npm exec --workspace apps/desktop -- playwright install --with-deps chromium
+      - name: Refuse direct Playwright outside the virtual display
+        run: |
+          log=$(mktemp)
+          if env -u CALANGO_E2E_VIRTUAL_DISPLAY -u DISPLAY npm exec --workspace apps/desktop -- playwright test --list >"$log" 2>&1; then
+            echo 'A entrada direta deveria recusar o display.' >&2
+            exit 1
+          fi
+          grep -F 'E2E cancelado: use npm run desktop:e2e' "$log"
       - name: Run Playwright Electron and Web E2E
-        run: xvfb-run -a npm run desktop:e2e
+        run: npm run desktop:e2e
       - name: Conferir capturas das telas Electron nos dois temas
         shell: bash
         run: |
