@@ -62,7 +62,7 @@ Baixe os dois artefatos de runs bem-sucedidas com SHAs distintos em pastas separ
 - Versões de pacote diferentes, anterior menor: `bash scripts/test-linux-package.sh <atual.deb> <anterior.deb>`.
 - Mesma versão, builds diferentes: `bash scripts/test-linux-package.sh <atual.deb> <anterior.deb> --same-version-distinct-builds`. O teste compara o daemon e o app empacotado e recusa cargas idênticas; roda a reinstalação via apt sem alterar versões.
 
-O segundo caminho comprova preservação de estado entre builds no contêiner. Não é upgrade de versão nem aceite de Pop!_OS. As opções são manuais; o fluxo padrão da CI permanece com o pacote anterior reempacotado.
+O segundo caminho comprova preservação de estado entre builds no contêiner. Não é upgrade de versão nem aceite de Pop!_OS. O job padrão de empacotamento mantém a comparação com o pacote reempacotado. A CI `Reinstalação entre builds Linux`, executada em PRs que tocam o script ou o próprio workflow, compila a revisão histórica `627cffd` e o commit de integração do PR em runners independentes. Confere a origem, os checksums e a carga que o apt realmente instalou antes dos testes de continuidade no Ubuntu. Isso não valida uma sessão gráfica ou um keyring reais.
 
 ### Testar no Pop!_OS x64
 
