@@ -266,22 +266,43 @@ test('rotina é criada, pausada e retomada', async ({ desktop }) => {
 test('app reinicia o daemon depois de uma queda sem perder dados', async ({ desktop }) => {
   const { page } = desktop;
   await onboard(page);
+  const title = 'Conversa persistida antes da queda';
+  const previous = 'Primeira mensagem, antes da reinicialização.';
+  const next = 'Segunda mensagem, na mesma conversa.';
+  await startConversation(page, title);
+  await send(page, previous);
+  const reply = page.locator('.message').filter({ hasText: FAKE_REPLY });
+  await expect(reply).toHaveCount(1);
+
   const first = desktop.daemonPid();
   expect(first).toBeDefined();
 
   process.kill(first as number, 'SIGKILL');
   await expect(page.getByRole('heading', { name: t('daemonRetrying') })).toBeVisible();
 
-  await expect(page.getByRole('heading', { name: t('navAgents') })).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('.list li').filter({ hasText: 'Agente E2E' })).toBeVisible();
-  const second = desktop.daemonPid();
-  expect(second).toBeDefined();
-  expect(second).not.toBe(first);
+  // A seção muda apenas por navegação; o reinício desmonta a tela sem redefini-la.
+  await expect(page.getByRole('heading', { name: t('navConversations') })).toBeVisible({ timeout: 20_000 });
+  await expect
+    .poll(() => {
+      const pid = desktop.daemonPid();
+      return pid !== undefined && pid !== first;
+    })
+    .toBe(true);
 
-  // The fresh token from the restarted daemon works.
-  await startConversation(page, 'Depois da queda');
-  await send(page, 'Ainda está aí?');
-  await expect(page.locator('.message').filter({ hasText: FAKE_REPLY })).toBeVisible();
+  await page.getByRole('button', { name: t('navAgents'), exact: true }).click();
+  await expect(page.getByRole('heading', { name: t('navAgents') })).toBeVisible();
+  await expect(page.locator('.list li').filter({ hasText: 'Agente E2E' })).toBeVisible();
+
+  // Reabre a mesma conversa com o token novo, sem reenviar o pedido anterior.
+  await page.getByRole('button', { name: t('navConversations'), exact: true }).click();
+  await page.getByRole('button', { name: title, exact: true }).click();
+  const message = (text: string) => page.locator('.message').filter({ hasText: text });
+  await expect(message(previous)).toHaveCount(1);
+  await expect(reply).toHaveCount(1);
+  await send(page, next);
+  await expect(message(next)).toHaveCount(1);
+  await expect(reply).toHaveCount(2);
+  await expect(message(previous)).toHaveCount(1);
 });
 
 test('segredos não chegam ao renderer nem aos logs', async ({ desktop }) => {
