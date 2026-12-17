@@ -280,11 +280,18 @@ test('app reinicia o daemon depois de uma queda sem perder dados', async ({ desk
   process.kill(first as number, 'SIGKILL');
   await expect(page.getByRole('heading', { name: t('daemonRetrying') })).toBeVisible();
 
-  await expect(page.getByRole('heading', { name: t('navAgents') })).toBeVisible({ timeout: 20_000 });
+  // A seção muda apenas por navegação; o reinício desmonta a tela sem redefini-la.
+  await expect(page.getByRole('heading', { name: t('navConversations') })).toBeVisible({ timeout: 20_000 });
+  await expect
+    .poll(() => {
+      const pid = desktop.daemonPid();
+      return pid !== undefined && pid !== first;
+    })
+    .toBe(true);
+
+  await page.getByRole('button', { name: t('navAgents'), exact: true }).click();
+  await expect(page.getByRole('heading', { name: t('navAgents') })).toBeVisible();
   await expect(page.locator('.list li').filter({ hasText: 'Agente E2E' })).toBeVisible();
-  const second = desktop.daemonPid();
-  expect(second).toBeDefined();
-  expect(second).not.toBe(first);
 
   // Reabre a mesma conversa com o token novo, sem reenviar o pedido anterior.
   await page.getByRole('button', { name: t('navConversations'), exact: true }).click();
