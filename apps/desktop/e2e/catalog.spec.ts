@@ -8,13 +8,14 @@ const baseline = JSON.parse(readFileSync(path.join(__dirname, 'visual-baseline.j
   evidence: string;
 };
 
-test('catálogo: dark e solar, captura ou baseline visual aprovada', async ({ browser }, testInfo) => {
+test('catálogo: dark e solar, captura ou baseline visual aprovada', async ({ browser, baseURL }, testInfo) => {
   expect(['capture', 'approved']).toContain(baseline.status);
   if (baseline.status === 'approved') {
     expect(baseline.reviewedBy.trim()).not.toBe('');
     expect(baseline.evidence.trim()).not.toBe('');
   }
   const context = await browser.newContext({
+    baseURL,
     locale: 'pt-BR',
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 1,
@@ -22,7 +23,7 @@ test('catálogo: dark e solar, captura ou baseline visual aprovada', async ({ br
   });
   try {
     const page = await context.newPage();
-    await page.goto('http://127.0.0.1:5199/catalog.html');
+    await page.goto('/catalog.html');
     await expect(page.getByRole('heading', { name: 'Calango UI kit' })).toBeVisible();
     for (const theme of ['dark', 'light'] as const) {
       if (theme === 'light') await page.getByRole('button', { name: 'Tema: escuro' }).click();
