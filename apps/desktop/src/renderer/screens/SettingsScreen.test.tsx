@@ -54,21 +54,28 @@ describe('SettingsScreen', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('oculta erros brutos do catálogo e da listagem', async () => {
+  it.each(['http', 'stdio'] as const)('oculta erros brutos e orienta pelo transporte %s', async (transport) => {
     const user = userEvent.setup();
     const client = setup({
       listConnectorSummaries: vi
         .fn()
         .mockRejectedValueOnce(new Error('private-list-error'))
-        .mockResolvedValueOnce([{ id: 'remote', name: 'Endpoint de teste', transport: 'http' }]),
+        .mockResolvedValueOnce([{ id: 'remote', name: 'Endpoint de teste', transport }]),
       probeConnectorCatalog: async () => Promise.reject(new Error('private-catalog-error')),
     });
     expect(await screen.findByText(t('settingsConnectorListError'))).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: t('commonRetry') }));
-    expect(await screen.findByText(t('settingsConnectorHttp'))).toBeInTheDocument();
+    expect(await screen.findByText('Endpoint de teste')).toBeInTheDocument();
     expect(client.probeConnectorCatalog).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: t('settingsConnectorTest') }));
-    expect(await screen.findByText(t('settingsConnectorTestError'))).toBeInTheDocument();
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent(t('settingsConnectorTestError'));
+    expect(error).toHaveTextContent(
+      t(transport === 'stdio' ? 'settingsConnectorHintStdio' : 'settingsConnectorHintHttp'),
+    );
+    expect(error).not.toHaveTextContent(
+      t(transport === 'stdio' ? 'settingsConnectorHintHttp' : 'settingsConnectorHintStdio'),
+    );
     expect(screen.queryByText(/private-list-error|private-catalog-error/)).not.toBeInTheDocument();
   });
 

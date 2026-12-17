@@ -1,5 +1,7 @@
 {
   "@@locale": "es",
+  "settingsConnectorHintStdio": "Comprueba que el ejecutable esté instalado en el nodo y que los argumentos configurados sean correctos.",
+  "settingsConnectorHintHttp": "Comprueba la dirección MCP Streamable HTTP y si el servidor requiere autenticación.",
   "settingsConnectorTitle": "Conectores MCP",
   "settingsConnectorHelp": "La prueba consulta el catálogo sin ejecutar herramientas. Un conector local puede iniciar el proceso configurado.",
   "settingsConnectorListError": "No se pudieron cargar los conectores.",

@@ -1,5 +1,7 @@
 {
   "@@locale": "en",
+  "settingsConnectorHintStdio": "Check that the executable is installed on the node and that its configured arguments are correct.",
+  "settingsConnectorHintHttp": "Check the MCP Streamable HTTP address and whether the server requires authentication.",
   "settingsConnectorTitle": "MCP connectors",
   "settingsConnectorHelp": "Testing reads the catalog without running tools. A local connector may start its configured process.",
   "settingsConnectorListError": "Could not load connectors.",

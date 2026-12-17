@@ -74,7 +74,12 @@ export function ConnectorCatalogCard({ client, t }: ScreenProps) {
                     {t('settingsConnectorTest')}
                   </Button>
                   {probe === 'busy' && <output>{t('commonLoading')}</output>}
-                  {probe === 'failed' && <span role="alert">{t('settingsConnectorTestError')}</span>}
+                  {probe === 'failed' && (
+                    <span role="alert">
+                      {t('settingsConnectorTestError')}{' '}
+                      {t(transport === 'stdio' ? 'settingsConnectorHintStdio' : 'settingsConnectorHintHttp')}
+                    </span>
+                  )}
                   {typeof probe === 'number' && (
                     <output>{t('settingsConnectorToolCount').replace('{count}', String(probe))}</output>
                   )}
