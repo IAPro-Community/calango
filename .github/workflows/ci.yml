@@ -446,9 +446,9 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP 'Calango'
           Start-Process -Wait -FilePath $env:INSTALLER -ArgumentList '/S', "/D=$dir"
           $daemon = Join-Path $dir 'resources\bin\calango.exe'
-          foreach ($f in 'Calango.exe', 'resources\bin\calango.exe', 'resources\legal\LICENSE', 'resources\legal\NOTICE', 'resources\legal\third_party\iapro-sdk\LICENSE', 'resources\legal\third_party\agenticos\LICENSE') {
-            if (-not (Test-Path (Join-Path $dir $f))) { throw "faltando no pacote instalado: $f" }
-          }
+          if (-not (Test-Path (Join-Path $dir 'Calango.exe') -PathType Leaf)) { throw 'executável Electron ausente' }
+          node scripts/verify-desktop-package.mjs --resources (Join-Path $dir 'resources') --daemon calango.exe
+          if ($LASTEXITCODE -ne 0) { throw 'a verificação de licenças e daemon do pacote instalado falhou' }
           # Chave de teste descartável: o keyring do Windows fica fora deste smoke (#55).
           $bytes = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
           $env:CALANGO_VAULT_KEY = [Convert]::ToBase64String($bytes)
