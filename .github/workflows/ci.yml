@@ -425,7 +425,21 @@ jobs:
         run: npm exec --workspace apps/desktop -- playwright install --with-deps chromium
       - name: Run Playwright Electron and Web E2E
         run: xvfb-run -a npm run desktop:e2e
-      - name: Upload Web design evidence
+      - name: Conferir capturas das telas Electron nos dois temas
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          for tela in conversations approvals routines agents skills usage audit settings terminal browser devices; do
+            for tema in dark light; do
+              nome="desktop-$tela-$tema.png"
+              arquivos=(apps/desktop/e2e-results/**/"$nome")
+              if (( ${#arquivos[@]} == 0 )) || [[ ! -s "${arquivos[0]}" ]]; then
+                echo "::error::Captura de revisão ausente ou vazia: $nome"
+                exit 1
+              fi
+            done
+          done
+      - name: Publicar evidências visuais do Web, catálogo e Electron
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
@@ -433,6 +447,7 @@ jobs:
           path: |
             apps/desktop/e2e-results/**/web-*.png
             apps/desktop/e2e-results/**/catalog-*.png
+            apps/desktop/e2e-results/**/desktop-*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload traces and screenshots of failures
