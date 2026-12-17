@@ -47,3 +47,34 @@ test('catálogo: dark e solar, captura ou baseline visual aprovada', async ({ br
     await context.close();
   }
 });
+
+test('catálogo: navegação por teclado e foco visível em dark e solar', async ({ baseURL, page }) => {
+  await page.goto(new URL('/catalog.html', baseURL ?? 'http://127.0.0.1:5199').href);
+  const theme = page.getByRole('button', { name: /^Tema:/ });
+  const buttons = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Button', exact: true }) });
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await page.keyboard.press('Tab');
+  await expect(theme).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(html).toHaveAttribute('data-theme', 'light');
+
+  for (const expectedTheme of ['light', 'dark']) {
+    await expect(html).toHaveAttribute('data-theme', expectedTheme);
+    for (const name of ['Aprovar ação', 'Novo agente', 'Ver detalhes', 'Recusar / Parar']) {
+      await page.keyboard.press('Tab');
+      const button = buttons.getByRole('button', { name, exact: true });
+      await expect(button).toBeFocused();
+      await expect(button).toHaveCSS('outline-style', 'solid');
+      await expect(button).toHaveCSS('outline-width', '2px');
+    }
+    await expect(buttons.getByRole('button', { name: 'Desabilitado' })).toBeDisabled();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeFocused();
+    if (expectedTheme === 'light') {
+      for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+Tab');
+      await expect(theme).toBeFocused();
+      await page.keyboard.press('Space');
+    }
+  }
+});
