@@ -97,7 +97,7 @@ func (h *handler) listConnectorSummaries(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *handler) probeConnectorCatalog(w http.ResponseWriter, r *http.Request) {
-	infos, err := h.tools.Catalog(r.Context(), h.ownerID, r.PathValue("id"))
+	count, err := h.tools.ProbeCatalog(r.Context(), h.ownerID, r.PathValue("id"))
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		writeError(w, http.StatusNotFound, codeNotFound, "connector not found")
@@ -106,7 +106,7 @@ func (h *handler) probeConnectorCatalog(w http.ResponseWriter, r *http.Request) 
 	default:
 		writeJSON(w, http.StatusOK, struct {
 			Count int `json:"tool_count"`
-		}{Count: len(infos)})
+		}{Count: count})
 	}
 }
 
