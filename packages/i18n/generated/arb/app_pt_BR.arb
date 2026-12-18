@@ -91,7 +91,7 @@
   "agentMaestroDescription": "O Maestro usa um login do Codex separado; configure-o em Configurações.",
   "maestroTitle": "Orquestrador Maestro",
   "maestroDescription": "Instalação isolada. A linha V1 é verificada diariamente; a atualização automática vem ativada por padrão.",
-  "maestroLoginNotice": "O perfil Codex do Maestro fica em maestro/versions/<versão>/home/.codex e exige um login separado. Cada versão instalada tem seu próprio perfil; o login pessoal não é copiado.",
+  "maestroLoginNotice": "O perfil Codex do Maestro fica em maestro/.codex, na pasta de dados do Calango, e exige um login separado. Todas as versões instaladas usam esse mesmo perfil; o login pessoal não é copiado.",
   "maestroBoundary": "Limites do harness: o Codex CLI roda com sandbox de escrita no workspace. Comandos nativos do CLI não passam pela aprovação do Calango; só as ferramentas expostas por MCP passam. Revise o workspace antes de habilitar autonomia.",
   "maestroVersion": "Versão ativa",
   "maestroNotInstalled": "Não instalado",
