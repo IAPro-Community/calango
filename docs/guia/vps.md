@@ -26,7 +26,7 @@ docker build -f deploy/Dockerfile.node -t calango/calango .
 docker build -f deploy/Dockerfile.node --target maestro -t calango/calango:maestro .
 ```
 
-O cliente Web é embutido no binário e as imagens saem sem ele: se `npm ci && npm run web:build` não rodar antes do `docker build`, `/web/` mostra "Cliente Web não compilado".
+Na imagem o nó escuta em `0.0.0.0` e o cliente Web vem desligado (`/web/` responde 401). Ligá-lo exige compilar o cliente antes do build, `CALANGO_WEB=1` e um proxy com TLS: veja [Como ligar o Web](../../DEV/WEB_PILOTO.md#41-como-ligar-o-web).
 
 ### 2. Criar a chave do cofre
 
