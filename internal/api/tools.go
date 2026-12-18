@@ -154,7 +154,10 @@ func (h *handler) deleteConnector(w http.ResponseWriter, r *http.Request) {
 func (h *handler) connectorTools(w http.ResponseWriter, r *http.Request) {
 	infos, err := h.tools.Catalog(r.Context(), h.ownerID, r.PathValue("id"))
 	if errors.Is(err, tools.ErrUnavailable) {
-		writeError(w, http.StatusBadGateway, codeConnectorUnavailable, "the connector did not list its tools")
+		// Do not forward transport errors: these may contain private connector settings.
+		writeError(w, http.StatusBadGateway, codeConnectorUnavailable,
+			"the connector did not list its tools: for stdio, verify the executable and arguments on the Calango node; "+
+				"for HTTP, verify the MCP Streamable HTTP endpoint address and authentication requirements (OAuth is not supported)")
 		return
 	}
 	if err != nil {

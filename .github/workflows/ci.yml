@@ -336,27 +336,30 @@ jobs:
       - name: Build the node image
         run: docker build -f deploy/Dockerfile.node -t calango/calango:ci .
       - name: Instalação limpa
-        run: sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
+        run: sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
       - name: Healthz pelo proxy, token e idempotência
         run: |
           c="sudo docker compose -f /opt/calango/docker-compose.yml"
-          curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          ca="$RUNNER_TEMP/calango-test-ca.crt"
+          $c exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > "$ca"
+          test -s "$ca"
+          curl -fsS --cacert "$ca" --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/healthz
           if curl -fsS --max-time 3 http://127.0.0.1:7317/healthz; then
             echo "::error::a porta do nó não deveria estar publicada"; exit 1
           fi
           key1=$(sudo sha256sum /opt/calango/secrets/vault.key)
           tok1=$($c exec -T calango calango print-token | sha256sum)
-          code=$(curl -s -k -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $($c exec -T calango calango print-token)" \
-            --resolve calango.test:443:127.0.0.1 https://calango.test/v1/devices)
+          code=$(curl -sS --cacert "$ca" -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $($c exec -T calango calango print-token)" \
+            --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/v1/devices)
           test "$code" = 200
-          sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
           test "$key1" = "$(sudo sha256sum /opt/calango/secrets/vault.key)"
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
           sudo sh deploy/install.sh --uninstall
           docker volume inspect calango_calango-data >/dev/null
-          sudo sh deploy/install.sh --image calango/calango:ci --no-pull
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --image calango/calango:ci --no-pull
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
-          curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          curl -fsS --cacert "$ca" --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/healthz
       - name: Logs em caso de falha
         if: failure()
         run: sudo docker compose -f /opt/calango/docker-compose.yml logs --no-color || true
@@ -423,9 +426,31 @@ jobs:
       - run: npm run desktop:build
       - name: Install Chromium for Web E2E
         run: npm exec --workspace apps/desktop -- playwright install --with-deps chromium
+      - name: Refuse direct Playwright outside the virtual display
+        run: |
+          log=$(mktemp)
+          if env -u CALANGO_E2E_VIRTUAL_DISPLAY -u DISPLAY npm exec --workspace apps/desktop -- playwright test --list >"$log" 2>&1; then
+            echo 'A entrada direta deveria recusar o display.' >&2
+            exit 1
+          fi
+          grep -F 'E2E cancelado: use npm run desktop:e2e' "$log"
       - name: Run Playwright Electron and Web E2E
-        run: xvfb-run -a npm run desktop:e2e
-      - name: Upload Web design evidence
+        run: npm run desktop:e2e
+      - name: Conferir capturas das telas Electron nos dois temas
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          for tela in conversations approvals routines agents skills usage audit settings terminal browser devices; do
+            for tema in dark light; do
+              nome="desktop-$tela-$tema.png"
+              arquivos=(apps/desktop/e2e-results/**/"$nome")
+              if (( ${#arquivos[@]} == 0 )) || [[ ! -s "${arquivos[0]}" ]]; then
+                echo "::error::Captura de revisão ausente ou vazia: $nome"
+                exit 1
+              fi
+            done
+          done
+      - name: Publicar evidências visuais do Web, catálogo e Electron
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
@@ -433,6 +458,7 @@ jobs:
           path: |
             apps/desktop/e2e-results/**/web-*.png
             apps/desktop/e2e-results/**/catalog-*.png
+            apps/desktop/e2e-results/**/desktop-*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload traces and screenshots of failures

@@ -47,11 +47,11 @@ bash scripts/test-linux-package.sh <atual.deb> <anterior.deb>
 
 Sem `.deb` anterior, o script reempacota o atual com a versão `<versão>~anterior` para exercitar a atualização pelo dpkg. Em cada imagem ele:
 
-1. instala a versão anterior sem Recommends, sobe o daemon instalado como usuário comum (chave de cofre aleatória, pasta temporária) e para;
+1. instala a versão anterior sem Recommends, sobe o daemon instalado como usuário comum (chave de cofre aleatória, pasta temporária), cria um item sintético no cofre pela API e para;
 2. atualiza para o `.deb` atual e confere versão, arquivos, link em `/usr/bin`, `Exec` do `.desktop`, ausência de arquivo gravável por qualquer usuário, licenças integrais e `ldd` sem bibliotecas faltando;
-3. sobe o daemon sobre os dados da versão anterior: `/healthz` = `{"status":"ok"}`, `print-token` devolve o token e os logs não o contêm;
+3. sobe o daemon sobre os dados da versão anterior e o reinicia: o mesmo token autentica a consulta ao item do cofre, sem expor seu valor na API nem registrar segredos nos logs;
 4. abre o app instalado em Xvfb e confere que ele sobe `resources/bin/calango`, que `/healthz` responde e que `~/.config/Calango Desktop/logs/daemon.log` existe sem o token;
-5. faz `apt-get purge` e confere que `/opt/Calango`, o link, a alternativa, o `.desktop` e o ícone sumiram e que os dados do usuário ficaram.
+5. faz `apt-get purge` e confere que `/opt/Calango`, o link, a alternativa, o `.desktop` e o ícone sumiram e que o checksum da base do usuário não mudou.
 
 O job `desktop-linux-package` roda o empacotamento e esse teste, extrai e verifica o AppImage e disponibiliza os dois pacotes temporariamente no artefato `calango-linux-interno-nao-assinado-x64` (Actions, 14 dias). O job não entrou no `quality-gate`.
 
