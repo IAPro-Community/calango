@@ -7,6 +7,47 @@ const { _electron: electron } = require('@playwright/test');
 const executablePath = require('electron');
 const args = [path.join(__dirname, 'main.cjs'), '--ozone-platform=x11'];
 const allowed = ['PATH', 'DISPLAY', 'XAUTHORITY', 'LANG', 'LC_ALL', 'TZ'];
+function launcherSignals(output) {
+  return {
+    sandbox: /no usable sandbox|setuid sandbox|failed to move to new namespace|zygote_host_impl/i.test(output),
+    sharedLibrary: /error while loading shared libraries|cannot open shared object file/i.test(output),
+    display: /missing x server|platform failed to initialize|cannot open display/i.test(output),
+    playwrightLaunch: /process failed to launch/i.test(output),
+  };
+}
+async function isolatedAttempt(launcher, arm) {
+  return new Promise((resolve) => {
+    const worker = spawn(process.execPath, [__filename, '--cell', launcher, arm], { env: process.env });
+    let output = '';
+    let stderr = '';
+    worker.stdout.on('data', (chunk) => {
+      output = (output + chunk.toString()).slice(-65536);
+    });
+    worker.stderr.on('data', (chunk) => {
+      stderr = (stderr + chunk.toString()).slice(-65536);
+    });
+    const deadline = setTimeout(() => worker.kill('SIGTERM'), 27000);
+    worker.once('error', (error) => {
+      clearTimeout(deadline);
+      resolve({ stage: 'worker/launcher', ok: false, error: error.name });
+    });
+    worker.once('close', (code, signal) => {
+      clearTimeout(deadline);
+      try {
+        const r = JSON.parse(output.trim().split('\n').at(-1));
+        resolve({ ...launcherSignals(stderr), ...r, ok: code === 0 && r.ok, workerCode: code });
+      } catch {
+        resolve({
+          stage: signal ? 'worker/timeout' : 'worker/launcher',
+          ok: false,
+          workerCode: code,
+          workerSignal: signal,
+          ...launcherSignals(stderr),
+        });
+      }
+    });
+  });
+}
 async function attempt(launcher, arm) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'calango-probe-'));
   const marker = path.join(profile, 'probe-result.json');
@@ -54,7 +95,7 @@ async function attempt(launcher, arm) {
           clearTimeout(timer);
           try {
             const r = result(timedOut ? 'timeout/infra' : 'launcher');
-            resolve({ ...r, ok: code === 0 && r.stage === 'ok' });
+            resolve({ ...r, ok: code === 0 && r.stage === 'ok', electronCode: code, ...launcherSignals(output) });
           } catch (error) {
             reject(error);
           }
@@ -68,16 +109,17 @@ async function attempt(launcher, arm) {
         args,
         chromiumSandbox: true,
         env: { ...env, PWPROBE: 'yes' },
-        timeout: 15000,
+        timeout: 10000,
       });
       capture(app.process());
-      const page = await app.firstWindow({ timeout: 8000 });
-      await page.getByRole('button', { name: 'Agents', exact: true }).waitFor({ timeout: 5000 });
+      const page = await app.firstWindow({ timeout: 6000 });
+      await page.getByRole('button', { name: 'Agents', exact: true }).waitFor({ timeout: 4000 });
       for (let i = 0; i < 20 && !fs.existsSync(marker); i++) await new Promise((resolve) => setTimeout(resolve, 50));
       const r = result('DOM/marker');
       return { ...r, ok: page.url() === 'app://calango/' && r.stage === 'ok' };
     } catch (error) {
       return {
+        ...launcherSignals(output + String(error.message)),
         ...result(error.name === 'TimeoutError' ? 'timeout/infra' : app ? 'DOM' : 'launcher'),
         ok: false,
       };
@@ -106,7 +148,7 @@ async function run() {
   for (let i = 0; i < count; i++) {
     for (const launcher of ['direct', 'playwright']) {
       for (const arm of i % 2 ? ['warm', 'baseline'] : ['baseline', 'warm']) {
-        const r = await attempt(launcher, arm);
+        const r = await isolatedAttempt(launcher, arm);
         console.log(JSON.stringify({ iteration: i, launcher, arm, ...r }));
         const key = `${launcher}/${arm}`;
         cells[key] ??= { pass: 0, fail: 0 };
@@ -122,7 +164,18 @@ async function run() {
   console.log(JSON.stringify({ cells }));
   process.exitCode = Number(fails > 0);
 }
-run().catch((error) => {
+async function entry() {
+  if (process.argv[2] === '--cell') {
+    const [, , , launcher, arm] = process.argv;
+    if (!['direct', 'playwright'].includes(launcher) || !['baseline', 'warm'].includes(arm)) {
+      throw Error('Invalid diagnostic cell');
+    }
+    console.log(JSON.stringify(await attempt(launcher, arm)));
+    return;
+  }
+  await run();
+}
+entry().catch((error) => {
   console.error(error.name);
   process.exitCode = 1;
 });
