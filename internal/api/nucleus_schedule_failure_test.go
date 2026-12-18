@@ -24,7 +24,7 @@ func proofCreateDaily(t *testing.T, env *proofEnv, start time.Time) proofRoutine
 	t.Helper()
 	created := proofDecode[routineResponse](t,
 		env.do(t, http.MethodPost, "/v1/routines",
-			fmt.Sprintf(`{"agent_id":%q,"name":"Planejar meu dia","prompt":"Planeje meu dia","trigger_kind":"cron","schedule":"0 7 * * *","run_on":"pc"}`, env.agentID)),
+			fmt.Sprintf(`{"agent_id":%q,"name":"Planejar meu dia","prompt":"Planeje meu dia","trigger_kind":"cron","schedule":"0 7 * * *","run_on":"pc","max_retries":3}`, env.agentID)),
 		http.StatusCreated)
 	if !created.NextRunAt.After(start) {
 		t.Fatalf("next_run_at = %s, want after %s", created.NextRunAt, start)
