@@ -13,7 +13,7 @@ npm run desktop:package:win
 
 O comando compila `bin/calango.exe` (`scripts/build-daemon.mjs`: `CGO_ENABLED=0`, `-trimpath`, sem build id, então o mesmo commit gera o mesmo binário), o main/preload e o renderer, e gera `apps/desktop/release/Calango-<versão>-interno-nao-assinado-x64.exe`. A configuração está em `apps/desktop/electron-builder.yml`; a versão vem de `apps/desktop/package.json`.
 
-A CI (job `desktop-windows-package`, runner `windows-latest`) gera o instalador e o `.sha256`, instala em modo silencioso, sobe o daemon instalado com chave de cofre descartável, confere `/healthz` e que o log não contém o token, desinstala e publica o artefato `calango-windows-interno-nao-assinado` por 14 dias.
+A CI (job `desktop-windows-package`, runner `windows-latest`) gera o instalador e o `.sha256`, instala em modo silencioso, compara byte a byte LICENSE, NOTICE e todo third_party/ do pacote instalado com o repositório, confere o daemon embutido, sobe o daemon instalado com chave de cofre descartável, confere `/healthz` e que o log não contém o token, desinstala e publica o artefato `calango-windows-interno-nao-assinado` por 14 dias.
 
 ## Conteúdo do pacote
 
