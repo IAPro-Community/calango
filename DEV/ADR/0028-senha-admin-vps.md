@@ -22,10 +22,10 @@ So today, on a VPS, a first device can only be paired by someone who already has
 
 The password never becomes a session or a token. It only unlocks one thing: asking for a single-use pairing code over the network.
 
-- **Create.** On the server, `calango admin-password set` asks twice without echo, never by argument, environment variable or log, minimum 12 characters. The installer offers to run it at the end; with no interactive terminal it only prints the command. Until a password exists, the remote route stays closed. No default password.
-- **Store.** Only a salted hash, as a vault item under a reserved name (like `api-token`), so no migration is needed and the vault master key protects it. Suggested: PBKDF2-HMAC-SHA256, 600,000 iterations, 16-byte random salt, from the Go standard library (`crypto/pbkdf2`, available in Go 1.26), so no new dependency. The reserved name is added to `reservedVaultName`.
+- **Create.** On the server, `calango admin-password set` asks twice without echo, never by argument, environment variable or log, minimum 12 characters. The installer offers to run it at the end; with no interactive terminal it only prints the command. The route always exists; until a password exists it refuses every request exactly as it refuses a wrong password. No default password.
+- **Store.** Only a salted hash, as a vault item under a reserved name (like `api-token`), so no migration is needed (`DEV/DEPLOYMENT.md` assumed the hash needs one; a reserved vault item avoids that) and the vault master key protects it. Suggested: PBKDF2-HMAC-SHA256, 600,000 iterations, 16-byte random salt, from the Go standard library (`crypto/pbkdf2`, available in Go 1.26), so no new dependency. The reserved name is added to `reservedVaultName`.
 - **Use.** A new route `POST /v1/admin/pairing-codes` receives the password and a scope and returns a single-use code valid 5 minutes. The code is then redeemed through the existing `POST /v1/pair` (or web login). The password is never returned, never turned into a token, never stored in a cookie.
-- **Protect.** HTTPS only (same check as web sessions). 5 failures per minute per origin plus a global cap on failures, one verification at a time (the hash is deliberately slow), the same answer for a wrong password and for no password set, and an audit event for success and failure that never contains the password.
+- **Protect.** HTTPS only: the same check as web sessions (`webTransportAllowed`), so the direct-loopback cleartext exception is inherited too. It is harmless in practice (loopback is the server itself, and a VPS node behind Caddy does not receive such requests), but the maintainers can drop it for this route. 5 failures per minute per origin plus a global cap on failures, one verification at a time (the hash is deliberately slow), the same answer for a wrong password and for no password set, with the same hashing work done against a fixed dummy hash when none is set, so response time does not reveal it, and an audit event for success and failure that never contains the password.
 - **Recover.** Run the same command on the server. No e-mail or reset link. Changing the password does not drop paired devices; those are revoked in the device list.
 - **Cost.** One command, one reserved vault item, one route, one limiter, an OpenAPI change with generated SDKs, installer step, docs.
 
@@ -47,12 +47,12 @@ The installer asks for a password (or generates one) and writes it to `.env` or 
 
 Adopt option A, written down as the answers to the four open questions:
 
-1. **How it is created:** `calango admin-password set` on the server, never over the network, never as an argument. The installer offers it; without a terminal it prints the command. No password means the remote route is closed.
+1. **How it is created:** `calango admin-password set` on the server, never over the network, never as an argument. The installer offers it; without a terminal it prints the command. No password means the route refuses every request.
 2. **Where it is stored:** a salted PBKDF2 hash in the vault under a reserved item name. No migration.
 3. **What it unlocks:** only `POST /v1/admin/pairing-codes`, which issues a single-use 5-minute code. Never a token, never a session, never vault, agents or approvals.
 4. **How it is recovered:** the same command on the server. No remote recovery.
 
-Rule 1 of `DEV/SECURITY.md` would change to: no route without authentication, except `/healthz`, the start of pairing, and the administrator pairing-code route, which exists only after a password is set and only over HTTPS.
+Rule 1 of `DEV/SECURITY.md` is already behind the code: it lists only `/healthz` and the start of pairing, but `POST /v1/web/session` (web login) and `DELETE /v1/web/session` (logout) are also public (`internal/api/server.go`). It would change to: no route without authentication, except `/healthz`, the start of pairing, the web login and logout, and the administrator pairing-code route, which answers only over HTTPS and refuses alike when no password is set.
 
 Option B stays on the table as the leaner answer. If the maintainers prefer it, this ADR is replaced by a short one that removes the password from the spec and adds `calango pairing-code`.
 
@@ -61,6 +61,7 @@ Option B stays on the table as the leaner answer. If the maintainers prefer it, 
 | Risk | Answer in this proposal |
 |---|---|
 | Trial and error | 5 failures per minute per origin, plus a global cap; slow hash; minimum 12 characters; no hint about whether a password is set. |
+| Outsider locks the real administrator out | Spending the global cap (or keeping the single verification busy) can make the real administrator's attempts fail for a while. Only this route closes: `calango print-token` and the password command on the server keep working, and paired devices are not affected. |
 | Limit that only holds for a moment | The limiter is in memory and per origin. Many origins (a botnet) or a restart reopen the window. The global cap and the slow hash slow this down, but a weak password is still guessable over days. The maintainers should decide whether to add a lockout that survives restarts. |
 | Stored hash leaks | The hash lives in the vault, which is sealed by the master key kept outside the data volume. A leaked database alone does not reveal it. A leaked vault key plus database allows offline guessing; hence the slow hash and minimum length. |
 | Password changed or lost | Changed by the same command on the server; lost means a person with root on the server sets a new one. Paired devices are not dropped. |
@@ -81,7 +82,7 @@ Option B stays on the table as the leaner answer. If the maintainers prefer it, 
 
 1. Option A (password that only issues a pairing code) or option B (no password, only a `calango pairing-code` command on the server)? B changes the #72 acceptance item.
 2. If A: may the password issue a full-access code, or only `approve_only` and `read`?
-3. May an install without a terminal (automation) end with no password set, leaving the remote route closed until someone runs the command?
+3. May an install without a terminal (automation) end with no password set, leaving the remote route refusing everything until someone runs the command?
 4. Is a lockout that survives restarts wanted, or are the per-origin limit, the global cap and the slow hash enough?
 
 ## Consequences
