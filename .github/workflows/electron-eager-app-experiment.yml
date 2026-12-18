@@ -1,0 +1,63 @@
+name: Electron eager app experiment
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/electron-eager-app-experiment.yml'
+permissions:
+  contents: read
+jobs:
+  experimental:
+    if: github.head_ref == 'experiment/electron-startup-eager'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+      - run: npm ci
+      - run: npm run web:build
+      - run: npm run desktop:build
+      - run: npm exec --workspace apps/desktop -- playwright install --with-deps chromium
+      - name: Run preflight and four additional pairs at most
+        shell: bash
+        run: |
+          set -o pipefail
+          (
+            log=$(mktemp)
+            trap 'unlink "$log"' EXIT
+            failures=0
+            for round in 0 1 2 3 4; do
+              arms='control eager'
+              if (( round % 2 == 1 )); then arms='eager control'; fi
+              for arm in $arms; do
+                rc=0
+                CALANGO_STARTUP_ARM="$arm" timeout 70s npm run desktop:e2e -- e2e/startup-probe.spec.ts --workers=1 --retries=0 > "$log" 2>&1 || rc=$?
+                if ! grep -Fq 'STARTUP_PROBE launch ok' "$log" || ! grep -Fq 'STARTUP_PROBE x11 ok' "$log"; then
+                  if grep -Fq 'STARTUP_PROBE launch ok' "$log"; then infrastructure=x11-unverified; else infrastructure=launcher-unverified; fi
+                  phase=$(grep -Eo 'STARTUP_PROBE setup (wrapper|eager-failed|entry|entry-failed|no-wrapper)' "$log" | tail -1 || :)
+                  printf 'round=%s arm=%s result=inconclusive rc=%s phase=%s\n' "$round" "$arm" "$rc" "${phase:-$infrastructure}"
+                  exit 1
+                fi
+                if grep -Fq 'STARTUP_PROBE signature undici' "$log"; then symptom=undici
+                elif grep -Fq 'STARTUP_PROBE signature absent' "$log"; then symptom=absent
+                else symptom=unobserved; fi
+                if grep -Fq 'STARTUP_PROBE ui ready' "$log"; then ui=ready; else ui=unobserved; fi
+                if grep -Fq 'STARTUP_PROBE first-window ok' "$log"; then window=observed; else window=unobserved; fi
+                printf 'round=%s arm=%s rc=%s symptom=%s ui=%s window=%s\n' "$round" "$arm" "$rc" "$symptom" "$ui" "$window"
+                if (( rc != 0 )) || [[ $window != observed || $ui != ready || $symptom != absent ]]; then failures=1; fi
+              done
+            done
+            exit "$failures"
+          ) | tee eager-app-experiment.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: electron-eager-app-experimental-results
+          path: eager-app-experiment.log

@@ -4,7 +4,7 @@
 // person's profile, keyring or a real provider.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -48,6 +48,49 @@ async function freePort(): Promise<number> {
   return promise;
 }
 
+// Opt-in experiment only. Both arms launch through the same non-packaged Playwright loader.
+function startupExperimentEntry(profile: string): string {
+  const arm = process.env.CALANGO_STARTUP_ARM;
+  if (arm === undefined) return desktopRoot;
+  if (arm !== 'control' && arm !== 'eager') throw new Error('Invalid CALANGO_STARTUP_ARM');
+  const wrapper = path.join(profile, 'startup-probe');
+  const entry = path.join(desktopRoot, 'dist', 'main', 'index.js');
+  const marker = path.join(profile, 'startup-phase');
+  mkdirSync(wrapper, { mode: 0o700 });
+  const packageMetadata = JSON.parse(readFileSync(path.join(desktopRoot, 'package.json'), 'utf8'));
+  writeFileSync(path.join(wrapper, 'package.json'), JSON.stringify({ ...packageMetadata, main: 'main.cjs' }), {
+    flag: 'wx',
+    mode: 0o600,
+  });
+  writeFileSync(
+    path.join(wrapper, 'main.cjs'),
+    `'use strict';
+const phase = value => require('node:fs').writeFileSync(${JSON.stringify(marker)}, value, {mode: 0o600});
+phase('wrapper');
+if (${JSON.stringify(arm)} === 'eager') {
+  try {
+    const { performance } = require('node:perf_hooks');
+    if (typeof performance?.markResourceTiming !== 'function') throw new Error('missing API');
+    new Headers();
+  } catch {
+    phase('eager-failed');
+    throw new Error('CALANGO_STARTUP_EXPERIMENT eager initialization failed');
+  }
+}
+phase('entry');
+try {
+  require('electron').app.setAppPath(${JSON.stringify(desktopRoot)});
+  require(${JSON.stringify(entry)});
+} catch (e) {
+  phase('entry-failed');
+  throw e;
+}
+`,
+    { flag: 'wx', mode: 0o600 },
+  );
+  return wrapper;
+}
+
 export const test = base.extend<{ desktop: Desktop }>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads fixture dependencies from this parameter.
   desktop: async ({}, use, testInfo) => {
@@ -57,27 +100,43 @@ export const test = base.extend<{ desktop: Desktop }>({
     const vaultKey = randomBytes(32).toString('base64');
     let output = '';
 
-    const app = await electron.launch({
-      args: [desktopRoot, '--lang=en-US', '--ozone-platform=x11'],
-      cwd: desktopRoot,
-      env: {
-        PATH: `${path.join(fixturesDir, 'bin')}${path.delimiter}${process.env.PATH ?? ''}`,
-        HOME: profile,
-        XDG_CONFIG_HOME: path.join(profile, 'config'),
-        XDG_DATA_HOME: path.join(profile, 'data'),
-        XDG_CACHE_HOME: path.join(profile, 'cache'),
-        CODEX_HOME: path.join(profile, 'codex'),
-        CALANGO_ADDR: `127.0.0.1:${port}`,
-        CALANGO_DATA_DIR: path.join(profile, 'calango'),
-        CALANGO_VAULT_KEY: vaultKey,
-        CALANGO_BIN: path.join(repoRoot, 'bin', 'calango'),
-        LANG: 'en_US.UTF-8',
-        DISPLAY: display,
-        XDG_SESSION_TYPE: 'x11',
-        ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
-        ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
-      },
-    });
+    const app = await electron
+      .launch({
+        args: [startupExperimentEntry(profile), '--lang=en-US', '--ozone-platform=x11'],
+        cwd: desktopRoot,
+        env: {
+          PATH: `${path.join(fixturesDir, 'bin')}${path.delimiter}${process.env.PATH ?? ''}`,
+          HOME: profile,
+          XDG_CONFIG_HOME: path.join(profile, 'config'),
+          XDG_DATA_HOME: path.join(profile, 'data'),
+          XDG_CACHE_HOME: path.join(profile, 'cache'),
+          CODEX_HOME: path.join(profile, 'codex'),
+          CALANGO_ADDR: `127.0.0.1:${port}`,
+          CALANGO_DATA_DIR: path.join(profile, 'calango'),
+          CALANGO_VAULT_KEY: vaultKey,
+          CALANGO_BIN: path.join(repoRoot, 'bin', 'calango'),
+          LANG: 'en_US.UTF-8',
+          DISPLAY: display,
+          XDG_SESSION_TYPE: 'x11',
+          ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
+          ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
+        },
+      })
+      .catch((error: unknown) => {
+        if (process.env.CALANGO_STARTUP_ARM) {
+          let phase: string;
+          try {
+            phase = readFileSync(path.join(profile, 'startup-phase'), 'utf8');
+          } catch {
+            phase = 'no-wrapper';
+          }
+          const allowed = ['wrapper', 'eager-failed', 'entry', 'entry-failed'] as const;
+          process.stdout.write(`STARTUP_PROBE setup ${allowed.find((value) => value === phase) ?? 'no-wrapper'}\n`);
+        }
+        rmSync(profile, { recursive: true, force: true });
+        throw error;
+      });
+    if (process.env.CALANGO_STARTUP_ARM) process.stdout.write('STARTUP_PROBE launch ok\n');
     const child = app.process();
     child.stdout?.on('data', (chunk: Buffer) => {
       output += chunk.toString();
@@ -85,6 +144,16 @@ export const test = base.extend<{ desktop: Desktop }>({
     child.stderr?.on('data', (chunk: Buffer) => {
       output += chunk.toString();
     });
+
+    function reportCapture(): void {
+      if (!process.env.CALANGO_STARTUP_ARM) return;
+      const signature = output.includes('markResourceTiming')
+        ? 'undici'
+        : child.stdout && child.stderr && output.length > 0
+          ? 'absent'
+          : 'unobserved';
+      process.stdout.write(`STARTUP_PROBE signature ${signature}\n`);
+    }
 
     try {
       const isolated = await app.evaluate(({ app: main }, expectedDisplay) => {
@@ -96,13 +165,30 @@ export const test = base.extend<{ desktop: Desktop }>({
       }, display);
       if (!isolated) throw new Error('O processo principal do Electron não confirmou o display virtual.');
     } catch (error) {
-      await app.close();
-      rmSync(profile, { recursive: true, force: true });
+      try {
+        await app.close();
+      } finally {
+        reportCapture();
+        rmSync(profile, { recursive: true, force: true });
+      }
       throw error;
     }
+    if (process.env.CALANGO_STARTUP_ARM) process.stdout.write('STARTUP_PROBE x11 ok\n');
     // Traces and screenshots are kept only for failures; every value in them is fake.
-    await app.context().tracing.start({ screenshots: true, snapshots: true });
-    const page = await app.firstWindow();
+    let page: Page;
+    try {
+      await app.context().tracing.start({ screenshots: true, snapshots: true });
+      page = await app.firstWindow();
+    } catch (error) {
+      try {
+        await app.close();
+      } finally {
+        reportCapture();
+        rmSync(profile, { recursive: true, force: true });
+      }
+      throw error;
+    }
+    if (process.env.CALANGO_STARTUP_ARM) process.stdout.write('STARTUP_PROBE first-window ok\n');
 
     const desktop: Desktop = {
       app,
@@ -135,25 +221,33 @@ export const test = base.extend<{ desktop: Desktop }>({
     try {
       await use(desktop);
     } finally {
-      const failed = testInfo.status !== testInfo.expectedStatus;
-      if (failed) {
-        await page
-          .screenshot({ path: testInfo.outputPath('failure.png') })
-          .then(() =>
-            testInfo.attachments.push({
-              name: 'screenshot',
-              path: testInfo.outputPath('failure.png'),
-              contentType: 'image/png',
-            }),
-          )
-          .catch(() => {});
-        await app.context().tracing.stop({ path: testInfo.outputPath('trace.zip') });
-        await testInfo.attach('electron.log', { body: output, contentType: 'text/plain' });
-      } else {
-        await app.context().tracing.stop();
+      try {
+        const failed = testInfo.status !== testInfo.expectedStatus;
+
+        if (failed) {
+          await page
+            .screenshot({ path: testInfo.outputPath('failure.png') })
+            .then(() =>
+              testInfo.attachments.push({
+                name: 'screenshot',
+                path: testInfo.outputPath('failure.png'),
+                contentType: 'image/png',
+              }),
+            )
+            .catch(() => {});
+          await app.context().tracing.stop({ path: testInfo.outputPath('trace.zip') });
+          await testInfo.attach('electron.log', { body: output, contentType: 'text/plain' });
+        } else {
+          await app.context().tracing.stop();
+        }
+      } finally {
+        try {
+          await app.close();
+        } finally {
+          reportCapture();
+          rmSync(profile, { recursive: true, force: true });
+        }
       }
-      await app.close();
-      rmSync(profile, { recursive: true, force: true });
     }
   },
 });
