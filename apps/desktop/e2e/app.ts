@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test as base, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { requireVirtualDisplay } from '../scripts/virtual-display';
 import catalog from '../../../packages/i18n/messages.json' with { type: 'json' };
 
 type MessageKey = keyof (typeof catalog)['en'];
@@ -50,13 +51,14 @@ async function freePort(): Promise<number> {
 export const test = base.extend<{ desktop: Desktop }>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads fixture dependencies from this parameter.
   desktop: async ({}, use, testInfo) => {
+    const { display } = requireVirtualDisplay();
     const profile = mkdtempSync(path.join(tmpdir(), 'calango-e2e-'));
     const port = await freePort();
     const vaultKey = randomBytes(32).toString('base64');
     let output = '';
 
     const app = await electron.launch({
-      args: [desktopRoot, '--lang=en-US'],
+      args: [desktopRoot, '--lang=en-US', '--ozone-platform=x11'],
       cwd: desktopRoot,
       env: {
         PATH: `${path.join(fixturesDir, 'bin')}${path.delimiter}${process.env.PATH ?? ''}`,
@@ -70,9 +72,9 @@ export const test = base.extend<{ desktop: Desktop }>({
         CALANGO_VAULT_KEY: vaultKey,
         CALANGO_BIN: path.join(repoRoot, 'bin', 'calango'),
         LANG: 'en_US.UTF-8',
-        ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}),
+        DISPLAY: display,
+        XDG_SESSION_TYPE: 'x11',
         ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
-        ...(process.env.WAYLAND_DISPLAY ? { WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY } : {}),
         ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
       },
     });
@@ -84,6 +86,20 @@ export const test = base.extend<{ desktop: Desktop }>({
       output += chunk.toString();
     });
 
+    try {
+      const isolated = await app.evaluate(({ app: main }, expectedDisplay) => {
+        return (
+          process.env.DISPLAY === expectedDisplay &&
+          process.env.WAYLAND_DISPLAY === undefined &&
+          main.commandLine.getSwitchValue('ozone-platform') === 'x11'
+        );
+      }, display);
+      if (!isolated) throw new Error('O processo principal do Electron não confirmou o display virtual.');
+    } catch (error) {
+      await app.close();
+      rmSync(profile, { recursive: true, force: true });
+      throw error;
+    }
     // Traces and screenshots are kept only for failures; every value in them is fake.
     await app.context().tracing.start({ screenshots: true, snapshots: true });
     const page = await app.firstWindow();
