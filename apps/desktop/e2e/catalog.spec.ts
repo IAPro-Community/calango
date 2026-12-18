@@ -8,13 +8,14 @@ const baseline = JSON.parse(readFileSync(path.join(__dirname, 'visual-baseline.j
   evidence: string;
 };
 
-test('catálogo: dark e solar, captura ou baseline visual aprovada', async ({ browser }, testInfo) => {
+test('catálogo: dark e solar, captura ou baseline visual aprovada', async ({ browser, baseURL }, testInfo) => {
   expect(['capture', 'approved']).toContain(baseline.status);
   if (baseline.status === 'approved') {
     expect(baseline.reviewedBy.trim()).not.toBe('');
     expect(baseline.evidence.trim()).not.toBe('');
   }
   const context = await browser.newContext({
+    baseURL,
     locale: 'pt-BR',
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 1,
@@ -22,7 +23,7 @@ test('catálogo: dark e solar, captura ou baseline visual aprovada', async ({ br
   });
   try {
     const page = await context.newPage();
-    await page.goto('http://127.0.0.1:5199/catalog.html');
+    await page.goto('/catalog.html');
     await expect(page.getByRole('heading', { name: 'Calango UI kit' })).toBeVisible();
     for (const theme of ['dark', 'light'] as const) {
       if (theme === 'light') await page.getByRole('button', { name: 'Tema: escuro' }).click();
@@ -45,5 +46,36 @@ test('catálogo: dark e solar, captura ou baseline visual aprovada', async ({ br
     }
   } finally {
     await context.close();
+  }
+});
+
+test('catálogo: navegação por teclado e foco visível em dark e solar', async ({ baseURL, page }) => {
+  await page.goto(new URL('/catalog.html', baseURL ?? 'http://127.0.0.1:5199').href);
+  const theme = page.getByRole('button', { name: /^Tema:/ });
+  const buttons = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Button', exact: true }) });
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await page.keyboard.press('Tab');
+  await expect(theme).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(html).toHaveAttribute('data-theme', 'light');
+
+  for (const expectedTheme of ['light', 'dark']) {
+    await expect(html).toHaveAttribute('data-theme', expectedTheme);
+    for (const name of ['Aprovar ação', 'Novo agente', 'Ver detalhes', 'Recusar / Parar']) {
+      await page.keyboard.press('Tab');
+      const button = buttons.getByRole('button', { name, exact: true });
+      await expect(button).toBeFocused();
+      await expect(button).toHaveCSS('outline-style', 'solid');
+      await expect(button).toHaveCSS('outline-width', '2px');
+    }
+    await expect(buttons.getByRole('button', { name: 'Desabilitado' })).toBeDisabled();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeFocused();
+    if (expectedTheme === 'light') {
+      for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+Tab');
+      await expect(theme).toBeFocused();
+      await page.keyboard.press('Space');
+    }
   }
 });

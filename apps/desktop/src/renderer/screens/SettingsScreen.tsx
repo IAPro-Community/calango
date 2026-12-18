@@ -3,6 +3,7 @@ import type { VaultItem } from '@calango/sdk-ts';
 import { bridge } from '../bridge';
 import { usePoll } from '../usePoll';
 import type { ScreenProps } from './props';
+import { ConnectorCatalogCard } from './ConnectorCatalogCard';
 import { Button, Card, Field, Input, PageHeader, Select } from '@';
 import { setThemePreference, useThemePreference, type ThemePreference } from '../theme';
 
@@ -184,6 +185,7 @@ export function SettingsScreen({ client, t }: ScreenProps) {
             </Select>
           </Field>
         </Card>
+        <ConnectorCatalogCard client={client} t={t} />
         <Card title={t('settingsStartupTitle')}>
           <p className="muted">{t('settingsStartupDescription')}</p>
           <label className="check-label">

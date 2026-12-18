@@ -8,19 +8,21 @@ Issue #119. Os testes abrem o app desktop compilado (`apps/desktop/dist`) com o 
 npm ci
 npm run web:build
 npm run desktop:build
-npm run desktop:e2e:headless
+npm run desktop:e2e
 ```
 
 `web:build` gera os assets atuais e os copia para `internal/webui/assets`, que o daemon
 embute no binário. O build do Desktop, sozinho, pode reutilizar assets Web locais antigos
-e produzir um E2E que não representa o código-fonte atual. Em máquina local, confirme que
-`xvfb-run` está disponível antes de usar `desktop:e2e:headless`; hoje o script avisa e cai
-na sessão gráfica quando o wrapper não está instalado.
+e produzir um E2E que não representa o código-fonte atual.
 
-Sem `xvfb-run`, o Electron abre janelas na sessão gráfica atual. A CI roda o job
-`desktop-e2e` em `ubuntu-latest` com Xvfb. Use `npm run desktop:e2e` só quando quiser
-ver a interface; em máquina de trabalho, prefira o script headless para as janelas não
-atrapalharem quem está usando o computador.
+As entradas `desktop:e2e`, `desktop:e2e:headless` e `test:e2e` do workspace exigem Linux com
+Xvfb, xvfb-run e xauth. Sem esses programas, a suíte para **antes** de abrir qualquer janela.
+O wrapper cria um `XDG_RUNTIME_DIR` privativo e descartável e remove o display e a sessão
+Wayland herdados. A configuração do Playwright e a fixture confirmam o processo Xvfb;
+a fixture também confirma o display, a ausência de Wayland e o uso de X11 no processo principal
+de cada Electron. Não se deve chamar o Playwright diretamente. A porta do catálogo é
+20000 + o número do display virtual; suítes simultâneas não compartilham o catálogo.
+A CI usa a mesma entrada pública. As capturas não substituem aceite visual humano.
 
 ## Isolamento
 

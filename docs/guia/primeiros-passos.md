@@ -61,12 +61,12 @@ As contas são gerenciadas na tela **Agentes**.
 
 ### Conectores MCP
 
-O Calango já roda conectores MCP e aplica regras de autorização às ferramentas de escrita expostas por seu gateway. A fronteira dos comandos nativos e a homologação real permanecem em #113/#54/#57. Por enquanto eles são cadastrados pela API (`/v1/connectors` e `/v1/agents/{id}/tools` em [`api/openapi.yaml`](../../api/openapi.yaml)). Ainda não há tela para isso no app.
+O Calango já roda conectores MCP e aplica regras de autorização às ferramentas de escrita expostas por seu gateway. A fronteira dos comandos nativos e a homologação real permanecem em #113/#54/#57. O cadastro e a configuração das permissões continuam na API (`/v1/connectors` e `/v1/agents/{id}/tools` em [`api/openapi.yaml`](../../api/openapi.yaml)). Em **Configurações > Conectores MCP**, veja o nome e o transporte dos conectores cadastrados. **Testar catálogo** consulta a contagem de ferramentas sem executá-las; o teste pode iniciar o processo de um conector local já configurado. Essa tela não cadastra conectores, não configura permissões nem aprova ações de escrita.
 
 ## Fases futuras
 
-- Instalador Windows assinado, macOS notarizado e homologação de distribuição. Há instalador Windows interno não assinado e pacotes Linux integrados; não representam uma release pública.
-- Tela de conectores, catálogo com OAuth (v0.7.0) e assistente de criação de agentes por linguagem natural (v0.7.0).
+- Instalador Windows assinado, macOS notarizado e homologação de distribuição. Há instalador Windows interno não assinado e pacotes Linux integrados; não representam uma release pública. A validação dos pacotes em Pop!_OS segue pendente.
+- Cadastro de conectores pelo app, catálogo com OAuth (v0.7.0) e assistente de criação de agentes por linguagem natural (v0.7.0).
 - Mais providers: Claude Code CLI, OpenCode e outros (v1.0.0).
 
 ## Veja também
