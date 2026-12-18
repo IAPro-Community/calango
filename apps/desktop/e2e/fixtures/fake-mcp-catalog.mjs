@@ -16,7 +16,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     process.exit(2);
   }
   if (id === undefined) continue;
-  if (method === 'initialize') {
+  if (method === 'server/discover') {
+    // The Go SDK tries stateless discovery first. Signal that this fixture uses initialize.
+    record('server/discover');
+    process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32601, message: 'method not found' } })}\n`);
+  } else if (method === 'initialize') {
     record('initialize');
     reply(id, {
       protocolVersion: params.protocolVersion,
