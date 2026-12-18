@@ -321,7 +321,11 @@ function RunWatcher({ client, t, runId }: ScreenProps & { runId: string }) {
             {status === undefined ? t('commonLoading') : t(RUN_STATUS_KEY[status])}
           </Badge>
         </output>
-        {run?.error_code && <span className="font-mono text-[12px] text-ink-soft">{run.error_code}</span>}
+        {run?.error_code && (
+          <span className="font-mono text-[12px] text-ink-soft">
+            {run.error_code === 'harness_not_installed' ? t('runErrorHarnessNotInstalled') : run.error_code}
+          </span>
+        )}
         {error && (
           <span className="error" role="alert">
             {error}
