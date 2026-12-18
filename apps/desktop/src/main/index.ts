@@ -30,6 +30,7 @@ import { linuxAutostartCommand, linuxAutostartEnabled, linuxAutostartFilePath, s
 
 const APP_SCHEME = 'app';
 const APP_ORIGIN = `${APP_SCHEME}://calango`;
+const APP_ENTRY = `${APP_ORIGIN}/`;
 // Compiled to dist/main/index.js, so the repository root is four levels up.
 const repoRoot = path.resolve(__dirname, '..', '..', '..', '..');
 const rendererRoot = path.resolve(__dirname, '..', 'renderer');
@@ -125,8 +126,29 @@ function broadcastState(state: DaemonState): void {
   }
 }
 
+type StartupPerformance = 'missing' | 'accessor' | 'undefined-data' | 'defined-data';
+
+function startupPerformanceDescriptor(): StartupPerformance {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+  if (!descriptor) return 'missing';
+  if (!Object.hasOwn(descriptor, 'value')) return 'accessor';
+  return descriptor.value === undefined ? 'undefined-data' : 'defined-data';
+}
+
+let firstNavigation: { entryDocumentObserved: boolean } | null = null;
+let firstNavigationStarted = false;
+
 // serveRenderer maps app://calango/... to files under dist/renderer.
 async function serveRenderer(request: Request): Promise<Response> {
+  // Count only the initial top-level entry document, not frames, assets, or fetches.
+  if (
+    firstNavigation &&
+    request.method === 'GET' &&
+    request.url === APP_ENTRY &&
+    request.headers.get('sec-fetch-dest') === 'document'
+  ) {
+    firstNavigation.entryDocumentObserved = true;
+  }
   try {
     const url = new URL(request.url);
     if (url.hostname !== 'calango') {
@@ -420,11 +442,24 @@ function createWindow(): BrowserWindow {
       event.preventDefault();
     }
   });
-  void win.loadURL(`${APP_ORIGIN}/`).catch((error: unknown) => {
-    const code = error instanceof Error && 'code' in error ? error.code : undefined;
-    const reason = typeof code === 'string' && /^ERR_[A-Z0-9_]{1,64}$/.test(code) ? code : 'unknown';
-    console.error(`Calango could not load the main renderer (${reason})`);
-  });
+  const startup = firstNavigationStarted ? null : { entryDocumentObserved: false };
+  firstNavigationStarted = true;
+  const performanceBefore = startup ? startupPerformanceDescriptor() : null;
+  if (startup) firstNavigation = startup;
+  void win.loadURL(APP_ENTRY).then(
+    () => {
+      if (firstNavigation === startup) firstNavigation = null;
+    },
+    (error: unknown) => {
+      if (firstNavigation === startup) firstNavigation = null;
+      const code = error instanceof Error && 'code' in error ? error.code : undefined;
+      const reason = typeof code === 'string' && /^ERR_[A-Z0-9_]{1,64}$/.test(code) ? code : 'unknown';
+      const observation = startup
+        ? ` [startup: performance=${performanceBefore}; entry-document=${startup.entryDocumentObserved ? 'observed' : 'unobserved'}]`
+        : '';
+      console.error(`Calango could not load the main renderer (${reason})${observation}`);
+    },
+  );
   return win;
 }
 
