@@ -854,3 +854,68 @@ func verifyProofAuditExport(t *testing.T, env *proofEnv, connectorID, connectorU
 		}
 	}
 }
+
+// TestNucleusProofPendingUsageFencesRestart verifies the journal at the
+// public API boundary, not just the repository. A pending attempt is
+// deliberately not proof of consumption or permission to retry.
+func TestNucleusProofPendingUsageFencesRestart(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	clock := &proofClock{at: time.Date(2026, 12, 1, 23, 59, 0, 0, time.UTC)}
+	env := newProofEnv(t, dir, clock, true)
+	conv := proofDecode[conversationResponse](t,
+		env.do(t, http.MethodPost, "/v1/conversations",
+			fmt.Sprintf(`{"agent_id":%q,"title":"journal proof"}`, env.agentID)), http.StatusCreated)
+	id, err := core.NewID(clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.BeginUsageAttempt(ctx, gateway.UsageAttempt{
+		ID: id, At: clock.Now(), Caller: gateway.Caller{AgentID: env.agentID},
+		Provider: core.ProviderKeyOf("anthropic", "default"), Model: proofModel, EstimatedTokens: 4096,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	env.stop(t)
+	// Even a new accounting month is not a reason to discard an unresolved
+	// attempt. The previous executor might still have effects.
+	clock.Set(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	restarted := newProofEnv(t, dir, clock, false)
+	for _, key := range []string{"journal-blocked-1", "journal-blocked-2"} {
+		sent := proofDecode[sendMessageResponse](t,
+			restarted.do(t, http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
+				`{"body":"synthetic blocked message"}`, [2]string{"Idempotency-Key", key}), http.StatusCreated)
+		detail := waitProofRun(t, restarted, sent.Run.ID)
+		if detail.Status != string(core.RunFailed) || detail.ErrorCode != core.ErrCodeStoreError {
+			t.Fatalf("run status/code = %s/%s, want failed/store_error", detail.Status, detail.ErrorCode)
+		}
+		count := 0
+		for _, step := range detail.Steps {
+			if step.Kind != string(core.StepProviderAttempt) {
+				continue
+			}
+			count++
+			var payload map[string]string
+			if err := json.Unmarshal([]byte(step.Payload), &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload["error_code"] != core.ErrCodeStoreError || payload["outcome"] != "failed" {
+				t.Fatal("attempt did not report accounting failure")
+			}
+		}
+		if count != 1 {
+			t.Fatalf("attempt steps = %d, want one", count)
+		}
+	}
+	if restarted.provider.calls.Load() != 0 {
+		t.Fatal("pending attempt allowed provider dispatch")
+	}
+	rows := proofDecode[[]usageRow](t, restarted.do(t, http.MethodGet, "/v1/usage", ""), http.StatusOK)
+	if len(rows) != 0 {
+		t.Fatal("blocked calls manufactured usage or cost")
+	}
+	pending, err := store.InspectPendingUsage(ctx, filepath.Join(dir, "calango.db"), testOwner)
+	if err != nil || len(pending) != 1 || pending[0].ID != id || pending[0].EstimatedTokens != 4096 {
+		t.Fatalf("pending evidence did not survive restart: %v", err)
+	}
+}
