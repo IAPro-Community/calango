@@ -205,9 +205,28 @@ jobs:
             printf '%s\n' observer-unavailable
             exit 78
           fi
-          case "$result" in
-            forbidden-flags|package-exited|renderer-unattested|target-not-observed|invalid-environment|observer-unavailable|observer-timeout)
-              printf '%s\n' "$result" ;;
-            *) printf '%s\n' observer-unavailable ;;
+          mapfile -t lines <<<"$result"
+          case "${lines[0]}" in
+            main-uninspectable|known-child-uninspectable|renderer-not-seen|renderer-seccomp-unavailable|renderer-seccomp-insufficient|target-not-observed|forbidden-flags|package-exited|invalid-environment|observer-unavailable|observer-timeout|agents-observed) ;;
+            *) printf '%s\n' observer-unavailable; exit 78 ;;
           esac
+          if (( ${#lines[@]} > 3 )); then printf '%s\n' observer-unavailable; exit 78; fi
+          seen_pending=0
+          seen_undici=0
+          for line in "${lines[@]:1}"; do
+            case "$line" in
+              target-observed-attestation-pending)
+                if (( seen_pending || seen_undici )); then printf '%s\n' observer-unavailable; exit 78; fi
+                seen_pending=1 ;;
+              undici-signature-observed)
+                if (( seen_undici )); then printf '%s\n' observer-unavailable; exit 78; fi
+                seen_undici=1 ;;
+              *) printf '%s\n' observer-unavailable; exit 78 ;;
+            esac
+          done
+          if [[ "${lines[0]}" == agents-observed ]] && (( !seen_undici || seen_pending )); then
+            printf '%s\n' observer-unavailable
+          else
+            printf '%s\n' "${lines[@]}"
+          fi
           exit 78

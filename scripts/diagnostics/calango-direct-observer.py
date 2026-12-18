@@ -2,6 +2,7 @@
 """Run inside the wrapper's private Xvfb/D-Bus and credential-free environment."""
 import base64
 import os
+import re
 import secrets
 import socket
 import tempfile
@@ -9,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+import threading
 from pathlib import Path
 
 LABELS = (('Agents', 'Add account'), ('Agentes', 'Adicionar conta'), ('Agentes', 'Añadir cuenta'))
@@ -16,6 +18,50 @@ BAD = {'--no-sandbox','--disable-sandbox','--disable-setuid-sandbox','--disable-
        '--disable-namespace-sandbox','--disable-gpu-sandbox','--single-process','--in-process-gpu',
        '--disable-web-security','--no-zygote-sandbox','--remote-debugging-port','--remote-debugging-pipe',
        '--inspect','--inspect-brk'}
+class UndiciSignature:
+    """Retain at most one short line; publish only a fixed boolean."""
+    ERROR = b"TypeError: Cannot read properties of undefined (reading 'markResourceTiming')"
+    FRAME = re.compile(rb'at lib/web/fetch/index[.]js [(]node:internal/deps/undici(?:/undici)?:[0-9]+:[0-9]+[)]')
+
+    def __init__(self):
+        self.pending = bytearray()
+        self.discard_line = False
+        self.after_error = False
+        self.matched = threading.Event()
+
+    def feed(self, chunk):
+        for byte in chunk:
+            if self.matched.is_set():
+                return
+            if byte == 10:
+                line = bytes(self.pending).strip()
+                if not self.discard_line:
+                    if self.after_error and self.FRAME.fullmatch(line):
+                        self.matched.set()
+                    self.after_error = line == self.ERROR
+                else:
+                    self.after_error = False
+                self.pending.clear()
+                self.discard_line = False
+            elif not self.discard_line:
+                if len(self.pending) < 1024:
+                    self.pending.append(byte)
+                else:
+                    self.pending.clear()
+                    self.discard_line = True
+
+    def drain(self, pipe):
+        with pipe:
+            try:
+                while True:
+                    chunk = os.read(pipe.fileno(), 4096)
+                    if not chunk:
+                        return
+                    self.feed(chunk)
+            except OSError:
+                return
+
+
 def prohibited(args):
     return any(a.partition('=')[0] in BAD or a.startswith('--remote-debugging-') for a in args)
 def record(proc):
@@ -49,8 +95,10 @@ def attest(pid):
     try:
         baseline = int(status(proc / str(pid))['Seccomp_filters'])
     except (OSError, KeyError, ValueError):
-        return False
+        return "main-uninspectable"
     renderers = []
+    child_issue = False
+    missing_seccomp = False
     main_seen = False
     for p in proc.iterdir():
         if not p.name.isdecimal():
@@ -65,56 +113,88 @@ def attest(pid):
         try:
             argv = (p / 'cmdline').read_bytes()
             if not argv:
-                return False
+                raise ValueError("empty command line")
             args = os.fsdecode(argv).split('\0')
             if prohibited(args):
-                return None
+                return "forbidden-flags"
             if int(p.name) == pid:
                 main_seen = True
             if '--type=renderer' in args:
                 st = status(p)
-                renderers.append(st.get('Seccomp', '').strip() == '2' and int(st['Seccomp_filters']) > baseline)
+                try:
+                    mode, filters = int(st['Seccomp']), int(st['Seccomp_filters'])
+                except (KeyError, ValueError):
+                    missing_seccomp = True
+                else:
+                    renderers.append(mode == 2 and filters > baseline)
         except (OSError, KeyError, ValueError):
             # A disappearing descendant does not contribute evidence, but
             # an unreadable known descendant cannot yield a successful probe.
             if p.exists():
-                return False
-    return main_seen and bool(renderers) and all(renderers)
+                child_issue = True
+    if not main_seen:
+        return "main-uninspectable"
+    if child_issue:
+        return "known-child-uninspectable"
+    if missing_seccomp:
+        return "renderer-seccomp-unavailable"
+    if not renderers:
+        return "renderer-not-seen"
+    if not all(renderers):
+        return "renderer-seccomp-insufficient"
+    return "attested"
 
-def observe(A,p):
-    start=time.monotonic()
-    stage='renderer-unattested'
-    while time.monotonic()-start<40:
-        if has_exited(p): return 'package-exited'
-        verdict=attest(p.pid)
-        if verdict is None: return 'forbidden-flags'
-        if not verdict:
-            stage='renderer-unattested'
-            time.sleep(.2); continue
-        stage='target-not-observed'
-        desktop=A.get_desktop(0)
-        for i in range(min(32,desktop.get_child_count())):
-            app=desktop.get_child_at_index(i)
-            if app is None or app.get_process_id()!=p.pid: continue
-            for win_i in range(min(16,app.get_child_count())):
-                window=app.get_child_at_index(win_i)
-                seen=set(); queue=[(window,0)]; budget=512
-                while queue and budget:
-                    obj,depth=queue.pop(); budget-=1
-                    if obj is None: continue
-                    flags=obj.get_state_set()
-                    role=obj.get_role()
-                    if flags.contains(A.StateType.SHOWING) and flags.contains(A.StateType.VISIBLE):
-                        name=obj.get_name()
-                        seen.add((role,name))
-                    if depth<24:
-                        queue.extend((obj.get_child_at_index(j),depth+1) for j in range(min(64,obj.get_child_count())))
-                for heading, add in LABELS:
-                    if (A.Role.HEADING, heading) in seen and (A.Role.PUSH_BUTTON, add) in seen:
-                        if not has_exited(p) and attest(p.pid) is True:
-                            return 'agents-observed'
+def target_visible(A, pid):
+    desktop=A.get_desktop(0)
+    for i in range(min(32,desktop.get_child_count())):
+        app=desktop.get_child_at_index(i)
+        if app is None or app.get_process_id()!=pid: continue
+        for win_i in range(min(16,app.get_child_count())):
+            window=app.get_child_at_index(win_i)
+            seen=set(); queue=[(window,0)]; budget=512
+            while queue and budget:
+                obj,depth=queue.pop(); budget-=1
+                if obj is None: continue
+                flags=obj.get_state_set()
+                role=obj.get_role()
+                if flags.contains(A.StateType.SHOWING) and flags.contains(A.StateType.VISIBLE):
+                    name=obj.get_name()
+                    seen.add((role,name))
+                if depth<24:
+                    queue.extend((obj.get_child_at_index(j),depth+1) for j in range(min(64,obj.get_child_count())))
+            for heading, add in LABELS:
+                if (A.Role.HEADING, heading) in seen and (A.Role.PUSH_BUTTON, add) in seen:
+                    return True
+    return False
+
+
+def observe(A, p):
+    deadline = time.monotonic() + 40
+    stage = 'main-uninspectable'
+    pending_target_seen = False
+    while time.monotonic() < deadline:
+        if has_exited(p):
+            return 'package-exited'
+        evidence = attest(p.pid)
+        if evidence == 'forbidden-flags':
+            return evidence
+        stage = 'target-not-observed' if evidence == 'attested' else evidence
+        if target_visible(A, p.pid):
+            if has_exited(p):
+                return 'package-exited'
+            evidence = attest(p.pid)
+            if evidence == 'forbidden-flags':
+                return evidence
+            if evidence == 'attested':
+                return 'agents-observed'
+            stage = evidence
+            pending_target_seen = True
         time.sleep(.25)
-    return stage
+    # Stdout carries only fixed enums. The caller must match the entire
+    # envelope; a pending observation never changes the failure exit code.
+    return (stage + '\ntarget-observed-attestation-pending'
+            if pending_target_seen else stage)
+
 
 def main():
     if (len(sys.argv) != 2 or os.geteuid() == 0 or sys.argv[1] != '/opt/Calango/calango-desktop'
@@ -148,20 +228,40 @@ def main():
             lease.bind(('127.0.0.1', 0))
             env['CALANGO_ADDR'] = '127.0.0.1:' + str(lease.getsockname()[1])
 
+        signature = UndiciSignature()
+        reader = None
+        reader_started = False
         p = subprocess.Popen(
             [sys.argv[1], '--lang=en-US'], env=env, cwd=tmp, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True,
         )
         try:
+            reader = threading.Thread(target=signature.drain, args=(p.stderr,), daemon=True)
+            reader.start()
+            reader_started = True
             signal.alarm(47)
-            return observe(Atspi, p)
+            status = observe(Atspi, p)
+        except TimeoutError:
+            status = 'observer-timeout'
         finally:
             signal.alarm(0)
-            stop_private_group(p)
+            try:
+                stop_private_group(p)
+            finally:
+                if reader_started:
+                    reader.join(timeout=.25)
+                elif p.stderr is not None:
+                    p.stderr.close()
+        if signature.matched.is_set():
+            status += '\nundici-signature-observed'
+        return status
 
-if __name__=='__main__':
-    try: result=main()
-    except TimeoutError: result='observer-timeout'
-    except Exception: result='observer-unavailable'
-    print(result,flush=True)
-    sys.exit(0 if result=='agents-observed' else 78)
+if __name__ == '__main__':
+    try:
+        result = main()
+    except TimeoutError:
+        result = 'observer-timeout'
+    except Exception:
+        result = 'observer-unavailable'
+    print(result, flush=True)
+    sys.exit(0 if result == 'agents-observed' else 78)
