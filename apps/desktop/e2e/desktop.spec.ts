@@ -95,7 +95,9 @@ test('catálogo MCP local é consultado somente após clicar e não chama ferram
   const name = 'Catálogo MCP E2E';
   const fixture = 'fake-mcp-catalog.mjs';
   const settings = page.getByRole('button', { name: t('navSettings'), exact: true });
-  await expect(settings).toBeVisible();
+  await settings.click();
+  // The empty catalog requires a successful list from the daemon, unlike the nav button.
+  await expect(page.getByText(t('settingsConnectorEmpty'), { exact: true })).toBeVisible();
   await api('POST', '/v1/connectors', {
     name,
     transport: 'stdio',
@@ -103,6 +105,8 @@ test('catálogo MCP local é consultado somente após clicar e não chama ferram
     args: [path.join(fixturesDir, fixture), audit],
   });
 
+  await page.getByRole('button', { name: t('navAgents'), exact: true }).click();
+  await expect(page.getByRole('heading', { name: t('navAgents'), exact: true })).toBeVisible();
   await settings.click();
   const row = page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
   await expect(row.getByText(t('settingsConnectorStdio'), { exact: true })).toBeVisible();
