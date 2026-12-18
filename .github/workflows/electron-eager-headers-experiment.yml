@@ -1,0 +1,127 @@
+# Diagnostic only. NÃO INTEGRAR.
+name: 'NÃO INTEGRAR: Electron Headers A/B'
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/electron-eager-headers-experiment.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.head_ref == 'experiment/electron-eager-headers' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - run: npm run web:build
+      - run: npm run desktop:build
+      - run: npm exec --workspace apps/desktop -- playwright install --with-deps chromium
+      - name: Executar um par da suíte completa sem rerun
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence=$(mktemp -d)
+          trap 'rm -rf -- "$evidence"' EXIT
+          for arm in control eager; do
+            warm=0
+            if [[ "$arm" == eager ]]; then warm=1; fi
+            rc=0
+            CALANGO_EXPERIMENT_EAGER_HEADERS="$warm" PLAYWRIGHT_JSON_OUTPUT_FILE="$evidence/$arm.json" \
+              npm run desktop:e2e -- --reporter=json --retries=0 >"$evidence/$arm.console" 2>&1 || rc=$?
+            printf '%s\n' "$rc" >"$evidence/$arm.exit"
+            printf '%s: Playwright exit=%s\n' "$arm" "$rc"
+          done
+
+          node --input-type=commonjs - "$evidence" <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const root = process.argv[2];
+          const signature = /TypeError: Cannot read properties of undefined \(reading 'markResourceTiming'\)\r?\n[ \t]+at lib\/web\/fetch\/index\.js \(node:internal\/deps\/undici(?:\/undici)?:\d+:\d+\)/;
+          const early = /\bCALANGO_EXPERIMENT_EAGER_HEADERS_FAILED\b/;
+          const desktop = /(?:^|[\\/])desktop\.spec\.ts$/;
+          const heading = /getByRole\('heading', \{ name: 'Agents' \}\)/;
+          const title = 'onboarding cria conta, agente e mantém a fronteira IPC fechada';
+          const labels = {
+            pass: '27/27',
+            natural: 'Undici antes do heading Agents',
+            eager: 'inicialização experimental de Headers falhou',
+            launch: 'falha de launch/setup',
+            renderer: 'outra falha após primeira janela observada',
+            other: 'outra falha ou dados insuficientes',
+            invalid: 'relatório ausente, inválido ou incoerente',
+          };
+          function* specs(suites) {
+            for (const suite of suites ?? []) {
+              yield* suite.specs ?? [];
+              yield* specs(suite.suites);
+            }
+          }
+          function classify(report, rc, consoleText, arm) {
+            const s = report?.stats;
+            if (!Array.isArray(report?.errors) || !Array.isArray(report?.suites) ||
+                ![s?.expected, s?.unexpected, s?.flaky, s?.skipped].every(n => Number.isInteger(n) && n >= 0)) {
+              return 'invalid';
+            }
+            const results = [...specs(report.suites)].flatMap(spec =>
+              spec.tests.flatMap(test => test.results.map(result => ({ spec, result }))));
+            if (rc === 0) {
+              return report.errors.length === 0 && s.expected === 27 && s.unexpected === 0 &&
+                s.flaky === 0 && s.skipped === 0 && results.length === 27 &&
+                results.every(x => x.result.status === 'passed') && !early.test(consoleText) ? 'pass' : 'invalid';
+            }
+            const failed = results.filter(x => x.result.status === 'failed' || x.result.status === 'timedOut');
+            const plain = e => (e?.message ?? '').replace(/\x1b\[[0-9;]*m/g, '');
+            const attachment = result => (result.attachments ?? []).filter(a =>
+              a.name === 'electron.log' && a.contentType === 'text/plain' && typeof a.body === 'string')
+              .map(a => Buffer.from(a.body, 'base64').toString('utf8')).join('\n');
+            const errors = [...report.errors, ...failed.flatMap(f => f.result.errors ?? [])].map(plain).join('\n');
+            const earlySeen = early.test(consoleText) || early.test(errors) || failed.some(f => early.test(attachment(f.result)));
+            if (earlySeen) return arm === 'eager' ? 'eager' : 'invalid';
+            if (/_electron\.launch|electron\.launch:|<launching>|firstWindow\(|não confirmou o display virtual/.test(errors)) {
+              return 'launch';
+            }
+            const only = failed[0];
+            const log = only ? attachment(only.result) : '';
+            const err = (only?.result.errors ?? []).map(plain).join('\n');
+            const location = only?.result.errorLocation;
+            if (rc === 1 && report.errors.length === 0 && s.expected === 26 && s.unexpected === 1 &&
+                s.flaky === 0 && s.skipped === 0 && failed.length === 1 && results.length === 27 &&
+                results.filter(x => x.result.status === 'passed').length === 26 &&
+                desktop.test(only.spec.file) && only.spec.title === title &&
+                desktop.test(location?.file ?? '') && location?.line === 9 &&
+                heading.test(err) && signature.test(log)) return 'natural';
+            return log ? 'renderer' : 'other';
+          }
+          const outcomes = {};
+          for (const arm of ['control', 'eager']) {
+            let rc = 0;
+            let outcome = 'invalid';
+            try {
+              const saved = fs.readFileSync(path.join(root, arm + '.exit'), 'utf8').trim();
+              if (!/^\d{1,3}$/.test(saved)) throw new Error('invalid exit');
+              rc = Number(saved);
+              const report = JSON.parse(fs.readFileSync(path.join(root, arm + '.json'), 'utf8'));
+              const consoleText = fs.readFileSync(path.join(root, arm + '.console'), 'utf8');
+              outcome = classify(report, rc, consoleText, arm);
+            } catch {
+              // Never display reports, attachments, raw logs, or parser exceptions.
+            }
+            outcomes[arm] = { rc, outcome };
+            console.log(arm + ': ' + labels[outcome]);
+          }
+          console.log(outcomes.control.outcome === 'natural' && outcomes.eager.outcome === 'pass'
+            ? 'Sinal discriminante em um par; não prova correção nem autoriza merge.'
+            : 'Inconclusivo para a hipótese de mitigação.');
+          process.exitCode = outcomes.control.rc || outcomes.eager.rc ||
+            (Object.values(outcomes).some(value => value.outcome === 'invalid') ? 2 : 0);
+          NODE

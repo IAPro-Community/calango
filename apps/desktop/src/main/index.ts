@@ -441,6 +441,15 @@ if (!app.requestSingleInstanceLock()) {
   app.on('activate', () => showWindow());
 
   app.whenReady().then(async () => {
+    // Experimental only; never integrate this branch.
+    if (!app.isPackaged && process.env.CALANGO_EXPERIMENT_EAGER_HEADERS === '1') {
+      try {
+        new Headers();
+      } catch (error) {
+        console.error('CALANGO_EXPERIMENT_EAGER_HEADERS_FAILED');
+        throw error;
+      }
+    }
     protocol.handle(APP_SCHEME, serveRenderer);
     registerIpc();
     registerBrowserIpc();

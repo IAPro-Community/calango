@@ -68,6 +68,7 @@ export const test = base.extend<{ desktop: Desktop }>({
           LANG: 'en_US.UTF-8',
           DISPLAY: display,
           XDG_SESSION_TYPE: 'x11',
+          ...(process.env.CALANGO_EXPERIMENT_EAGER_HEADERS === '1' ? { CALANGO_EXPERIMENT_EAGER_HEADERS: '1' } : {}),
           ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
           ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
         },
