@@ -72,19 +72,29 @@ interface Stop {
 }
 
 /**
- * tabThrough presses Tab from the first menu item until focus leaves the page or the cap is reached, and
+ * tabThrough presses Tab from the first menu item until focus comes back to it (a full lap) or leaves the page, and
  * describes each stop as drawn: outline, and whether the box is on screen and not covered by another element.
  */
-async function tabThrough(page: Page): Promise<Stop[]> {
+async function tabThrough(page: Page): Promise<{ stops: Stop[]; complete: boolean }> {
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll('[data-e2e-reached], [data-e2e-first]')) {
+      el.removeAttribute('data-e2e-reached');
+      el.removeAttribute('data-e2e-first');
+    }
+  });
   await page.getByRole('button', { name: t(screens[0][1]), exact: true }).focus();
   // Um foco dado por script não conta como foco de teclado; Tab e Shift+Tab ligam o :focus-visible.
   await page.keyboard.press('Tab');
   await page.keyboard.press('Shift+Tab');
+  await page.evaluate(() => document.activeElement?.setAttribute('data-e2e-first', ''));
   const stops: Stop[] = [];
+  let complete = false;
   for (let i = 0; i < MAX_TAB_STOPS; i++) {
     const stop = await page.evaluate((): Stop | null => {
       const el = document.activeElement as HTMLElement | null;
       if (!el || el === document.body) return null;
+      // Voltou ao primeiro controle: uma volta completa.
+      if (el.hasAttribute('data-e2e-reached') && el.hasAttribute('data-e2e-first')) return null;
       el.setAttribute('data-e2e-reached', '');
       const style = getComputedStyle(el);
       const rect = el.getBoundingClientRect();
@@ -115,15 +125,20 @@ async function tabThrough(page: Page): Promise<Stop[]> {
           el instanceof HTMLInputElement && ['date', 'datetime-local', 'time', 'month', 'week'].includes(el.type),
       };
     });
-    if (!stop) break;
+    if (!stop) {
+      complete = true;
+      break;
+    }
     stops.push(stop);
     await page.keyboard.press('Tab');
   }
-  return stops;
+  return { stops, complete };
 }
 
-function outlineProblems(slug: string, stops: Stop[]): string[] {
+function outlineProblems(slug: string, { stops, complete }: { stops: Stop[]; complete: boolean }): string[] {
   const problems: string[] = [];
+  if (!complete)
+    problems.push(`${slug}: Tab não completou a volta em ${MAX_TAB_STOPS} controles; o resto não foi conferido`);
   if (stops.length < 2) problems.push(`${slug}: Tab percorreu só ${stops.length} controle(s)`);
   for (const stop of stops) {
     const label = `${slug}: ${stop.tag} "${stop.name}"`;
@@ -176,9 +191,9 @@ async function zoomProblems(page: Page, slug: string): Promise<string[]> {
   }));
   if (layout.page > layout.viewport) problems.push(`${slug}: rolagem horizontal da página ${JSON.stringify(layout)}`);
 
-  const stops = await tabThrough(page);
-  problems.push(...outlineProblems(slug, stops));
-  for (const stop of stops) {
+  const lap = await tabThrough(page);
+  problems.push(...outlineProblems(slug, lap));
+  for (const stop of lap.stops) {
     const label = `${slug}: ${stop.tag} "${stop.name}"`;
     if (!stop.visible) problems.push(`${label} fora da tela ao receber foco`);
     if (stop.covered) problems.push(`${label} coberto por outro elemento ao receber foco`);
