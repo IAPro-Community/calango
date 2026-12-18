@@ -8,6 +8,7 @@ const t = tr('en');
 
 function setup(overrides: Parameters<typeof fakeClient>[0] = {}) {
   const client = fakeClient({
+    listConnectorSummaries: async () => [],
     listVaultItems: async () => [aVaultItem({ name: 'api-token' }), aVaultItem()],
     getMaestroStatus: async () => aMaestroStatus(),
     ...overrides,
@@ -21,9 +22,67 @@ function vaultCard() {
 }
 
 describe('SettingsScreen', () => {
-  it('mostra carregando enquanto o cofre e o Maestro respondem', () => {
-    setup({ listVaultItems: () => pending(), getMaestroStatus: () => pending() });
-    expect(screen.getAllByText(t('commonLoading'))).toHaveLength(2);
+  it('mostra carregando enquanto o cofre, o Maestro e os conectores respondem', () => {
+    setup({
+      listVaultItems: () => pending(),
+      getMaestroStatus: () => pending(),
+      listConnectorSummaries: () => pending(),
+    });
+    expect(screen.getAllByText(t('commonLoading'))).toHaveLength(3);
+  });
+
+  it('consulta o catálogo MCP só no clique e mostra apenas a contagem segura', async () => {
+    const user = userEvent.setup();
+    const client = setup({
+      listConnectorSummaries: async () => [
+        {
+          id: 'local',
+          name: 'Conector de teste',
+          transport: 'stdio',
+        },
+      ],
+      probeConnectorCatalog: async () => ({ tool_count: 1 }),
+    });
+    expect(await screen.findByText('Conector de teste')).toBeInTheDocument();
+    expect(screen.getByText(t('settingsConnectorStdio'))).toBeInTheDocument();
+    expect(client.probeConnectorCatalog).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: t('settingsConnectorTest') }));
+    expect(client.probeConnectorCatalog).toHaveBeenCalledExactlyOnceWith('local');
+    expect(await screen.findByText(t('settingsConnectorToolCount').replace('{count}', '1'))).toBeInTheDocument();
+    expect(
+      screen.queryByText(/private-command|private-arg|private-url|private-tool|raw payload/),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each(['http', 'stdio'] as const)('oculta erros brutos e orienta pelo transporte %s', async (transport) => {
+    const user = userEvent.setup();
+    const client = setup({
+      listConnectorSummaries: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('private-list-error'))
+        .mockResolvedValueOnce([{ id: 'remote', name: 'Endpoint de teste', transport }]),
+      probeConnectorCatalog: async () => Promise.reject(new Error('private-catalog-error')),
+    });
+    expect(await screen.findByText(t('settingsConnectorListError'))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: t('commonRetry') }));
+    expect(await screen.findByText('Endpoint de teste')).toBeInTheDocument();
+    expect(client.probeConnectorCatalog).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: t('settingsConnectorTest') }));
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent(t('settingsConnectorTestError'));
+    expect(error).toHaveTextContent(
+      t(transport === 'stdio' ? 'settingsConnectorHintStdio' : 'settingsConnectorHintHttp'),
+    );
+    expect(error).not.toHaveTextContent(
+      t(transport === 'stdio' ? 'settingsConnectorHintHttp' : 'settingsConnectorHintStdio'),
+    );
+    expect(screen.queryByText(/private-list-error|private-catalog-error/)).not.toBeInTheDocument();
+  });
+
+  it('mostra a lista MCP vazia sem testar conectores', async () => {
+    const client = setup();
+    expect(await screen.findByText(t('settingsConnectorEmpty'))).toBeInTheDocument();
+    expect(client.probeConnectorCatalog).not.toHaveBeenCalled();
   });
 
   it('lista nomes do cofre e protege o token da API', async () => {
