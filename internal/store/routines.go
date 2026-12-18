@@ -202,23 +202,17 @@ func (s *Store) ListDueOccurrences(ctx context.Context, now time.Time) ([]core.O
 // returns false when another worker already claimed it or it is not due yet.
 func (s *Store) ClaimOccurrence(ctx context.Context, id string, now time.Time) (core.Occurrence, bool, error) {
 	ts := now.UTC().Format(usageTimeLayout)
-	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs
+	// Return the exact attempt assigned by this statement, not a later claim.
+	row := s.db.QueryRowContext(ctx, `UPDATE routine_runs
 		SET status = 'running', attempt = attempt + 1, updated_at = ?
-		WHERE id = ? AND status = 'pending' AND next_attempt_at <= ?`, ts, id, ts)
-	if err != nil {
-		return core.Occurrence{}, false, fmt.Errorf("claim occurrence %s: %w", id, err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return core.Occurrence{}, false, fmt.Errorf("count claimed occurrences: %w", err)
-	}
-	if n == 0 {
+		WHERE id = ? AND status = 'pending' AND next_attempt_at <= ?
+		RETURNING `+occurrenceColumns, ts, id, ts)
+	o, err := scanOccurrence(row)
+	if errors.Is(err, sql.ErrNoRows) {
 		return core.Occurrence{}, false, nil
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT `+occurrenceColumns+` FROM routine_runs WHERE id = ?`, id)
-	o, err := scanOccurrence(row)
 	if err != nil {
-		return core.Occurrence{}, false, fmt.Errorf("read claimed occurrence %s: %w", id, err)
+		return core.Occurrence{}, false, fmt.Errorf("claim occurrence %s: %w", id, err)
 	}
 	return o, true, nil
 }
@@ -235,18 +229,44 @@ func (s *Store) PostponeOccurrence(ctx context.Context, id string, until, now ti
 	return requireTransition(res, "occurrence "+id)
 }
 
-// FinishOccurrence stores the outcome of a running occurrence. It only applies while the
-// occurrence is still running, so a stale worker cannot overwrite a newer result.
+// FinishOccurrence stores the outcome only for the currently claimed attempt.
 func (s *Store) FinishOccurrence(ctx context.Context, o core.Occurrence) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs SET
+	return s.FinishOccurrenceWithRoutine(ctx, o, "", nil)
+}
+
+// FinishOccurrenceWithRoutine commits the fenced occurrence transition and its
+// routine metadata together. Never rewrite unrelated routine fields from a
+// worker's snapshot, and never attach metadata from a stale attempt.
+func (s *Store) FinishOccurrenceWithRoutine(ctx context.Context, o core.Occurrence, conversationID string, endedAt *time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin occurrence completion: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE routine_runs SET
 		status = ?, run_id = ?, had_news = ?, last_error = ?, next_attempt_at = ?, updated_at = ?
-		WHERE id = ? AND status = 'running'`,
+		WHERE id = ? AND routine_id = ? AND status = 'running' AND attempt = ?`,
 		string(o.Status), nullIfEmpty(o.RunID), nullBool(o.HadNews), o.LastError,
-		o.NextAttemptAt.UTC().Format(usageTimeLayout), o.UpdatedAt.UTC().Format(usageTimeLayout), o.ID)
+		o.NextAttemptAt.UTC().Format(usageTimeLayout), o.UpdatedAt.UTC().Format(usageTimeLayout), o.ID, o.RoutineID, o.Attempt)
 	if err != nil {
 		return fmt.Errorf("finish occurrence %s: %w", o.ID, err)
 	}
-	return requireTransition(res, "occurrence "+o.ID)
+	if err := requireTransition(res, "occurrence "+o.ID); err != nil {
+		return err
+	}
+	if conversationID != "" || endedAt != nil {
+		_, err := tx.ExecContext(ctx, `UPDATE routines SET
+			conversation_id = COALESCE(conversation_id, ?),
+			ended_at = COALESCE(ended_at, ?), updated_at = ?
+			WHERE id = ? AND ((conversation_id IS NULL AND ? IS NOT NULL)
+				OR (ended_at IS NULL AND ? IS NOT NULL))`,
+			nullIfEmpty(conversationID), timeValue(endedAt), o.UpdatedAt.UTC().Format(usageTimeLayout),
+			o.RoutineID, nullIfEmpty(conversationID), timeValue(endedAt))
+		if err != nil {
+			return fmt.Errorf("finish routine metadata %s: %w", o.RoutineID, err)
+		}
+	}
+	return tx.Commit()
 }
 
 // RequeueInterruptedOccurrences turns occurrences left running by a previous process back
@@ -254,8 +274,12 @@ func (s *Store) FinishOccurrence(ctx context.Context, o core.Occurrence) error {
 func (s *Store) RequeueInterruptedOccurrences(ctx context.Context, now time.Time) (int64, error) {
 	ts := now.UTC().Format(usageTimeLayout)
 	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs
-		SET status = 'pending', last_error = 'interrupted', next_attempt_at = ?, updated_at = ?
-		WHERE status = 'running'`, ts, ts)
+		SET status = 'pending',
+			last_error = CASE WHEN substr(last_error, 1, ?) = ? THEN last_error
+				ELSE ? || CAST(attempt AS TEXT) END,
+			next_attempt_at = ?, updated_at = ?
+		WHERE status = 'running'`, len(core.OccurrenceInterruptedPrefix), core.OccurrenceInterruptedPrefix,
+		core.OccurrenceInterruptedPrefix, ts, ts)
 	if err != nil {
 		return 0, fmt.Errorf("requeue interrupted occurrences: %w", err)
 	}

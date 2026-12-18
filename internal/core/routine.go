@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -197,4 +198,28 @@ type Occurrence struct {
 	NextAttemptAt time.Time
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+}
+
+// OccurrenceInterruptedPrefix marks a durable recovery target in LastError.
+// The suffix is the original dispatch attempt, not a later recovery claim.
+const OccurrenceInterruptedPrefix = "interrupted:"
+
+// RecoveryAttempt returns the dispatch attempt to reconcile. A true flag with
+// zero means the marker is invalid: callers must fail closed, not redispatch.
+// The old unversioned marker is accepted for pending legacy records.
+func (o Occurrence) RecoveryAttempt() (int, bool) {
+	if o.LastError == "interrupted" {
+		if o.Attempt > 1 {
+			return o.Attempt - 1, true
+		}
+		return 0, true
+	}
+	if !strings.HasPrefix(o.LastError, OccurrenceInterruptedPrefix) {
+		return 0, false
+	}
+	attempt, err := strconv.Atoi(strings.TrimPrefix(o.LastError, OccurrenceInterruptedPrefix))
+	if err != nil || attempt < 1 || attempt >= o.Attempt {
+		return 0, true
+	}
+	return attempt, true
 }

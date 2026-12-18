@@ -165,7 +165,7 @@ jobs:
 
   # Pacotes Linux do desktop (#40): gera .deb e AppImage, confere LICENSE/NOTICE/third_party no
   # pacote e valida instalação, atualização, daemon instalado e remoção em contêineres limpos.
-  # Não publica nada: nenhum artefato é enviado.
+  # Entrega temporária para teste interno via Actions, sem publicação em Releases.
   desktop-linux-package:
     runs-on: ubuntu-latest
     steps:
@@ -181,8 +181,39 @@ jobs:
       - name: Build the Web client for the embedded assets
         run: npm run web:build
       - run: npm run desktop:package:linux
-      - run: sha256sum apps/desktop/release/Calango-*-linux-*
       - run: npm run desktop:package:linux:test
+      - name: Validar AppImage x64 e gerar checksums do beta interno
+        shell: bash
+        run: |
+          shopt -s nullglob
+          release="$PWD/apps/desktop/release"
+          verifier="$PWD/scripts/verify-desktop-package.mjs"
+          deb=("$release"/Calango-*-linux-amd64.deb)
+          appimage=("$release"/Calango-*-linux-x86_64.AppImage)
+          if (( ${#deb[@]} != 1 || ${#appimage[@]} != 1 )); then
+            echo "::error::Esperado exatamente um .deb amd64 e um AppImage x86_64."
+            exit 1
+          fi
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          (
+            cd "$tmp"
+            "${appimage[0]}" --appimage-extract >/dev/null
+            node "$verifier" --resources squashfs-root/resources --daemon calango
+          )
+          cd "$release"
+          sha256sum -- "${deb[0]##*/}" "${appimage[0]##*/}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calango-linux-interno-nao-assinado-x64
+          path: |
+            apps/desktop/release/Calango-*-linux-amd64.deb
+            apps/desktop/release/Calango-*-linux-x86_64.AppImage
+            apps/desktop/release/SHA256SUMS
+            DEV/PACOTE_DESKTOP_LINUX_MACOS.md
+          retention-days: 14
+          if-no-files-found: error
   # Build nativo da imagem arm64 (sem push) e execução do binário com /healthz.
   node-image-arm64:
     runs-on: ubuntu-24.04-arm
@@ -305,14 +336,17 @@ jobs:
       - name: Build the node image
         run: docker build -f deploy/Dockerfile.node -t calango/calango:ci .
       - name: Instalação limpa
-        run: sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
+        run: sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
       - name: Healthz pelo proxy, token e idempotência
         run: |
           c="sudo docker compose -f /opt/calango/docker-compose.yml"
-          curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          ca="$RUNNER_TEMP/calango-test-ca.crt"
+          $c exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > "$ca"
+          test -s "$ca"
+          curl -fsS --cacert "$ca" --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/healthz
           web_response() {
-            curl -sS -k --max-time 10 -o /dev/null -w '%{http_code} %{content_type}' \
-              --resolve calango.test:443:127.0.0.1 "https://calango.test$1"
+            curl -sS --cacert "$ca" --max-time 10 -o /dev/null -w '%{http_code} %{content_type}' \
+              --resolve calango.test:18443:127.0.0.1 "https://calango.test:18443$1"
           }
           web_status() {
             local response
@@ -338,20 +372,20 @@ jobs:
           fi
           key1=$(sudo sha256sum /opt/calango/secrets/vault.key)
           tok1=$($c exec -T calango calango print-token | sha256sum)
-          code=$(curl -s -k -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $($c exec -T calango calango print-token)" \
-            --resolve calango.test:443:127.0.0.1 https://calango.test/v1/devices)
+          code=$(curl -sS --cacert "$ca" -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $($c exec -T calango calango print-token)" \
+            --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/v1/devices)
           test "$code" = 200
-          sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal --enable-web
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal --enable-web
           check_web_assets
           test "$key1" = "$(sudo sha256sum /opt/calango/secrets/vault.key)"
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
           sudo sh deploy/install.sh --uninstall
           docker volume inspect calango_calango-data >/dev/null
-          sudo sh deploy/install.sh --image calango/calango:ci --no-pull
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --image calango/calango:ci --no-pull
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
-          curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          curl -fsS --cacert "$ca" --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/healthz
           check_web_assets
-          sudo sh deploy/install.sh --image calango/calango:ci --no-pull --disable-web
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --image calango/calango:ci --no-pull --disable-web
           test "$(web_status)" = 401
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
       - name: Logs em caso de falha
@@ -420,9 +454,31 @@ jobs:
       - run: npm run desktop:build
       - name: Install Chromium for Web E2E
         run: npm exec --workspace apps/desktop -- playwright install --with-deps chromium
+      - name: Refuse direct Playwright outside the virtual display
+        run: |
+          log=$(mktemp)
+          if env -u CALANGO_E2E_VIRTUAL_DISPLAY -u DISPLAY npm exec --workspace apps/desktop -- playwright test --list >"$log" 2>&1; then
+            echo 'A entrada direta deveria recusar o display.' >&2
+            exit 1
+          fi
+          grep -F 'E2E cancelado: use npm run desktop:e2e' "$log"
       - name: Run Playwright Electron and Web E2E
-        run: xvfb-run -a npm run desktop:e2e
-      - name: Upload Web design evidence
+        run: npm run desktop:e2e
+      - name: Conferir capturas das telas Electron nos dois temas
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          for tela in conversations approvals routines agents skills usage audit settings terminal browser devices; do
+            for tema in dark light; do
+              nome="desktop-$tela-$tema.png"
+              arquivos=(apps/desktop/e2e-results/**/"$nome")
+              if (( ${#arquivos[@]} == 0 )) || [[ ! -s "${arquivos[0]}" ]]; then
+                echo "::error::Captura de revisão ausente ou vazia: $nome"
+                exit 1
+              fi
+            done
+          done
+      - name: Publicar evidências visuais do Web, catálogo e Electron
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
@@ -430,6 +486,7 @@ jobs:
           path: |
             apps/desktop/e2e-results/**/web-*.png
             apps/desktop/e2e-results/**/catalog-*.png
+            apps/desktop/e2e-results/**/desktop-*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload traces and screenshots of failures
