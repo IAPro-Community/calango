@@ -1,0 +1,38 @@
+name: Electron cold-start experiment
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/electron-cold-start-experiment.yml'
+      - 'apps/desktop/e2e/cold-start/main.cjs'
+      - 'apps/desktop/e2e/cold-start/run.cjs'
+permissions:
+  contents: read
+jobs:
+  experimental:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+      - run: npm ci
+      - run: npm exec --workspace apps/desktop -- playwright install --with-deps chromium
+      - name: Check tools and syntax
+        run: |
+          command -v Xvfb
+          command -v xauth
+          node --check apps/desktop/e2e/cold-start/main.cjs
+          node --check apps/desktop/e2e/cold-start/run.cjs
+      - name: Four paired rounds, no retries
+        run: |
+          set -o pipefail
+          timeout 8m xvfb-run -a node apps/desktop/e2e/cold-start/run.cjs 4 2>&1 | tee cold-start-experiment.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: electron-cold-start-experimental-results
+          path: cold-start-experiment.log
