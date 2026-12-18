@@ -20,7 +20,7 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 |---|---|
 | App desktop (agentes, conversas, aprovações, rotinas, consumo, configurações, auditoria) | disponível, a partir do código |
 | Contas Codex (login do Codex CLI) e Anthropic (chave de API) | disponível |
-| Conectores MCP com aprovação para ações de escrita | disponível por API, sem tela no app |
+| Conectores MCP | Em **Configurações > Conectores MCP**, veja o nome e o transporte dos conectores já cadastrados. **Testar catálogo** consulta a contagem de ferramentas sem executá-las; com um conector local, o teste pode iniciar o processo configurado. Cadastro e permissões permanecem na API; esta tela não aprova ações de escrita. |
 | Cofre de segredos criptografado | disponível |
 | Pareamento de dispositivos por API e tela desktop com QR Code | integrado; cliente móvel pendente |
 | Imagem Docker para VPS | build, volume, instalador e Compose/Caddy testados em ambiente controlado; publicação e homologação pública pendentes |
