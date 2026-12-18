@@ -26,6 +26,8 @@ docker build -f deploy/Dockerfile.node -t calango/calango .
 docker build -f deploy/Dockerfile.node --target maestro -t calango/calango:maestro .
 ```
 
+O cliente Web é embutido no binário e as imagens saem sem ele: se `npm ci && npm run web:build` não rodar antes do `docker build`, `/web/` mostra "Cliente Web não compilado".
+
 ### 2. Criar a chave do cofre
 
 No contêiner não há cofre do sistema. Sem chave, o nó para com `OS keyring unavailable`. Gere uma chave de 32 bytes num arquivo que só o usuário do contêiner (uid 65532) consiga ler:
