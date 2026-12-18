@@ -23,6 +23,7 @@ github.com/IAPro-Community/IAPro-SDK v0.0.0-20261201014408-028ae3a56c48
 | 2 — contrato de conformidade compartilhado | **Integrada**: o SDK publica `providers/conformance`; `internal/conformance` já delega o vocabulário a ele |
 | 3 — eventos de uso monotônicos no parser de streaming | Em aberto: o host mantém a contagem monotônica no adaptador Anthropic |
 | 4 — grupo de processos para comandos que não são turno | Em aberto (abaixo) |
+| 5 — geração assíncrona de uma imagem | Proposta de contrato para [Calango #286](https://github.com/IAPro-Community/calango/issues/286); sem implementação ou provedor homologado |
 
 ## Proposta 1 — limpeza de descendentes no cancelamento (genérica) — integrada
 
@@ -132,3 +133,52 @@ processos, para que o host possa remover
 (comentário apontando para esta proposta), como autoriza a regra 3 de
 `DEV/REGRAS_SDK_NEXUS.md`. O risco é baixo: `codex login status` não cria
 descendentes na prática, e o callback do host encerra o processo direto.
+
+## Proposta 5 — uma imagem PNG com limite de gasto e retomada
+
+**Estado: refinamento, não implementada.** A primeira prova é uma imagem para
+um único projeto. Não inclui vídeo, lote, fallback entre contas ou publicação.
+O pin `028ae3a56c48` descreve um [contrato compartilhado de provedores e
+custos](https://github.com/IAPro-Community/IAPro-SDK/blob/028ae3a56c48849385cd5a83be6e0f89d514a495/README.md),
+não uma integração de geração de imagem homologada. Não converter imagem em
+tokens fictícios para reutilizar `internal/gateway.Request.MaxOutputTokens`.
+
+**Fronteira proposta.** O SDK padroniza a consulta de capacidade por
+conta/modelo, a cotação com moeda e validade, submissão de uma unidade, consulta
+do estado e obtenção do resultado. O adaptador declara separadamente se admite
+chave idempotente, consulta por chave após perda da resposta e cancelamento.
+O host autentica o titular, vincula agente e projeto, aplica aprovação e
+orçamento, mantém as credenciais no cofre e persiste intenção, recibo,
+reserva e arquivo. O SDK não recebe o banco do host; o cliente não recebe
+credenciais do provedor. Nenhuma chamada de rede para testar o contrato inicial.
+
+| Etapa | Regra do host e evidência necessária |
+|---|---|
+| Preparar | Exigir titular/projeto autorizados, modelo com saída PNG, quantidade 1 e dimensão admitida. Criar intenção única por titular, projeto e chave do cliente. Repetição do mesmo pedido devolve a mesma intenção; parâmetros diferentes com a mesma chave são conflito. |
+| Confirmar | Mostrar conta/modelo, finalidade, dimensão, moeda e teto no pedido de aprovação. Vincular cotação, validade, limite e parâmetros à mesma fotografia imutável da ação. Recusar cotação sem teto verificável. Negativa ou expiração antes do despacho nunca invoca o provedor. |
+| Reservar e despachar | No host, conferir autorização e orçamento disponíveis na admissão; reservar o teto em unidades inteiras e gravar a tentativa antes da chamada. Decisões concorrentes não podem autorizar a mesma verba duas vezes. |
+| Recuperar | Se o processo cair depois do possível envio, reconciliar pelo mesmo identificador. Sem prova de não admissão ou idempotência válida no provedor, preservar reserva e marcar `outcome_unknown`, sem reenviar nem trocar conta. Cancelamento solicitado não é estorno. |
+| Guardar e liquidar | Validar formato por decodificação limitada, dimensão, tamanho em bytes e SHA-256. Gravar sob ID opaco privado; só liberar referência após persistência do conteúdo. Uma falha de gravação deve retomar a mesma saída, nunca gerar novamente. Liquidar uma só vez por recibo; valor final não comprovado é desconhecido, não zero. |
+
+**Primeiro teste de contrato (fake determinístico, sem rede).** Usar dois
+titulares, dois projetos e uma única conta de teste. Fixar cotação de 100
+micro-USD, orçamento 150 e PNG pequeno conhecido. Dois pedidos diferentes e
+concorrentes não reservam 200; a repetição de um pedido admitido retorna o
+mesmo job. Uma decisão negativa faz zero submissões. Injetar queda antes do
+envio, após aceitação sem resposta e após gravação dos bytes antes do commit.
+Em cada retomada verificar estado, número de submissões, reservas, recibos e
+digest baixado. Com consulta por chave: reconciliar e liquidar uma vez; sem
+consulta nem idempotência: não reenviar, não liberar a reserva e permitir
+conciliação explícita. Negar acesso entre titulares e entre projetos mesmo com
+o ID correto; recusar saída inválida ou acima do limite, sem registrar prompt,
+segredo ou URL temporária.
+
+**Ordem para habilitar.** Rever esta fronteira com os mantenedores do SDK e
+definir responsável; implementar primeiro o contrato e sua conformidade no
+SDK e adotar um pin testado. Antes de expor a ação, comprovar isolamento de
+projeto (#82), aprovação (#54), custo e teto (#53, #60) e autorização/retenção
+do arquivo (#107). A integração do host precisa demonstrar o fluxo pelo
+Desktop (solicitar, aprovar, reiniciar e reabrir a imagem). A homologação real
+é separada: modelo, conta de teste e limite aprovados, uma imagem, recibo e
+artefato verificados. Esta proposta não cria API, não habilita cobrança e não
+constitui aceite da #286.
