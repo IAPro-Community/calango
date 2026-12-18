@@ -8,13 +8,15 @@ COPY go.mod ./
 COPY . .
 # Chave pública de licença da release (#75), base64 de 32 bytes (Ed25519). Vazia = build de
 # desenvolvimento, que lê CALANGO_LICENSE_PUBLIC_KEY em tempo de execução. Malformada interrompe o build.
+# A checagem é a mesma do Go (base64 estrito): 44 caracteres e ida e volta idêntica, o que recusa
+# o último caractere não canônico e qualquer espaço ou quebra de linha.
 # É uma chave pública: a privada nunca entra aqui. As duas variantes (minimal e maestro) saem deste estágio.
 ARG CALANGO_LICENSE_PUBLIC_KEY_EMBED=""
 RUN set -eu; \
     ldflags="-s -w"; \
     if [ -n "$CALANGO_LICENSE_PUBLIC_KEY_EMBED" ]; then \
       if ! printf '%s' "$CALANGO_LICENSE_PUBLIC_KEY_EMBED" | grep -Eq '^[A-Za-z0-9+/]{43}=$' \
-        || [ "$(printf '%s' "$CALANGO_LICENSE_PUBLIC_KEY_EMBED" | base64 -d | wc -c)" -ne 32 ]; then \
+        || [ "$(printf '%s' "$CALANGO_LICENSE_PUBLIC_KEY_EMBED" | base64 -d | base64 -w0)" != "$CALANGO_LICENSE_PUBLIC_KEY_EMBED" ]; then \
         echo "CALANGO_LICENSE_PUBLIC_KEY_EMBED: deve ser a chave publica Ed25519 em base64 padrao (32 bytes)" >&2; \
         exit 1; \
       fi; \

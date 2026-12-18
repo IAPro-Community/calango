@@ -194,7 +194,14 @@ describe('chave pública de licença embutida (#75)', { timeout: 600_000 }, () =
     'texto qualquer': 'nao-e-uma-chave',
     '31 bytes': Buffer.alloc(31, 7).toString('base64'),
     '33 bytes': Buffer.alloc(33, 7).toString('base64'),
-    base64url: () => keys.a.pub.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, ''),
+    // Chave fixa cujo base64 tem '+' e '/', trocados pelo alfabeto url-safe; o '=' fica.
+    base64url: () => Buffer.alloc(32, 0xfb).toString('base64').replaceAll('+', '-').replaceAll('/', '_'),
+    // Mesmos 32 bytes, mas com o último caractere diferente do canônico: o decodificador estrito do Go recusa.
+    'último caractere não canônico': () => {
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+      const body = keys.a.pub.slice(0, 42);
+      return `${body}${alphabet[alphabet.indexOf(keys.a.pub[42]) | 1]}=`;
+    },
     'com espaço': () => ` ${keys.a.pub}`,
     'com quebra de linha': () => `${keys.a.pub}\n`,
   };
@@ -202,8 +209,15 @@ describe('chave pública de licença embutida (#75)', { timeout: 600_000 }, () =
     it(`chave malformada (${name}) interrompe o build e não deixa binário`, async () => {
       const raw = typeof value === 'function' ? value() : value;
       if (name === 'base64url') {
-        // O par de teste pode não ter '+', '/' nem '=': só vale se a forma url-safe diferir da padrão.
-        assert.notEqual(raw, keys.a.pub, 'a chave descartável não exercita o alfabeto url-safe; rode de novo');
+        assert.match(Buffer.alloc(32, 0xfb).toString('base64'), /[+/]/);
+      }
+      if (name === 'último caractere não canônico') {
+        assert.notEqual(raw, keys.a.pub);
+        assert.deepEqual(
+          Buffer.from(raw, 'base64'),
+          Buffer.from(keys.a.pub, 'base64'),
+          'devia decodificar para os mesmos 32 bytes',
+        );
       }
       const out = path.join(work, `calango-ruim-${name.replaceAll(' ', '-')}${exe}`);
       await assert.rejects(

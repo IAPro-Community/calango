@@ -21,14 +21,27 @@ pub_a=$("$work/devlicense" keygen -out "$work/a.key")
 "$work/devlicense" issue -key "$work/a.key" -plan pro -days 7 >"$work/a.license"
 "$work/devlicense" issue -key "$work/b.key" -plan pro -days 7 >"$work/b.license"
 
-echo "== chave malformada interrompe o build"
-if docker build -q -f deploy/Dockerfile.node --build-arg CALANGO_LICENSE_PUBLIC_KEY_EMBED=nao-e-chave \
-	-t "$names:ruim" . >/dev/null 2>"$work/ruim.log"; then
-	echo "FALHA: o build com chave malformada terminou com sucesso" >&2
-	docker rmi "$names:ruim" >/dev/null 2>&1 || true
-	exit 1
-fi
-grep -q 'CALANGO_LICENSE_PUBLIC_KEY_EMBED' "$work/ruim.log" || { echo "FALHA: a mensagem não cita a variável" >&2; exit 1; }
+# Chaves que a validação do Go (base64 estrito) recusaria, e que a checagem em shell também precisa recusar.
+noncanonical=$(node -e '
+const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const k = process.argv[1];
+process.stdout.write(k.slice(0, 42) + a[a.indexOf(k[42]) | 1] + "=");
+' "$pub_a")
+[ "$noncanonical" != "$pub_a" ] || { echo "FALHA: o caso não canônico não difere da chave" >&2; exit 1; }
+# O "x" final protege a quebra de linha da substituição de comando.
+trailing_newline=$(printf '%s\nx' "$pub_a")
+trailing_newline=${trailing_newline%x}
+
+echo "== chaves malformadas interrompem o build"
+for bad in "nao-e-chave" "$noncanonical" "$trailing_newline"; do
+	if docker build -q -f deploy/Dockerfile.node --build-arg CALANGO_LICENSE_PUBLIC_KEY_EMBED="$bad" \
+		-t "$names:ruim" . >/dev/null 2>"$work/ruim.log"; then
+		echo "FALHA: o build com chave malformada terminou com sucesso" >&2
+		docker rmi "$names:ruim" >/dev/null 2>&1 || true
+		exit 1
+	fi
+	grep -q 'CALANGO_LICENSE_PUBLIC_KEY_EMBED' "$work/ruim.log" || { echo "FALHA: a mensagem não cita a variável" >&2; exit 1; }
+done
 echo "ok"
 
 status() { # $1=container $2=licença $3=porta
