@@ -24,6 +24,13 @@ de cada Electron. Não se deve chamar o Playwright diretamente. A porta do catá
 20000 + o número do display virtual; suítes simultâneas não compartilham o catálogo.
 A CI usa a mesma entrada pública. As capturas não substituem aceite visual humano.
 
+O wrapper resolve `env` pelo caminho padrão do sistema (`command -p env`), evitando
+um script homônimo no PATH que retorne sucesso sem iniciar a suíte. O servidor do
+catálogo não observa arquivos durante E2E: o código é um snapshot fixo, sem hot reload.
+No desenvolvimento normal, apenas saídas de pacote e artefatos E2E ficam fora do watcher.
+Isso evita consumir watchers com árvores Electron extraídas; não altera sandbox, CSP
+ou comportamento do aplicativo compilado.
+
 ## Isolamento
 
 Cada teste recebe um ambiente novo, criado pela fixture `apps/desktop/e2e/app.ts`:
@@ -58,6 +65,9 @@ Cada teste recebe um ambiente novo, criado pela fixture `apps/desktop/e2e/app.ts
 ## Falhas
 
 Só falhas guardam evidência em `apps/desktop/e2e-results/`: trace do Playwright (`trace.zip`), screenshot e o log do processo Electron (inclui a saída do daemon). Na CI esses arquivos sobem como artefato `desktop-e2e-falhas` por 7 dias. Todos os dados desses arquivos são fake. Para abrir um trace: `npx playwright show-trace <arquivo>`.
+
+O log também é gravado como `electron.log` antes de encerrar o tracing. Assim uma
+queda do próprio Electron não apaga o diagnóstico quando `tracing.stop` falha.
 
 ## Limitações
 

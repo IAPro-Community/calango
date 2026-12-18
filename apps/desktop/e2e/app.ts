@@ -4,7 +4,7 @@
 // person's profile, keyring or a real provider.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test as base, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
@@ -131,6 +131,7 @@ export const test = base.extend<{ desktop: Desktop }>({
         } finally {
           const failed = testInfo.status !== testInfo.expectedStatus;
           if (failed) {
+            writeFileSync(testInfo.outputPath('electron.log'), output);
             await page
               .screenshot({ path: testInfo.outputPath('failure.png') })
               .then(() =>
@@ -141,8 +142,13 @@ export const test = base.extend<{ desktop: Desktop }>({
                 }),
               )
               .catch(() => {});
-            await app.context().tracing.stop({ path: testInfo.outputPath('trace.zip') });
-            await testInfo.attach('electron.log', { body: output, contentType: 'text/plain' });
+            // Keep process diagnostics even when a crashed Electron has
+            // already closed its tracing context.
+            try {
+              await app.context().tracing.stop({ path: testInfo.outputPath('trace.zip') });
+            } finally {
+              await testInfo.attach('electron.log', { body: output, contentType: 'text/plain' });
+            }
           } else {
             await app.context().tracing.stop();
           }
