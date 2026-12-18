@@ -54,6 +54,15 @@ func TestConnectorsAndGrantsThroughHTTP(t *testing.T) {
 	if got := errorCode(t, unreachable); got != codeConnectorUnavailable {
 		t.Fatalf("error code = %q, want %s", got, codeConnectorUnavailable)
 	}
+	message := unreachable.Body.String()
+	for _, hint := range []string{"executable and arguments", "MCP Streamable HTTP endpoint address and authentication requirements"} {
+		if !strings.Contains(message, hint) {
+			t.Errorf("missing connector setup hint %q", hint)
+		}
+	}
+	if strings.Contains(message, "127.0.0.1") {
+		t.Error("unavailable response exposed the configured endpoint")
+	}
 
 	expectStatus(t, call(t, h, http.MethodDelete, "/v1/connectors/"+created.ID, testToken, ""), http.StatusNoContent)
 	expectStatus(t, call(t, h, http.MethodDelete, "/v1/connectors/"+created.ID, testToken, ""), http.StatusNotFound)

@@ -59,7 +59,7 @@ Outros:
 EOF
 }
 
-print_compose() {
+print_default_compose() {
 	cat <<'EOF'
 # Calango no VPS: nó + proxy Caddy com TLS automático.
 # Gerado por deploy/install.sh (sh deploy/install.sh --print-compose); a CI exige os dois iguais.
@@ -156,6 +156,18 @@ volumes:
   caddy-data:
   caddy-config:
 EOF
+}
+
+# O fixture roda no loopback em portas altas reservadas ao teste; o padrão não muda.
+print_compose() {
+	if [ "$TEST_LOOPBACK" = 1 ]; then
+		print_default_compose | sed \
+			-e 's/"80:80"/"127.0.0.1:18080:80"/' \
+			-e 's/"443:443"/"127.0.0.1:18443:443"/' \
+			-e 's/"443:443\/udp"/"127.0.0.1:18443:443\/udp"/'
+	else
+		print_default_compose
+	fi
 }
 
 print_caddyfile() {
@@ -321,7 +333,7 @@ check_proxy() {
 	while [ "$i" -lt 30 ]; do
 		# --resolve fala com o Caddy local sem depender do DNS já ter propagado.
 		# shellcheck disable=SC2086
-		if curl -fsS --max-time 10 $insecure --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/healthz" >/dev/null 2>&1; then
+		if curl -fsS --max-time 10 $insecure --resolve "$DOMAIN:$PROXY_HTTPS_PORT:127.0.0.1" "https://$DOMAIN:$PROXY_HTTPS_PORT/healthz" >/dev/null 2>&1; then
 			say "Proxy OK: https://$DOMAIN/healthz respondeu."
 			return 0
 		fi
@@ -368,6 +380,10 @@ install() {
 
 	[ -n "$TLS" ] || TLS=$(env_get "$envfile" CALANGO_TLS)
 	[ -n "$TLS" ] || TLS=acme
+	if [ "$TEST_LOOPBACK" = 1 ]; then
+		[ "$DOMAIN" = calango.test ] && [ "$TLS" = internal ] ||
+			die "portas locais de teste exigem calango.test com TLS interno"
+	fi
 
 	mkdir -p "$DIR"
 	chmod 750 "$DIR"
@@ -453,6 +469,12 @@ uninstall() {
 }
 
 main() {
+	TEST_LOOPBACK=${CALANGO_TEST_LOOPBACK:-0}
+	case "$TEST_LOOPBACK" in
+	0) PROXY_HTTPS_PORT=443 ;;
+	1) PROXY_HTTPS_PORT=18443 ;;
+	*) die "CALANGO_TEST_LOOPBACK aceita apenas 0 ou 1" ;;
+	esac
 	DIR=$DEFAULT_DIR
 	DOMAIN=""
 	VERSION=""

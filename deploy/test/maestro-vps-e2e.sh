@@ -5,7 +5,7 @@
 #
 # Usa o instalador real (deploy/install.sh) num contêiner com o Docker CLI e o socket do host,
 # com --dir numa pasta temporária, domínio calango.test e CA interna do Caddy. Precisa de Docker,
-# curl, jq e openssl no host, das portas 80 e 443 livres e de acesso ao registry.npmjs.org.
+# curl, jq e openssl no host, das portas locais 18080 e 18443 livres e de acesso ao registry.npmjs.org.
 #
 # Fase A (registro npm real): pasta de dados nova -> Maestro instalado sozinho; Atualizar agora
 # sem versão nova; reinício e reinstalação preservam a instalação; nada fora de /data.
@@ -58,7 +58,7 @@ cli() {
 	prog=$1
 	shift
 	docker run --rm --network host -v /var/run/docker.sock:/var/run/docker.sock \
-		-e CALANGO_PROJECT="$PROJECT" \
+		-e CALANGO_PROJECT="$PROJECT" -e CALANGO_TEST_LOOPBACK=1 \
 		-v "$WORK:$WORK" -v "$REPO/deploy:$REPO/deploy:ro" --entrypoint "$prog" "$CLI_IMAGE" "$@"
 }
 
@@ -94,9 +94,9 @@ trap cleanup EXIT INT TERM
 api() {
 	[ -n "$TOKEN" ] || TOKEN=$(docker exec "$NODE" calango print-token)
 	out=$WORK/api.out
-	curl -sS -k --max-time 900 -o "$out" -w '%{http_code}' --resolve "$DOMAIN:443:127.0.0.1" \
+	curl -sS -k --max-time 900 -o "$out" -w '%{http_code}' --resolve "$DOMAIN:18443:127.0.0.1" \
 		-X "$1" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-		${3:+--data "$3"} "https://$DOMAIN$2" >"$WORK/api.code"
+		${3:+--data "$3"} "https://$DOMAIN:18443$2" >"$WORK/api.code"
 	cat "$out"
 }
 
@@ -162,9 +162,9 @@ isolation_check() {
 	docker exec "$NODE" test -d /data/maestro/.codex || fail "home estável do Codex ausente"
 }
 
-# ports_busy: imprime as portas 80/443 que já têm alguém escutando no host (vazio = livres).
+# ports_busy: imprime as portas 18080/18443 que já têm alguém escutando no host (vazio = livres).
 ports_busy() {
-	ss -Htln 2>/dev/null | awk '{print $4}' | grep -E '(^|:)(80|443)$' || true
+	ss -Htln 2>/dev/null | awk '{print $4}' | grep -E '(^|:)(18080|18443)$' || true
 }
 
 # wait_ports_free: o Caddy do teste publica 80 e 443 no host. Num runner compartilhado elas podem
@@ -174,9 +174,9 @@ wait_ports_free() {
 	while [ -n "$(ports_busy)" ]; do
 		if [ "$i" -ge 60 ]; then
 			say "portas ocupadas: $(ports_busy | tr '\n' ' ')" >&2
-			sudo -n ss -tlnp 2>/dev/null | grep -E ':(80|443) ' >&2 || true
-			docker ps --format '{{.Names}} {{.Ports}}' | grep -E ':(80|443)->' >&2 || true
-			fail "portas 80/443 do host ocupadas; o teste precisa delas livres"
+			sudo -n ss -tlnp 2>/dev/null | grep -E ':(18080|18443) ' >&2 || true
+			docker ps --format '{{.Names}} {{.Ports}}' | grep -E ':(18080|18443)->' >&2 || true
+			fail "portas 18080/18443 do host ocupadas; o teste precisa delas livres"
 		fi
 		i=$((i + 2))
 		sleep 2

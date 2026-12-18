@@ -1,6 +1,17 @@
 import { access, mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+export function linuxAutostartCommand(
+  executable: string,
+  packaged: boolean,
+  appPath: string,
+  appImage: string | undefined,
+): { executable: string; args: string[] } {
+  // O binário do Electron fica em uma montagem temporária dentro de um AppImage.
+  const launcher = packaged && appImage !== undefined && path.isAbsolute(appImage) ? appImage : executable;
+  return { executable: launcher, args: packaged ? [] : [appPath] };
+}
+
 export function linuxAutostartFilePath(configHome: string | undefined, home: string): string {
   const base = configHome !== undefined && path.isAbsolute(configHome) ? configHome : path.join(home, '.config');
   return path.join(base, 'autostart', 'calango.desktop');
