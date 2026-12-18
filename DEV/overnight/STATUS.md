@@ -1,6 +1,6 @@
 # Inventário vivo Linux
 
-Snapshot remoto: 102 issues / 25 PRs Calango; 14 issues / 6 PRs SDK. Fonte privada: `../.overnight/run-SK1yeYoh/`. PR Calango #315 integrado em develop `024a888aa160c443ab2f466605b7a261c82d249f` após o inventário de partida. Classificação em andamento; diagnóstico não significa aceite.
+Snapshot inicial: 102 issues / 25 PRs Calango; 14 issues / 6 PRs SDK. Atualização em `../.overnight/run-gutSAZhc/`: 102 issues / 26 PRs Calango (novo #319), SDK sem delta; total 148. PR Calango #315 integrado em develop `024a888aa160c443ab2f466605b7a261c82d249f` após o inventário de partida. Classificação em andamento; diagnóstico não significa aceite.
 
 ## Provas desta execução
 
@@ -29,20 +29,20 @@ Snapshot remoto: 102 issues / 25 PRs Calango; 14 issues / 6 PRs SDK. Fonte priva
 | calango | issues #42 | — | [D1b/Q27a] Concluir revisão jurídica e identificação do projeto | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #43 | — | [Q03/D5] Decidir transporte remoto e direitos de uso comercial | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #44 | — | [Q27b] Definir domínio, preços e comunicação comercial | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
-| calango | issues #46 | — | [X-Privacy] Validar exportação e exclusão de dados pessoais | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
+| calango | issues #46 | — | exportação/exclusão pessoais com retenção definida | bloqueado externo | DEV/PRIVACY_ACCEPTANCE.md ainda proposto ao PO; retenção de auditoria/backups e escopo destrutivo não aprovados. No-store e isolamento existentes não equivalem à exclusão completa; não expor destruição antes dessa decisão. |
 | calango | issues #47 | — | [X-Docs] Documentar primeiros passos, pareamento, VPS, Maestro e privacidade | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #48 | — | [X-A11y] Auditar acessibilidade por plataforma | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #49 | — | [X-Site] Publicar site e melhorar ícone em tamanhos reduzidos | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #53 | — | [F1-T05] Validar provedores reais e interpretar eventos JSONL do Codex | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #54 | — | [F1-T08] Validar aprovação de ação externa ponta a ponta | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #55 | — | [F1-T10/Q13] Validar keyrings nativos Windows e macOS | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
-| calango | issues #56 | — | [F1-T11/Q17] Validar memória real e decidir contexto de captura | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
+| calango | issues #56 | — | memory_save e injeção em sessão real | bloqueado externo | Injeção integrada; homologação exige Codex real e decisão de retenção/contexto. Proibidos credenciais reais e orçamento externo nesta missão; preservar testes sintéticos sem afirmar aceite real. |
 | calango | issues #57 | — | [F1-T12/Q20] Completar integração MCP e durabilidade de resultados | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
-| calango | issues #59 | — | [F1-T16/Q24] Validar Maestro em sessão real e política de migração | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
+| calango | issues #59 | — | Maestro home estável e migração de perfis | bloqueado externo | Home estável existente; aviso corrigido pelo #308. Sessão Codex real e decisão de migração legada exigem autorização específica; não copiar login pessoal. |
 | calango | issues #60 | — | [F1-T17/Q18] Validar preços e custo real no painel de consumo | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #61 | — | [F1-T18] Completar cobertura de eventos de auditoria | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #62 | — | [F1-T24] Validar bandeja, atalhos e autostart em plataformas reais | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
-| calango | issues #63 | — | [X-Backup] Validar recuperação de backup e chaves entre versões | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
+| calango | issues #63 | — | restauração de banco e chave entre versões | diagnóstico | Localizado teste supostamente ausente em internal/store/vault_backup_restore_test.go; snapshot, chave incorreta, rewrap e migração passaram com race. .deb preservou cofre no upgrade. Falta keyring nativo autorizado e dois binários reais na restauração/reinstalação final. |
 | calango | issues #64 | — | [F2-T01] Implementar pareamento móvel por QR Code | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #65 | — | [F2-T02] Implementar transporte remoto entre dispositivos | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #67 | — | [F2-T04] Implementar aplicativo Flutter para celular | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
@@ -91,8 +91,8 @@ Snapshot remoto: 102 issues / 25 PRs Calango; 14 issues / 6 PRs SDK. Fonte priva
 | calango | issues #122 | — | [MCP] Criar catálogo de conectores com autenticação OAuth | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #123 | — | [Agents] Criar assistente de configuração de agentes por linguagem natural | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #124 | — | [Memory] Propor skills reutilizáveis a partir de padrões de execução | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
-| calango | issues #125 | — | [Desktop] Implementar atualização automática com rollback seguro | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
-| calango | issues #126 | — | [X-Performance] Estabelecer benchmarks de latência, memória e consumo | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
+| calango | issues #125 | — | atualização automática assinada e rollback | bloqueado externo | Canais, assinatura e manifesto ainda sem contrato aprovado; nenhuma release/chave de assinatura autorizada. Instalação manual sobre versão anterior passou nos dois contêineres; não anunciar atualização automática nem criar canal fictício. |
+| calango | issues #126 | — | benchmarks reproduzíveis e referência real | diagnóstico | Script existente executado em Linux: 30 amostras, JSON privado performance-linux.json, cold start 49ms, RSS pico 29464KiB, primeiro texto sintético 28.17ms. Falta referência humana/hardware e provider real autorizado; não duplicar instrumentação. |
 | calango | issues #127 | — | [Harness] Avaliar e expandir compatibilidade com providers adicionais | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #128 | — | [F1][Epic] Integrar bibliotecas compartilhadas IAPro — AI Control, providers e coordenação | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | calango | issues #132 | — | [F6-SDK] Integrar protocolo compartilhado de comunicação entre agentes | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
@@ -141,6 +141,7 @@ Snapshot remoto: 102 issues / 25 PRs Calango; 14 issues / 6 PRs SDK. Fonte priva
 | calango | pulls #313 | dba894ba4671ad98a5d005f54bc3a69ddec3fc70 | journal pré-dispatch durável | equivalente comprovado | 9f3ee28 escolhido em vez do stack #262; store/gateway/conversations/API/CLI passaram com race e smoke daemon 15/15. Sem desbloqueio automático após efeito incerto. |
 | calango | pulls #316 | 63cae5a9d3ea47c783aebce970eae881d8958075 | RASCUNHO / NÃO INTEGRAR: preflight descartável AT-SPI | posterior | Somente diagnóstico; não integrar workflows experimentais. Extrair observações relevantes para cold start. |
 | calango | pulls #317 | 1de80fadbd24983d0085cb432e5fc641b328b8bf | RASCUNHO / NÃO INTEGRAR: observador do Calango instalado | posterior | Somente diagnóstico; não integrar workflows experimentais. Extrair observações relevantes para cold start. |
+| calango | pulls #319 | b396c447bfd99c6411252e41190229859335d4b3 | catálogo MCP consultado só por clique, sem executar ferramenta | equivalente comprovado | d60da6e/b896762; fixture corrigida para nome slug e resposta protocolar -32601 ao server/discover (fallback initialize), mantendo tools/call recusado. E2E real passou 1/1 após reproduzir as falhas, sem mudança da aplicação. |
 | IAPro-SDK | issues #1 | — | [S0] Homologar fundação, proveniência e compatibilidade do SDK | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | IAPro-SDK | issues #2 | — | [S1–S2] Extrair provider specs, autenticação, contas e probes de quota | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |
 | IAPro-SDK | issues #3 | — | [S3] Compartilhar routing, troca segura de contas e continuidade de runtime | diagnóstico | Critérios e discussão coletados; confrontar implementação e testes antes de aceitar. |

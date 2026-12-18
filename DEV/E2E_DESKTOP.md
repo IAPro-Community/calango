@@ -75,3 +75,13 @@ queda do próprio Electron não apaga o diagnóstico quando `tracing.stop` falha
 - O provider é fake. A homologação com provider real é autorizada à parte, na #41.
 - O daemon tenta a atualização automática do Orquestrador Maestro ao iniciar. No perfil descartável ela falha e só deixa a linha `maestro automatic update failed` no log, sem afetar os testes.
 - O job `desktop-e2e` faz parte do `quality-gate` desde que a suíte ficou estável na CI.
+
+### Catálogo MCP local (#289)
+
+O cenário `catálogo MCP local é consultado somente após clicar e não chama ferramenta`
+registra um conector stdio descartável pela API, confirma que abrir Configurações
+não iniciou o processo, clica em Testar catálogo e exige a contagem de uma ferramenta.
+A fixture rejeita `tools/call`, responde ao ping e devolve `method not found` à
+negociação `server/discover`, permitindo o fallback oficial para `initialize`.
+Isso comprova consulta explícita sem execução de ferramenta; não é aceite de
+conector externo, OAuth ou sessão gráfica pessoal.

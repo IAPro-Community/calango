@@ -92,7 +92,7 @@ test('catálogo MCP local é consultado somente após clicar e não chama ferram
   const { page, api } = desktop;
   const audit = testInfo.outputPath('mcp-catalog-methods.txt');
   mkdirSync(path.dirname(audit), { recursive: true });
-  const name = 'Catálogo MCP E2E';
+  const name = 'catalogo-mcp-e2e';
   const fixture = 'fake-mcp-catalog.mjs';
   const settings = page.getByRole('button', { name: t('navSettings'), exact: true });
   await settings.click();

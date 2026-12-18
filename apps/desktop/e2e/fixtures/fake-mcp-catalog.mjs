@@ -34,8 +34,16 @@ for await (const line of createInterface({ input: process.stdin })) {
         },
       ],
     });
+  } else if (method === 'ping') {
+    reply(id, {});
+  } else if (method === 'server/discover') {
+    // The current client negotiates discovery first. This minimal fixture
+    // supports classic initialize, as permitted by the protocol fallback.
+    process.stdout.write(
+      `${JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32601, message: 'method not found' } })}\n`,
+    );
   } else {
-    record('unexpected-method');
+    record(`unexpected-method:${method}`);
     process.exit(2);
   }
 }
