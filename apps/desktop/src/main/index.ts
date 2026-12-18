@@ -420,7 +420,11 @@ function createWindow(): BrowserWindow {
       event.preventDefault();
     }
   });
-  void win.loadURL(`${APP_ORIGIN}/`);
+  void win.loadURL(`${APP_ORIGIN}/`).catch((error: unknown) => {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    const reason = typeof code === 'string' && /^ERR_[A-Z0-9_]{1,64}$/.test(code) ? code : 'unknown';
+    console.error(`Calango could not load the main renderer (${reason})`);
+  });
   return win;
 }
 
