@@ -58,6 +58,7 @@ const (
 	ErrCodeBudgetExceeded     = "budget_exceeded"
 	ErrCodeProviderError      = "provider_error"
 	ErrCodeHarnessSignedOut   = "harness_signed_out"
+	ErrCodeHarnessMissing     = "harness_not_installed"
 	ErrCodeModelNotSupported  = "model_not_supported"
 	ErrCodeStoreError         = "store_error"
 	ErrCodeNoProvider         = "no_provider"

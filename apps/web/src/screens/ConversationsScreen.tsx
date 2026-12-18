@@ -69,6 +69,7 @@ const RUN_ERROR_KEY: Record<string, MessageKey> = {
   budget_exceeded: 'webRunErrorBudgetExceeded',
   provider_error: 'webRunErrorProviderError',
   harness_signed_out: 'webRunErrorHarnessSignedOut',
+  harness_not_installed: 'runErrorHarnessNotInstalled',
   store_error: 'webRunErrorStoreError',
   no_provider: 'webRunErrorNoProvider',
   maestro_unavailable: 'webRunErrorMaestroUnavailable',
