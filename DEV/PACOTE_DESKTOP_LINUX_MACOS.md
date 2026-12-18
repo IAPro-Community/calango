@@ -2,7 +2,7 @@
 
 Pacotes do desktop Electron com o daemon `calango` embutido (issue #40, F1-T25b). O Linux gera `.deb` e AppImage x64, validados em contêiner limpo. O macOS tem o DMG configurado, mas **depende de credenciais Apple**: assinatura e notarização estão desligadas e nada para macOS foi gerado nem testado em Mac real.
 
-Nenhum pacote é assinado nem tem atualização automática. A CI não publica nenhum deles.
+Nenhum pacote é assinado nem tem atualização automática. A CI não publica nenhum deles em Releases.
 
 ## Linux
 
@@ -47,13 +47,24 @@ bash scripts/test-linux-package.sh <atual.deb> <anterior.deb>
 
 Sem `.deb` anterior, o script reempacota o atual com a versão `<versão>~anterior` para exercitar a atualização pelo dpkg. Em cada imagem ele:
 
-1. instala a versão anterior sem Recommends, sobe o daemon instalado como usuário comum (chave de cofre aleatória, pasta temporária) e para;
+1. instala a versão anterior sem Recommends, sobe o daemon instalado como usuário comum (chave de cofre aleatória, pasta temporária), cria um item sintético no cofre pela API e para;
 2. atualiza para o `.deb` atual e confere versão, arquivos, link em `/usr/bin`, `Exec` do `.desktop`, ausência de arquivo gravável por qualquer usuário, licenças integrais e `ldd` sem bibliotecas faltando;
-3. sobe o daemon sobre os dados da versão anterior: `/healthz` = `{"status":"ok"}`, `print-token` devolve o token e os logs não o contêm;
+3. sobe o daemon sobre os dados da versão anterior e o reinicia: o mesmo token autentica a consulta ao item do cofre, sem expor seu valor na API nem registrar segredos nos logs;
 4. abre o app instalado em Xvfb e confere que ele sobe `resources/bin/calango`, que `/healthz` responde e que `~/.config/Calango Desktop/logs/daemon.log` existe sem o token;
-5. faz `apt-get purge` e confere que `/opt/Calango`, o link, a alternativa, o `.desktop` e o ícone sumiram e que os dados do usuário ficaram.
+5. faz `apt-get purge` e confere que `/opt/Calango`, o link, a alternativa, o `.desktop` e o ícone sumiram e que o checksum da base do usuário não mudou.
 
-O job `desktop-linux-package` da CI roda `desktop:package:linux` e esse teste, sem enviar artefatos. Ele não entrou no `quality-gate`.
+O job `desktop-linux-package` roda o empacotamento e esse teste, extrai e verifica o AppImage e disponibiliza os dois pacotes temporariamente no artefato `calango-linux-interno-nao-assinado-x64` (Actions, 14 dias). O job não entrou no `quality-gate`.
+
+### Testar no Pop!_OS x64
+
+Nas Actions do commit escolhido, baixe o artefato de uma execução bem-sucedida. Descompacte e abra um terminal na pasta que contém os dois pacotes e o manifesto. Confira a integridade antes de instalar:
+
+```bash
+sha256sum --check SHA256SUMS
+sudo apt install ./Calango-*-linux-amd64.deb
+```
+
+Para testar a atualização, instale primeiro um pacote anterior validado, abra o menu **Calango Desktop**, crie dados descartáveis e instale o pacote novo por cima. Verifique se o app abre pela entrada de menu, se os dados continuam disponíveis e se uma operação que usa o cofre funciona no keyring da sessão. Registre versão do sistema, versão anterior e atual e resultados, sem anexar tokens ou dados pessoais. Instalação/atualização real no Pop!_OS e a integração com seu keyring não são comprovadas pelo contêiner.
 
 ## macOS (pendente de credenciais)
 
