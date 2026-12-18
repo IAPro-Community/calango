@@ -336,27 +336,30 @@ jobs:
       - name: Build the node image
         run: docker build -f deploy/Dockerfile.node -t calango/calango:ci .
       - name: Instalação limpa
-        run: sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
+        run: sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
       - name: Healthz pelo proxy, token e idempotência
         run: |
           c="sudo docker compose -f /opt/calango/docker-compose.yml"
-          curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          ca="$RUNNER_TEMP/calango-test-ca.crt"
+          $c exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > "$ca"
+          test -s "$ca"
+          curl -fsS --cacert "$ca" --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/healthz
           if curl -fsS --max-time 3 http://127.0.0.1:7317/healthz; then
             echo "::error::a porta do nó não deveria estar publicada"; exit 1
           fi
           key1=$(sudo sha256sum /opt/calango/secrets/vault.key)
           tok1=$($c exec -T calango calango print-token | sha256sum)
-          code=$(curl -s -k -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $($c exec -T calango calango print-token)" \
-            --resolve calango.test:443:127.0.0.1 https://calango.test/v1/devices)
+          code=$(curl -sS --cacert "$ca" -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $($c exec -T calango calango print-token)" \
+            --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/v1/devices)
           test "$code" = 200
-          sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
           test "$key1" = "$(sudo sha256sum /opt/calango/secrets/vault.key)"
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
           sudo sh deploy/install.sh --uninstall
           docker volume inspect calango_calango-data >/dev/null
-          sudo sh deploy/install.sh --image calango/calango:ci --no-pull
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --image calango/calango:ci --no-pull
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
-          curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          curl -fsS --cacert "$ca" --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/healthz
       - name: Logs em caso de falha
         if: failure()
         run: sudo docker compose -f /opt/calango/docker-compose.yml logs --no-color || true
