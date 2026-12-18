@@ -52,11 +52,19 @@ func (s *Store) MonthlyTokens(ctx context.Context, agentID string, from, to time
 // RecordUsage appends one usage row. The schema rejects a cost that does not
 // match its status (unknown cost must be NULL; known or estimated must not be).
 func (s *Store) RecordUsage(ctx context.Context, rec gateway.Record) error {
+	return insertUsage(ctx, s.db, rec)
+}
+
+type usageExecer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func insertUsage(ctx context.Context, db usageExecer, rec gateway.Record) error {
 	var cost any
 	if rec.CostMicros != nil {
 		cost = *rec.CostMicros
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := db.ExecContext(ctx, `
 		INSERT INTO usage (id, at, agent_id, routine_id, project_id, node_id, provider, model,
 			tokens_in, tokens_out, cost_micros, cost_status, pricing_version)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
