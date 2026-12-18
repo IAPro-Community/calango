@@ -1,6 +1,7 @@
 // Auditoria automatizada de acessibilidade (issue #48) nas telas do Electron com axe-core
 // (WCAG 2.0/2.1 A e AA), no tema escuro. Não substitui o teste com leitor de tela real
-// (NVDA, Narrador, VoiceOver, Orca), nem cobre `forced-colors` e zoom: esses seguem para revisão manual.
+// (NVDA, Narrador, VoiceOver, Orca). `forced-colors` emulado e zoom de 200% estão em a11y-display.spec.ts;
+// o alto contraste do Windows real segue para revisão manual.
 // O axe é injetado na página: o AxeBuilder do Playwright tenta abrir nova página, o que o Electron não suporta.
 import { readFileSync } from 'node:fs';
 import { expect, onboard, t, test } from './app';
