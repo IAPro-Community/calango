@@ -27,6 +27,12 @@ Agent tools via MCP, scoped per agent, with approval for anything that writes.
 - Anthropic direct and other non-Codex providers ignore the gateway in V1.
 - Live check still open: Codex 0.171 with `sandbox: workspace-write` reaching the loopback gateway and the `mcp_servers` keys. Needs owner authorisation for a model call.
 
+## Cadastro e diagnóstico na beta (#57)
+
+- **stdio:** instale o executável no mesmo computador em que o daemon Calango roda. Envie o executável como comando e cada argumento em seu próprio item; o daemon não abre um shell. O processo MCP usa apenas `PATH` e `HOME` do daemon, que podem diferir dos de um terminal interativo.
+- **HTTP:** informe o endpoint **MCP Streamable HTTP**, não a página de login, uma API REST genérica ou uma URL de SSE legado. Nesta beta não há configuração de credenciais ou OAuth no conector; não coloque tokens na URL ou nos argumentos e não desative a proteção do servidor. Para a homologação local, use um conector controlado em loopback.
+- O cadastro salva a configuração sem conectar. Consulte `GET /v1/connectors/{id}/tools` para verificar o catálogo antes de conceder acesso ao agente. Em resposta a `connector_unavailable` (502), verifique o transporte, se o servidor está em execução e se o **nó** consegue alcançá-lo. A mesma resposta pode indicar conexão ou catálogo indisponível; ela não confirma a causa. Um catálogo vazio que responde 200 não é falha de conexão.
+
 ## Diagnostic boundary
 
 Transport and protocol errors are returned as fixed categories (`connector unavailable` or `connector call failed; outcome may be unknown`). Raw upstream error bodies, endpoint URLs and command diagnostics are not forwarded by the tools service. Stdio stderr is discarded rather than inherited by the daemon. Successful tool content is still data returned to the authorized agent; this is not a general content-redaction or connector-credential storage implementation. Do not retry ambiguous writes automatically.
