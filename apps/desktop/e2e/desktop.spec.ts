@@ -1,6 +1,6 @@
 // Desktop E2E: the packaged-shape app (dist/) with the real daemon and the fake
 // Codex CLI. Each test gets a fresh profile, database and port.
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, FAKE_REPLY, fixturesDir, onboard, send, startConversation, t, test } from './app';
 
@@ -266,12 +266,22 @@ test('rotina é criada, pausada e retomada', async ({ desktop }) => {
 test('app reinicia o daemon depois de uma queda sem perder dados', async ({ desktop }) => {
   const { page } = desktop;
   await onboard(page);
+  const signedOut = path.join(desktop.fakeCodexHome, 'e2e-signed-out');
+  writeFileSync(signedOut, '');
+  await startConversation(page, 'Codex desconectado');
+  await send(page, 'Mensagem com Codex desconectado.');
+  await expect(page.locator('.run')).toContainText(t('runFailed'));
+  await expect(page.getByText(FAKE_REPLY, { exact: true })).toHaveCount(0);
+  expect(existsSync(path.join(desktop.fakeCodexHome, 'e2e-saw-signed-out-status'))).toBe(true);
+  expect(existsSync(path.join(desktop.fakeCodexHome, 'e2e-exec-while-signed-out'))).toBe(false);
+  unlinkSync(signedOut);
+
   const title = 'Conversa persistida antes da queda';
   const previous = 'Primeira mensagem, antes da reinicialização.';
   const next = 'Segunda mensagem, na mesma conversa.';
   await startConversation(page, title);
   await send(page, previous);
-  const reply = page.locator('.message').filter({ hasText: FAKE_REPLY });
+  const reply = page.locator('.message').filter({ has: page.getByText(FAKE_REPLY, { exact: true }) });
   await expect(reply).toHaveCount(1);
 
   const first = desktop.daemonPid();

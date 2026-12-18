@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Deterministic stand-in for the Codex CLI in the desktop E2E tests. It answers the
 // two commands the daemon runs (internal/harness/codex.go) and never reaches a model:
-//   codex login status         -> always signed in
+//   codex login status         -> signed in unless the test sets its local marker
 //   codex exec ... -o <file> - -> reads the prompt on stdin, writes a fixed reply
 // The last prompt line with an "[e2e:...]" marker picks the behaviour, so each test
 // uses its own conversation:
@@ -10,13 +10,21 @@
 //   contains "[e2e:tool]" -> calls the granted create_note tool through the turn's MCP
 //                            endpoint, waits for the approval and reports the result
 //   anything else         -> replies FAKE_REPLY
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 
 const FAKE_REPLY = 'Resposta determinística do provider fake.';
 
 const args = process.argv.slice(2);
+const home = process.env.CODEX_HOME;
+const signedOut = home !== undefined && existsSync(path.join(home, 'e2e-signed-out'));
 
 if (args[0] === 'login' && args[1] === 'status') {
+  if (signedOut && home !== undefined) {
+    writeFileSync(path.join(home, 'e2e-saw-signed-out-status'), '');
+    process.stderr.write('Not logged in\n');
+    process.exit(1);
+  }
   process.stdout.write('Logged in using ChatGPT (fake)\n');
   process.exit(0);
 }
@@ -24,6 +32,11 @@ if (args[0] === 'login' && args[1] === 'status') {
 if (args[0] !== 'exec') {
   process.stderr.write(`fake codex: unsupported command ${args[0] ?? '(none)'}\n`);
   process.exit(2);
+}
+
+if (signedOut && home !== undefined) {
+  writeFileSync(path.join(home, 'e2e-exec-while-signed-out'), '');
+  process.exit(1);
 }
 
 const useJson = args.includes('--json');

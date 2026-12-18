@@ -4,7 +4,7 @@
 // person's profile, keyring or a real provider.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test as base, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
@@ -27,6 +27,8 @@ export function t(key: MessageKey): string {
 export interface Desktop {
   app: ElectronApplication;
   page: Page;
+  /** Dedicated fake CLI home, never the operator’s. */
+  fakeCodexHome: string;
   /** Values that must never reach the renderer or the logs. */
   secrets: { vaultKey: string };
   /** stdout and stderr of the Electron process, the daemon's included. */
@@ -47,6 +49,8 @@ export const test = base.extend<{ desktop: Desktop }>({
     let closeFailure: { error: unknown } | undefined;
     try {
       profile = mkdtempSync(path.join(tmpdir(), 'calango-e2e-'));
+      const fakeCodexHome = path.join(profile, 'codex');
+      mkdirSync(fakeCodexHome, { mode: 0o700 });
       const vaultKey = randomBytes(32).toString('base64');
       let output = '';
 
@@ -60,7 +64,7 @@ export const test = base.extend<{ desktop: Desktop }>({
           XDG_CONFIG_HOME: path.join(profile, 'config'),
           XDG_DATA_HOME: path.join(profile, 'data'),
           XDG_CACHE_HOME: path.join(profile, 'cache'),
-          CODEX_HOME: path.join(profile, 'codex'),
+          CODEX_HOME: fakeCodexHome,
           CALANGO_ADDR: `127.0.0.1:${lease.port}`,
           CALANGO_DATA_DIR: path.join(profile, 'calango'),
           CALANGO_VAULT_KEY: vaultKey,
@@ -96,6 +100,7 @@ export const test = base.extend<{ desktop: Desktop }>({
         const desktop: Desktop = {
           app,
           page,
+          fakeCodexHome,
           secrets: { vaultKey },
           logs: () => output,
           api: async (method, route, body) => {
