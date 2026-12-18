@@ -108,7 +108,7 @@ func TestSessionEnvironmentHasNoSecrets(t *testing.T) {
 	m, _ := newTestManager(t, func(c *Config) { c.Env = nil }) // default: FilterEnv(os.Environ())
 	a := attach(t, m, create(t, m, "").ID)
 
-	write(t, a, "env; echo END-$((1+1))\n")
+	write(t, a, "command -p env; echo END-$((1+1))\n")
 	out := readUntil(t, a, `(?s)(.*)END-2`)[1]
 	if strings.Contains(out, "vault-canary-91") || strings.Contains(out, "token-canary-92") {
 		t.Fatalf("terminal environment leaks a secret:\n%s", out)

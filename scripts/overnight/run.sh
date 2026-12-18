@@ -41,7 +41,7 @@ inventory() {
 }
 verify() {
   for v in 1.23 1.25 1.26; do
-    step "sdk-$v" env PATH="$state/tools/$v/go/bin:$PATH" bash -ec 'cd "$1"; go version | grep -F "go$2."; go vet ./...; go test -count=1 ./...' _ "$sdk" "$v"
+    step "sdk-$v" /usr/bin/env PATH="$state/tools/$v/go/bin:$PATH" bash -ec 'cd "$1"; go version | grep -F "go$2."; go vet ./...; go test -count=1 ./...' _ "$sdk" "$v"
   done
   step sdk-race bash -ec 'cd "$1"; go test -race -count=1 ./...' _ "$sdk"
   step sdk-react bash -ec 'cd "$1/ui/react"; npm test; npm run typecheck; npm pack --dry-run' _ "$sdk"
