@@ -523,7 +523,11 @@ function AgentForm({
   const [maestroEnabled, setMaestroEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [models, setModels] = useState<ProviderModel[]>([]);
+  const [catalog, setCatalog] = useState<{
+    accountId: string;
+    client: ScreenProps['client'];
+    models: ProviderModel[];
+  } | null>(null);
 
   useEffect(() => {
     if (accountId === '' && accounts[0]) {
@@ -531,12 +535,19 @@ function AgentForm({
     }
   }, [accountId, accounts]);
   const selectedAccount = accounts.find((account) => account.id === accountId);
+  const catalogReady = catalog !== null && catalog.accountId === accountId && catalog.client === client;
+  const models = catalogReady ? catalog.models : [];
+  const canSubmit =
+    selectedAccount !== undefined &&
+    catalogReady &&
+    model.trim() !== '' &&
+    (models.length === 0 || models.some((entry) => entry.id === model));
 
   // The catalog is the provider CLI's own list. An empty answer keeps the free
   // field so accounts without a catalog (or an offline probe) still work.
   useEffect(() => {
     let active = true;
-    setModels([]);
+    setModel('');
     if (!accountId) {
       return () => {
         active = false;
@@ -546,12 +557,13 @@ function AgentForm({
       .listProviderModels(accountId)
       .then((list) => {
         if (active) {
-          setModels(list);
+          setCatalog({ accountId, client, models: list });
+          setModel(list.length === 1 ? (list[0]?.id ?? '') : '');
         }
       })
       .catch(() => {
         if (active) {
-          setModels([]);
+          setCatalog({ accountId, client, models: [] });
         }
       });
     return () => {
@@ -559,14 +571,9 @@ function AgentForm({
     };
   }, [accountId, client]);
 
-  useEffect(() => {
-    if (models.length > 0 && !models.some((entry) => entry.id === model)) {
-      setModel(models[0]?.id ?? '');
-    }
-  }, [models, model]);
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || !canSubmit) return;
     setBusy(true);
     setFormError(null);
     try {
@@ -608,7 +615,15 @@ function AgentForm({
         <Textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={3} />
       </Field>
       <Field label={t('agentProviderAccount')}>
-        <Select value={accountId} onChange={(event) => setAccountId(event.target.value)} required>
+        <Select
+          value={accountId}
+          onChange={(event) => {
+            setModel('');
+            setCatalog(null);
+            setAccountId(event.target.value);
+          }}
+          required
+        >
           <option value="" disabled>
             —
           </option>
@@ -622,6 +637,9 @@ function AgentForm({
       {models.length > 0 ? (
         <Field label={t('agentModel')}>
           <Select value={model} onChange={(event) => setModel(event.target.value)} required>
+            <option value="" disabled>
+              —
+            </option>
             {models.map((entry) => (
               <option key={entry.id} value={entry.id}>
                 {entry.label || entry.id}
@@ -631,7 +649,7 @@ function AgentForm({
         </Field>
       ) : (
         <Field label={t('agentModel')} hint={t('agentModelManual')}>
-          <Input value={model} onChange={(event) => setModel(event.target.value)} required />
+          <Input value={model} onChange={(event) => setModel(event.target.value)} disabled={!catalogReady} required />
         </Field>
       )}
       <Field label={t('agentTokenLimit')}>
@@ -678,7 +696,7 @@ function AgentForm({
           {formError}
         </p>
       )}
-      <Button type="submit" disabled={busy}>
+      <Button type="submit" disabled={busy || !canSubmit}>
         {t('agentCreate')}
       </Button>
     </form>

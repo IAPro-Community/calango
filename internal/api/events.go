@@ -70,7 +70,7 @@ func (h *handler) streamEvents(w http.ResponseWriter, r *http.Request) {
 		if !h.webSessions.active(sess) {
 			return false
 		}
-		device, err := h.devices.CheckToken(r.Context(), sess.token)
+		device, err := h.devices.CheckTokenForOwner(r.Context(), h.ownerID, sess.token)
 		if err != nil || device.ID != sess.deviceID || !device.Scope.Allows(core.PermRead) {
 			h.webSessions.removeByKey(sess.digest)
 			return false

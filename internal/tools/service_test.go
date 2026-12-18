@@ -24,6 +24,12 @@ const owner = "owner"
 // remoteServer is a small MCP server with one read-only tool and one write tool.
 func remoteServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	ts := httptest.NewServer(remoteHandler())
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+func remoteHandler() http.Handler {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "notes", Version: "1"}, nil)
 	schema := map[string]any{"type": "object"}
 	srv.AddTool(&mcp.Tool{
@@ -36,10 +42,7 @@ func remoteServer(t *testing.T) *httptest.Server {
 		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "created " + string(req.Params.Arguments)}}}, nil
 		})
-	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
-	ts := httptest.NewServer(h)
-	t.Cleanup(ts.Close)
-	return ts
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
 }
 
 type fixture struct {

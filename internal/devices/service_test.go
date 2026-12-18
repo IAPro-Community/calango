@@ -234,3 +234,43 @@ func TestRevokePlatformRevokesOnlyActiveDevicesOfThatPlatform(t *testing.T) {
 		t.Fatalf("phone was revoked too: %v", err)
 	}
 }
+
+func TestCheckTokenForOwnerDoesNotTouchDevice(t *testing.T) {
+	clock := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	svc := newTestService(t, &clock)
+	ctx := context.Background()
+	paired, err := svc.Pair(ctx, issueCode(t, svc, core.ScopeFull), "Browser", "web")
+	if err != nil {
+		t.Fatalf("pair: %v", err)
+	}
+	before, err := svc.AuthenticateForOwner(ctx, testOwner, paired.Token)
+	if err != nil {
+		t.Fatalf("authenticate: %v", err)
+	}
+	clock = clock.Add(time.Minute)
+	checked, err := svc.CheckTokenForOwner(ctx, testOwner, paired.Token)
+	if err != nil {
+		t.Fatalf("check token: %v", err)
+	}
+	if checked.ID != paired.DeviceID || !checked.LastSeenAt.Equal(before.LastSeenAt) {
+		t.Fatal("read-only token check changed recorded activity")
+	}
+	for _, owner := range []string{"", "foreign-owner"} {
+		if _, err := svc.CheckTokenForOwner(ctx, owner, paired.Token); !errors.Is(err, core.ErrUnauthorized) {
+			t.Fatalf("check with owner %q: err = %v, want ErrUnauthorized", owner, err)
+		}
+	}
+	persisted, err := svc.repo.DeviceByDigest(ctx, checked.TokenDigest)
+	if err != nil {
+		t.Fatalf("reload device: %v", err)
+	}
+	if !persisted.LastSeenAt.Equal(before.LastSeenAt) {
+		t.Fatal("token checks persisted new activity")
+	}
+	if err := svc.Revoke(ctx, testOwner, testActor, paired.DeviceID); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	if _, err := svc.CheckTokenForOwner(ctx, testOwner, paired.Token); !errors.Is(err, core.ErrUnauthorized) {
+		t.Fatalf("revoked token: err = %v, want ErrUnauthorized", err)
+	}
+}

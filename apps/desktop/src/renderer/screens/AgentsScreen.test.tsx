@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { anAccount, anAgent, fakeClient, tr } from '../test/fakes';
@@ -106,7 +106,9 @@ describe('AgentsScreen', () => {
     render(<AgentsScreen client={client} t={t} />);
     await user.type(await screen.findByLabelText(t('agentName')), 'Bia');
     await user.type(screen.getByLabelText(t('agentRole')), 'revisão');
-    await user.type(screen.getByLabelText(t('agentModel'), { exact: false }), 'gpt-fake');
+    const model = screen.getByLabelText(t('agentModel'), { exact: false });
+    await waitFor(() => expect(model).toBeEnabled());
+    await user.type(model, 'gpt-fake');
     await user.selectOptions(screen.getByLabelText(t('agentApprovalLevel')), 'always');
     await user.click(screen.getByRole('button', { name: t('agentCreate') }));
 
@@ -122,6 +124,61 @@ describe('AgentsScreen', () => {
     expect(await screen.findByText('Bia')).toBeInTheDocument();
     expect(screen.getByText(`revisão · ${t('agentStatusActive')}`)).toBeInTheDocument();
     expect(screen.getByLabelText(t('agentName'))).toHaveValue('');
+  });
+
+  it('exige escolha explícita no catálogo de vários modelos e não a reaproveita em outra conta', async () => {
+    const user = userEvent.setup();
+    const accounts = [anAccount(), anAccount({ id: 'acc-2', key: 'codex/work', label: 'work' })];
+    const client = fakeClient({
+      listAgents: async () => [],
+      listProviderAccounts: async () => accounts,
+      listProviderModels: async () => [
+        { id: 'review', label: 'Codex Auto Review' },
+        { id: 'chat', label: 'Chat' },
+      ],
+      createAgent: async () => anAgent(),
+    });
+    render(<AgentsScreen client={client} t={t} />);
+    await user.type(await screen.findByLabelText(t('agentName')), 'Bia');
+    await screen.findByRole('option', { name: 'Codex Auto Review' });
+    const create = screen.getByRole('button', { name: t('agentCreate') });
+    const modelPicker = () => screen.getByRole('combobox', { name: t('agentModel') });
+    expect(modelPicker()).toHaveValue('');
+    expect(create).toBeDisabled();
+    fireEvent.submit(create.closest('form') as HTMLFormElement);
+    expect(client.createAgent).not.toHaveBeenCalled();
+    await user.selectOptions(modelPicker(), 'chat');
+    expect(create).toBeEnabled();
+    await user.selectOptions(screen.getByLabelText(t('agentProviderAccount')), 'acc-2');
+    await screen.findByRole('option', { name: 'Codex Auto Review' });
+    expect(modelPicker()).toHaveValue('');
+    expect(create).toBeDisabled();
+    await user.selectOptions(modelPicker(), 'chat');
+    await user.click(create);
+    expect(client.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ providers: [{ account_id: 'acc-2', model: 'chat' }] }),
+    );
+  });
+
+  it('ignora um catálogo atrasado da conta anterior e aceita a opção única da atual', async () => {
+    const user = userEvent.setup();
+    const accounts = [anAccount(), anAccount({ id: 'acc-2', key: 'codex/work', label: 'work' })];
+    let resolveOld: (value: { id: string; label: string }[]) => void = () => {};
+    const oldCatalog = new Promise<{ id: string; label: string }[]>((resolve) => {
+      resolveOld = resolve;
+    });
+    const client = fakeClient({
+      listAgents: async () => [],
+      listProviderAccounts: async () => accounts,
+      listProviderModels: async (id) => (id === 'acc-1' ? oldCatalog : [{ id: 'chat', label: 'Fresh model' }]),
+    });
+    render(<AgentsScreen client={client} t={t} />);
+    await waitFor(() => expect(client.listProviderModels).toHaveBeenCalledWith('acc-1'));
+    await user.selectOptions(screen.getByLabelText(t('agentProviderAccount')), 'acc-2');
+    await screen.findByRole('option', { name: 'Fresh model' });
+    await act(async () => resolveOld([{ id: 'old', label: 'Old model' }]));
+    expect(screen.getByRole('combobox', { name: t('agentModel') })).toHaveValue('chat');
+    expect(screen.queryByRole('option', { name: 'Old model' })).not.toBeInTheDocument();
   });
 
   it('liga o Maestro de um agente Codex', async () => {
