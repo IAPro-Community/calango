@@ -72,6 +72,19 @@ describe('ConversationsScreen', () => {
     expect(screen.queryByRole('button', { name: t('actionStop') })).not.toBeInTheDocument();
   });
 
+  it('explica quando o nó não encontra o Codex CLI', async () => {
+    const user = userEvent.setup();
+    setup({
+      sendMessage: async () => ({ message: aMessage({ id: 'msg-3' }), run: aRun() }),
+      getRun: async () => aRun({ status: 'failed', error_code: 'harness_not_installed' }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Planejamento' }));
+    await user.type(screen.getByPlaceholderText(t('conversationPlaceholder')), 'Oi');
+    await user.click(screen.getByRole('button', { name: t('actionSend') }));
+    expect(await screen.findByText(t('runErrorHarnessNotInstalled'))).toBeInTheDocument();
+    expect(screen.queryByText('harness_not_installed')).not.toBeInTheDocument();
+  });
+
   it('reenvia com a mesma chave depois de uma falha', async () => {
     const user = userEvent.setup();
     const client = setup({ sendMessage: async () => Promise.reject(new Error('rede caiu')) });

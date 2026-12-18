@@ -489,6 +489,7 @@
   "webRunErrorBudgetExceeded": "Orçamento do agente esgotado",
   "webRunErrorProviderError": "Falha do provedor",
   "webRunErrorHarnessSignedOut": "Sessão do agente expirada",
+  "runErrorHarnessNotInstalled": "O nó que executa este agente não encontrou o Codex CLI. Verifique se ele está instalado e disponível no PATH desse nó.",
   "webRunErrorStoreError": "Falha ao guardar a execução",
   "webRunErrorNoProvider": "Nenhum provedor configurado",
   "webRunErrorMaestroUnavailable": "Maestro indisponível",
