@@ -6,7 +6,21 @@ FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod ./
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/calango ./cmd/calango
+# Chave pública de licença da release (#75), base64 de 32 bytes (Ed25519). Vazia = build de
+# desenvolvimento, que lê CALANGO_LICENSE_PUBLIC_KEY em tempo de execução. Malformada interrompe o build.
+# É uma chave pública: a privada nunca entra aqui. As duas variantes (minimal e maestro) saem deste estágio.
+ARG CALANGO_LICENSE_PUBLIC_KEY_EMBED=""
+RUN set -eu; \
+    ldflags="-s -w"; \
+    if [ -n "$CALANGO_LICENSE_PUBLIC_KEY_EMBED" ]; then \
+      if ! printf '%s' "$CALANGO_LICENSE_PUBLIC_KEY_EMBED" | grep -Eq '^[A-Za-z0-9+/]{43}=$' \
+        || [ "$(printf '%s' "$CALANGO_LICENSE_PUBLIC_KEY_EMBED" | base64 -d | wc -c)" -ne 32 ]; then \
+        echo "CALANGO_LICENSE_PUBLIC_KEY_EMBED: deve ser a chave publica Ed25519 em base64 padrao (32 bytes)" >&2; \
+        exit 1; \
+      fi; \
+      ldflags="$ldflags -X calango/internal/license.embeddedPublicKey=$CALANGO_LICENSE_PUBLIC_KEY_EMBED"; \
+    fi; \
+    CGO_ENABLED=0 go build -trimpath -ldflags="$ldflags" -o /out/calango ./cmd/calango
 # distroless/static-debian12:nonroot uses UID/GID 65532.
 RUN mkdir -p /out/data && chown 65532:65532 /out/data
 
