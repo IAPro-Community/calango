@@ -67,13 +67,29 @@ func (c *proofClock) Set(at time.Time) {
 // proofProvider is the fake model: it streams two chunks and reports tokens.
 type proofProvider struct {
 	calls atomic.Int64
+	// failNext makes the next N calls fail before any output; failed counts them.
+	failNext atomic.Int64
+	failed   atomic.Int64
 }
+
+// failNextCalls arms the fake to fail the next n calls with a transient error.
+func (p *proofProvider) failNextCalls(n int64) { p.failNext.Store(n) }
 
 func (p *proofProvider) Name() string { return core.ProviderKeyOf("anthropic", "default") }
 
 func (p *proofProvider) Complete(ctx context.Context, _ gateway.Request, stream func(gateway.Chunk)) (gateway.Usage, error) {
 	if err := ctx.Err(); err != nil {
 		return gateway.Usage{}, err
+	}
+	for {
+		left := p.failNext.Load()
+		if left <= 0 {
+			break
+		}
+		if p.failNext.CompareAndSwap(left, left-1) {
+			p.failed.Add(1)
+			return gateway.Usage{}, errors.New("provedor de teste indisponível")
+		}
 	}
 	p.calls.Add(1)
 	if stream != nil {
