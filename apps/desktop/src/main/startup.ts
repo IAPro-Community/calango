@@ -1,4 +1,5 @@
-import { access, mkdir, unlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { mkdir, open, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export function linuxAutostartCommand(
@@ -45,8 +46,34 @@ export function linuxAutostartEntry(executable: string, args: readonly string[])
 
 export async function linuxAutostartEnabled(filePath: string): Promise<boolean> {
   try {
-    await access(filePath);
-    return true;
+    const file = await open(filePath, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const limit = 64 * 1024;
+      const stats = await file.stat();
+      // An autostart entry is a small text file; don't wait on a pipe or read an unbounded file.
+      if (!stats.isFile() || stats.size > limit) return false;
+      const buffer = Buffer.alloc(limit + 1);
+      let offset = 0;
+      while (offset < buffer.length) {
+        const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      if (offset > limit) return false;
+
+      let inDesktopEntry = false;
+      for (const raw of buffer.toString('utf8', 0, offset).split('\n')) {
+        const line = raw.trim();
+        if (line.startsWith('[') && line.endsWith(']')) {
+          inDesktopEntry = line === '[Desktop Entry]';
+        } else if (inDesktopEntry && /^Hidden[ \t]*=[ \t]*true$/.test(line)) {
+          return false;
+        }
+      }
+      return true;
+    } finally {
+      await file.close();
+    }
   } catch (error) {
     if (isMissingFile(error)) return false;
     throw error;
