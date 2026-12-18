@@ -53,7 +53,7 @@ Outros pontos:
 
 ## Quem acessa o nó
 
-- O processo `calango` do desktop escuta só em `127.0.0.1`. A API aceita o token local ou um token de dispositivo pareado, e o navegador só é aceito com a origem do próprio app. O cliente Web, quando compilado e ligado, é servido pelo próprio daemon em `/web/`, na mesma origem: depois do pareamento a sessão vive num cookie `HttpOnly`, e ela termina quando o nó reinicia.
+- O processo `calango` do desktop escuta só em `127.0.0.1`. A API aceita o token local ou um token de dispositivo pareado, e o navegador só é aceito com a origem do próprio app. O cliente Web, quando compilado e ligado, é servido pelo próprio daemon em `/web/`, na mesma origem: depois do pareamento a sessão vive num cookie `HttpOnly`, e ela termina quando o nó reinicia, após 2 horas sem uso ou 12 horas no total.
 - Cada dispositivo pareado tem escopo próprio e pode ser revogado ([Pareamento](pareamento.md)).
 - Num VPS, o acesso de fora deve passar por TLS ([Calango no VPS](vps.md)).
 

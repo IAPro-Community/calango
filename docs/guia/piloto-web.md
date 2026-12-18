@@ -4,7 +4,7 @@ Este guia descreve o **candidato** do piloto v0.2.0, ainda sujeito a #31, #175 e
 
 ## Primeira jornada
 1. Abra o link e use o código de pareamento; informe um nome para seu navegador.
-2. Em **Hoje**, crie a rotina **Planejar meu dia** com o agente preparado pela equipe. Escreva pendências não sensíveis, escolha o horário e use **Executar agora**: a execução entra na fila e o plano aparece no histórico em até 30 segundos.
+2. Em **Hoje**, crie a rotina **Planejar meu dia** com o agente preparado pela equipe. Escreva pendências não sensíveis, escolha o horário e use **Executar agora**: a execução entra na fila e começa em até 30 segundos; o plano aparece no histórico quando a resposta termina.
 3. Leia a resposta e confira o histórico. Se quiser, pause/retome a rotina. A tela indica o fuso horário do nó.
 4. Em **Conversas**, peça um trabalho pequeno e confira a resposta. Para desenvolvimento, solicite análise ou revisão de um material de teste autorizado; não use produção nem espere worktree/PR automático nesta versão.
 5. Em **Aprovações**, revise ação, alvo e argumentos antes de decidir. Uma decisão aprovada não significa ação concluída; procure o recibo. A tela **Hoje** mostra no topo o bloco **Aguardando decisão** com o que está pendente.
