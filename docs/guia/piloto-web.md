@@ -4,12 +4,12 @@ Este guia descreve o **candidato** do piloto v0.2.0, ainda sujeito a #31, #175 e
 
 ## Primeira jornada
 1. Abra o link e use o código de pareamento; informe um nome para seu navegador.
-2. Na Home, configure **Planejar meu dia** com o agente preparado pela equipe. Escreva pendências não sensíveis, escolha horário e execute agora.
+2. Em **Hoje**, crie a rotina **Planejar meu dia** com o agente preparado pela equipe. Escreva pendências não sensíveis, escolha o horário e use **Executar agora**: a execução entra na fila e o plano aparece no histórico em até 30 segundos.
 3. Leia a resposta e confira o histórico. Se quiser, pause/retome a rotina. A tela indica o fuso horário do nó.
 4. Em **Conversas**, peça um trabalho pequeno e confira a resposta. Para desenvolvimento, solicite análise ou revisão de um material de teste autorizado; não use produção nem espere worktree/PR automático nesta versão.
-5. Em **Aprovações**, revise ação, alvo e argumentos antes de decidir. Uma decisão aprovada não significa ação concluída; procure o recibo. A Home mostra a contagem de intervenções pendentes no candidato.
-6. Confira uso e custo: real, estimado e desconhecido são diferentes. Desconhecido não significa grátis.
-7. Ao terminar, saia da sessão. Se o nó reiniciar, solicite novo pareamento. Em caso de erro, não envie repetidamente a mesma ação sensível; fale com a equipe.
+5. Em **Aprovações**, revise ação, alvo e argumentos antes de decidir. Uma decisão aprovada não significa ação concluída; procure o recibo. A tela **Hoje** mostra no topo o bloco **Aguardando decisão** com o que está pendente.
+6. Confira uso e custo: **Custo calculado**, **Custo estimado** e **Registros com custo desconhecido** são diferentes. Desconhecido não significa grátis.
+7. Ao terminar, use **Sair**. Se o nó reiniciar, a sessão termina: solicite novo pareamento. Em caso de erro, não envie repetidamente a mesma ação sensível; fale com a equipe.
 
 ## Exemplos de pedidos
 - “Organize estas três pendências por prioridade, indique a próxima ação e o que depende de mim.”

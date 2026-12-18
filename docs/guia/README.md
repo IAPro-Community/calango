@@ -30,11 +30,11 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 | Aplicativo de celular | fase 2 |
 | Desktop conectado a um nó remoto, execução PC/VPS | fase 3 |
 | Terminal, preview, browser interno e importação de skills | fundações integradas; controle por agente e ADE completo ainda pendentes |
-| Web pessoal | candidato #214 com conversa, rotina, aprovações e E2E; integração e homologação pendentes |
+| Web pessoal | integrado na `develop` (#214): conversa, rotina diária, aprovações e E2E com provider fake; o cliente só entra no binário depois de `npm run web:build`; TLS, provider real e piloto de sete dias pendentes |
 | Canais e computer use | fases futuras; não são recursos do piloto |
 
 ## Como este guia é mantido
 
-- Os comandos originais foram executados no Linux em 25/11/2026, sobre `develop` em `5a11c81`. As atualizações deste guia refletem código e evidências integradas posteriores; não substituem uma nova execução dos comandos, nem a homologação Windows/macOS.
+- Os comandos originais foram executados no Linux em 25/11/2026, sobre `develop` em `5a11c81`. Em 18/12/2026, sobre `develop` em `ea97d78`, os comandos de pareamento, token, VPS (imagem, chave, volume, recriação do contêiner), Maestro e piloto Web foram executados de novo num ambiente local limpo, com provider fake. Ficaram sem nova execução: o app desktop com tela (`desktop:start`), Windows e macOS, o instalador `deploy/install.sh` e o acesso por TLS.
 - A cada milestone, quem fechar a milestone revisa a tabela acima e as seções "Fases futuras" de cada página.
 - Detalhes de engenharia ficam em [`DEV/`](../../DEV/INDEX.md). Este guia aponta para lá em vez de repetir.

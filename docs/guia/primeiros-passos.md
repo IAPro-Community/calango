@@ -29,7 +29,10 @@ npm run desktop:start
 > [!NOTE]
 > Executado no Linux. No Windows e no macOS os mesmos comandos devem funcionar, mas não foram executados para este guia. O instalador Windows está em validação interna; quando sair, este passo muda.
 
-Se o app não abrir e o terminal mostrar `OS keyring unavailable`, desbloqueie o cofre do sistema e tente de novo. O Calango não guarda segredos em texto puro; sem cofre, ele não sobe.
+Se o app não abrir e o terminal mostrar `OS keyring unavailable`, desbloqueie o cofre do sistema e tente de novo. O Calango não guarda segredos em texto puro; sem cofre, ele não sobe. Num Linux sem chaveiro (servidor, contêiner), defina a chave do cofre por `CALANGO_VAULT_KEY` ou `CALANGO_VAULT_KEY_FILE`, como em [Calango no VPS](vps.md).
+
+> [!NOTE]
+> `desktop:build` não compila o cliente Web. Para o daemon servir `/web/` no navegador, rode `npm run web:build` e depois recompile o daemon (`npm run build:daemon -w apps/desktop`). Sem isso, `/web/` mostra só a mensagem "Cliente Web não compilado".
 
 ### Conectar um modelo
 
@@ -51,7 +54,7 @@ As contas são gerenciadas na tela **Agentes**.
 
 ### Outras telas
 
-- **Rotinas:** pedidos que o agente roda sozinho, por agenda cron (por exemplo `0 8 * * 1-5`) ou por intervalo (`1h`). Dá para pausar, retomar e rodar uma vez na hora.
+- **Rotinas:** pedidos que o agente roda sozinho, por agenda cron (por exemplo `0 8 * * 1-5`) ou por intervalo (`1h`). Na tela do app dá para criar, pausar e retomar. Rodar uma vez na hora não tem botão no desktop: use `POST /v1/routines/{id}/run` ou o botão **Executar agora** do [Piloto Web](piloto-web.md). A execução entra na fila e começa no próximo ciclo do agendador, em até 30 segundos.
 - **Uso e custos:** tokens e custo agrupados por agente, rotina ou modelo. Quando o preço do modelo não é conhecido, a linha aparece como custo desconhecido.
 - **Auditoria:** verifica a cadeia de registros (cada entrada depende da anterior) e exporta em JSONL ou CSV.
 - **Configurações:** contas, cofre de segredos, Orquestrador Maestro ([página própria](maestro.md)) e **Iniciar com o sistema**, que vem desligado.
