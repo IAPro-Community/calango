@@ -21,7 +21,8 @@ Dentro dela:
 |---|---|
 | `calango.db` | banco SQLite: agentes, conversas e mensagens, execuções, rotinas, memórias, aprovações, uso, dispositivos, auditoria e o cofre (criptografado) |
 | `accounts/` | uma pasta `CODEX_HOME` para cada conta Codex extra, com o login dela |
-| `maestro/` | versões instaladas do Maestro e o login do Codex de cada uma |
+| `maestro/` | versões instaladas do Maestro (`versions/<versão>`) e o perfil de login do Codex do Maestro (`.codex`), um só para todas as versões |
+| `skills/` | índice e cópias das skills que você importou |
 | `workspace/` | pasta de trabalho dos agentes |
 
 A pasta é criada só para o seu usuário. O conteúdo é privado: conversas, memórias e arquivos de trabalho.
@@ -52,7 +53,7 @@ Outros pontos:
 
 ## Quem acessa o nó
 
-- O processo `calango` do desktop escuta só em `127.0.0.1`. A API aceita o token local ou um token de dispositivo pareado, e o navegador só é aceito com a origem do próprio app.
+- O processo `calango` do desktop escuta só em `127.0.0.1`. A API aceita o token local ou um token de dispositivo pareado, e o navegador só é aceito com a origem do próprio app. O cliente Web, quando compilado e ligado, é servido pelo próprio daemon em `/web/`, na mesma origem: depois do pareamento a sessão vive num cookie `HttpOnly`, e ela termina quando o nó reinicia, após 2 horas sem uso ou 12 horas no total.
 - Cada dispositivo pareado tem escopo próprio e pode ser revogado ([Pareamento](pareamento.md)).
 - Num VPS, o acesso de fora deve passar por TLS ([Calango no VPS](vps.md)).
 

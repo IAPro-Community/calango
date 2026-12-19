@@ -44,6 +44,15 @@ less install.sh
 sudo sh install.sh --domain calango.example.com --version vX.Y.Z
 ```
 
+Both image variants include the Web client when built through the release workflow. The
+VPS installer leaves it disabled by default. For an authorized pilot instance, add
+`--enable-web` to the install command and open `https://<domain>/web/` through Caddy.
+Reinstalling without a Web flag retains the setting; `--disable-web` returns to API-only
+without deleting data. The installer checks the Web asset via local HTTPS; a healthy daemon
+alone is not evidence that Web is serving. `--tls-internal` is for tests/private networks, not
+a public pilot with a browser-trusted certificate. Do not map different participants to the
+same node; this flag does not create isolated pilot instances.
+
 By default the installer uses the `maestro` image variant (`ghcr.io/iapro-community/calango:X.Y.Z-maestro`), which carries Node.js and npm so the Orquestrador Maestro installs and updates itself as `SPECS/modules/maestro.md` promises. `--variant minimal` uses `X.Y.Z` instead, without Node.js; see "Image variants" below.
 
 Piping also works (`curl -fsSL …/install.sh | sudo sh -s -- --domain … --version …`); the whole script runs inside `main`, so a truncated download executes nothing. Fetch the script from the same tag as the image.

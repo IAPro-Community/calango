@@ -24,6 +24,13 @@ de cada Electron. Não se deve chamar o Playwright diretamente. A porta do catá
 20000 + o número do display virtual; suítes simultâneas não compartilham o catálogo.
 A CI usa a mesma entrada pública. As capturas não substituem aceite visual humano.
 
+O wrapper resolve `env` pelo caminho padrão do sistema (`command -p env`), evitando
+um script homônimo no PATH que retorne sucesso sem iniciar a suíte. O servidor do
+catálogo não observa arquivos durante E2E: o código é um snapshot fixo, sem hot reload.
+No desenvolvimento normal, apenas saídas de pacote e artefatos E2E ficam fora do watcher.
+Isso evita consumir watchers com árvores Electron extraídas; não altera sandbox, CSP
+ou comportamento do aplicativo compilado.
+
 ## Isolamento
 
 Cada teste recebe um ambiente novo, criado pela fixture `apps/desktop/e2e/app.ts`:
@@ -59,9 +66,22 @@ Cada teste recebe um ambiente novo, criado pela fixture `apps/desktop/e2e/app.ts
 
 Só falhas guardam evidência em `apps/desktop/e2e-results/`: trace do Playwright (`trace.zip`), screenshot e o log do processo Electron (inclui a saída do daemon). Na CI esses arquivos sobem como artefato `desktop-e2e-falhas` por 7 dias. Todos os dados desses arquivos são fake. Para abrir um trace: `npx playwright show-trace <arquivo>`.
 
+O log também é gravado como `electron.log` antes de encerrar o tracing. Assim uma
+queda do próprio Electron não apaga o diagnóstico quando `tracing.stop` falha.
+
 ## Limitações
 
 - Só Linux. A fixture acha o processo do daemon com `pgrep`, e o wrapper `codex` é um script shell. A matriz nativa completa fica para a #120, e o instalador Windows tem smoke próprio na #116.
 - O provider é fake. A homologação com provider real é autorizada à parte, na #41.
 - O daemon tenta a atualização automática do Orquestrador Maestro ao iniciar. No perfil descartável ela falha e só deixa a linha `maestro automatic update failed` no log, sem afetar os testes.
 - O job `desktop-e2e` faz parte do `quality-gate` desde que a suíte ficou estável na CI.
+
+### Catálogo MCP local (#289)
+
+O cenário `catálogo MCP local é consultado somente após clicar e não chama ferramenta`
+registra um conector stdio descartável pela API, confirma que abrir Configurações
+não iniciou o processo, clica em Testar catálogo e exige a contagem de uma ferramenta.
+A fixture rejeita `tools/call`, responde ao ping e devolve `method not found` à
+negociação `server/discover`, permitindo o fallback oficial para `initialize`.
+Isso comprova consulta explícita sem execução de ferramenta; não é aceite de
+conector externo, OAuth ou sessão gráfica pessoal.

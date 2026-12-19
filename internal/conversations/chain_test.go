@@ -127,8 +127,12 @@ func TestChainStopsOnUsageIDFailure(t *testing.T) {
 		return "", errors.New("usage id failure")
 	})
 	run := sendAndWait(t, e, "k-ledger-id", core.RunFailed)
-	if len(primary.Prompts()) != 0 || len(backup.Prompts()) != 0 || len(attempts(t, e, run.ID)) != 1 {
+	steps := attempts(t, e, run.ID)
+	if len(primary.Prompts()) != 0 || len(backup.Prompts()) != 0 || len(steps) != 1 {
 		t.Fatal("ledger ID failure must prevent dispatch and fallback")
+	}
+	if run.ErrorCode != core.ErrCodeStoreError || steps[0]["error_code"] != core.ErrCodeStoreError {
+		t.Fatal("accounting failure must not be reported as provider failure")
 	}
 }
 

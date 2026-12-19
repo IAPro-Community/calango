@@ -12,7 +12,7 @@ if ! command -v flock >/dev/null; then
 fi
 runtime=$(mktemp -d)
 trap 'rm -rf -- "$runtime"' EXIT
-env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY XDG_RUNTIME_DIR="$runtime" \
+command -p env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY XDG_RUNTIME_DIR="$runtime" \
   XDG_SESSION_TYPE=x11 ELECTRON_OZONE_PLATFORM_HINT=x11 \
   xvfb-run -a --server-args="-screen 0 1440x900x24 -nolisten tcp" \
   bash -c 'export CALANGO_E2E_VIRTUAL_DISPLAY="$DISPLAY"; exec npm exec --offline -- playwright test "$@"' _ "$@"

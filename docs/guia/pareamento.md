@@ -17,7 +17,7 @@ O pareamento já existe na API do nó e o desktop tem uma tela de dispositivos: 
 |---|---|
 | `full` | tudo, inclusive gerar códigos e gerenciar dispositivos |
 | `approve_only` | listar e decidir aprovações |
-| `read` | ler agentes e memórias |
+| `read` | consultar dados do nó, como agentes, memórias, conversas e rotinas, sem alterar nada; não vê aprovações nem dispositivos, mas exporta a auditoria, que registra pedidos e decisões |
 
 ### Passo a passo (nó local, Linux)
 
@@ -60,7 +60,7 @@ Depois de revogado, o dispositivo recebe `401` na próxima chamada. Um código j
 
 ### Trocar o token local
 
-`POST /v1/auth/rotate-token` troca o token local na hora; o antigo para de funcionar. O novo aparece só na resposta. Se ela se perder, ninguém tem token e não há rota que o devolva: o acesso precisa ser restaurado à mão no nó.
+`POST /v1/auth/rotate-token` troca o token local na hora; o antigo para de funcionar e todo cliente que o usava precisa do novo. A resposta mostra o novo token uma vez. Se ela se perder, rode `calango print-token` na máquina do nó: o comando imprime o token vigente (o app desktop e o `docker exec` do [VPS](vps.md) usam o mesmo caminho).
 
 ## Fases futuras
 

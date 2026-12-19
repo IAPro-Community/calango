@@ -31,7 +31,7 @@ O comando compila `bin/linux-x64/calango` (`scripts/build-daemon.mjs`: `CGO_ENAB
 
 Pacote `calango-desktop`, licença `AGPL-3.0`. Dependências: as padrão do electron-builder mais `libgbm1` e `libasound2t64 | libasound2 (>= 1.0.17)`. Sem as duas o Electron 45 não abre em instalação sem Recommends; sem a versão na ALSA, o apt do Ubuntu 24.04 escolhe `liboss4-salsa-asound2` e o app quebra com `undefined symbol: snd_device_name_get_hint`. Os dois problemas apareceram no teste em contêiner.
 
-O AppImage leva o mesmo conteúdo em `resources/` (conferido com `--appimage-extract` + `verify-desktop-package.mjs`). O `.desktop` do AppImage usa `--no-sandbox`, padrão do electron-builder.
+O AppImage leva o mesmo conteúdo em `resources/` (conferido com `--appimage-extract` + `verify-desktop-package.mjs`). O launcher versionado `apps/desktop/scripts/AppRun` e `appImage.executableArgs: []` removem o padrão do electron-builder que acrescentava `--no-sandbox`. O launcher preserva os argumentos e o código de saída do Electron, sem desativar silenciosamente o sandbox quando namespaces de usuário não estiverem disponíveis. Nesse caso a abertura deve falhar; usar o `.deb` com o sandbox configurado pelo sistema, nunca contornar a falha com uma flag de bypass.
 
 ### Gate de licenças
 
