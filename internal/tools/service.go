@@ -42,6 +42,9 @@ type Service struct {
 
 	mu       sync.Mutex
 	sessions map[string]*mcp.ClientSession
+
+	// Diagnostics are serialized independently of the live agent sessions.
+	probeMu sync.Mutex
 }
 
 // NewService builds the service.

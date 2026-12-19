@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
-const { mkdtemp, readFile, rm } = require('node:fs/promises');
+const { execFileSync } = require('node:child_process');
+const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { test } = require('node:test');
 const os = require('node:os');
 const path = require('node:path');
@@ -64,4 +65,32 @@ test('Linux AppImage autostart saves the persistent launcher instead of the temp
     executable: mountedExecutable,
     args: [appPath],
   });
+});
+
+test('Linux autostart respects Hidden in the main group and can re-enable', async (context) => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'calango-hidden-'));
+  context.after(() => rm(home, { recursive: true, force: true }));
+  const filePath = path.join(home, 'calango.desktop');
+  await writeFile(filePath, '[Desktop Entry]\r\nHidden = true\r\n[Desktop Action A]\r\nHidden=false\r\n');
+  assert.equal(await linuxAutostartEnabled(filePath), false);
+  await setLinuxAutostart(filePath, true, '/opt/Calango', []);
+  assert.equal(await linuxAutostartEnabled(filePath), true);
+  await writeFile(filePath, '[Desktop Entry]\n#Hidden=true\nHidden=false\n[Desktop Action A]\nHidden=true\n');
+  assert.equal(await linuxAutostartEnabled(filePath), true);
+});
+
+test('Linux autostart ignores entries that are too large', async (context) => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'calango-large-entry-'));
+  context.after(() => rm(home, { recursive: true, force: true }));
+  const filePath = path.join(home, 'calango.desktop');
+  await writeFile(filePath, Buffer.alloc(64 * 1024 + 1));
+  assert.equal(await linuxAutostartEnabled(filePath), false);
+});
+
+test('Linux autostart does not block on special files', { skip: process.platform !== 'linux' }, async (context) => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'calango-special-entry-'));
+  context.after(() => rm(home, { recursive: true, force: true }));
+  const filePath = path.join(home, 'calango.desktop');
+  execFileSync('mkfifo', [filePath]);
+  assert.equal(await linuxAutostartEnabled(filePath), false);
 });
