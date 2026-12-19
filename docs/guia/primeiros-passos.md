@@ -38,8 +38,8 @@ Se o app não abrir e o terminal mostrar `OS keyring unavailable`, desbloqueie o
 
 Na primeira abertura aparece **Configure seu primeiro agente**. Clique em **Conectar um modelo** e escolha o tipo de conta:
 
-- **Codex:** usa o login do Codex já feito neste computador. Para uma segunda conta Codex, o app mostra o comando de login com uma pasta própria (`CODEX_HOME=... codex login`).
-- **Anthropic:** cole a chave. Ela vai para o cofre e nunca volta para a tela.
+- **Codex:** a primeira conta reutiliza o login local do Codex CLI. No terminal do mesmo usuário do sistema que abre o Calango, rode `codex login status` para conferir o login sem enviar mensagem a um modelo. Se não estiver conectado, rode `codex login`. Se o Calango não encontrar o executável ao abrir pelo menu, confira se o Codex está no `PATH` da sessão gráfica, que pode ser diferente do terminal. Depois de ajustar o `PATH`, reabra o Calango. Para uma segunda conta, siga o comando mostrado no app (`CODEX_HOME=... codex login`), que usa uma pasta própria.
+- **Anthropic:** cole a **Chave da API Anthropic**. Ela vai para o cofre e nunca volta para a tela. O login ou a assinatura do Claude Code não substitui a chave da API nessa integração.
 
 As contas são gerenciadas na tela **Agentes**.
 
