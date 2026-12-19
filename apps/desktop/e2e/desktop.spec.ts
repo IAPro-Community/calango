@@ -115,7 +115,7 @@ test('catálogo MCP local é consultado somente após clicar e não chama ferram
 
   await row.getByRole('button', { name: t('settingsConnectorTest'), exact: true }).click();
   await expect(row.getByText(t('settingsConnectorToolCount').replace('{count}', '1'), { exact: true })).toBeVisible();
-  expect(readFileSync(audit, 'utf8')).toBe('spawn\ninitialize\ntools/list\n');
+  expect(readFileSync(audit, 'utf8')).toBe('spawn\nserver/discover\ninitialize\ntools/list\n');
 });
 
 test('escrita por conector espera aprovação e segue depois de aprovada', async ({ desktop }, testInfo) => {
