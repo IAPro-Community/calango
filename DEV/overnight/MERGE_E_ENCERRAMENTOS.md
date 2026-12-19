@@ -1,11 +1,11 @@
 # Promoção e elegibilidade de encerramento
 
-Validação iniciada em 19/12/2026 UTC, após solicitação explícita de merge nos dois projetos e de análise do que pode ser fechado. Este registro não é autorização para fechamento em massa, aceite humano, publicação de release ou bypass de proteção.
+Validação iniciada em 19/12/2026 UTC, após solicitação explícita de merge nos dois projetos e de análise do que pode ser fechado. Posteriormente, o mantenedor delegou a decisão e a execução dos encerramentos comprovados. Isso não autoriza simular aceite humano, publicar release ou contornar proteção.
 
 ## Estado comprovado da promoção
 
 - **IAPro-SDK:** PR [#43](https://github.com/IAPro-Community/IAPro-SDK/pull/43) merged em `main`, commit `e70a3f4f471419e09950404458aa4053cfbffdf8`. A árvore é idêntica ao candidato `d5fa437`. CI do PR e CodeQL passaram antes do merge; [CI da main](https://github.com/IAPro-Community/IAPro-SDK/actions/runs/50429409722) passou depois. Vet e test-race Go1.26 completos também passaram numa worktree isolada do commit de merge.
-- **Calango:** promoção deve seguir integração → develop → main. Develop exige PR squash e gates `quality-gate`/`ci-nativa-gate`; main exige PR com merge commit, os mesmos gates estritos e uma aprovação humana independente após o último push. Essa aprovação não pode ser substituída por análise de IA, autorização genérica, acesso admin ou aprovação do próprio PR.
+- **Calango:** #320 integrado na develop `5fb7348bd154a141de02b80dabaaae2a7b4ace99`, com gates e31/31 E2Es aprovados. Promoção #321 aberta; última consulta exige revisão humana independente, ainda ausente. Main exige merge commit, gates estritos e aprovação após o último push. Essa aprovação não pode ser substituída por análise de IA, autorização genérica ou acesso admin.
 - A develop avançou para `0c29185` pelo PR #294 e depois para `0a11399` pelo PR #319, ambos integrados pelo mantenedor. A reconciliação preserva a carga realmente instalada, o workflow oficial linux-reinstall e a auditoria completa server/discover/initialize/tools/list da fixture MCP, sem sobrepor trabalho recente.
 - Os artefatos homologáveis anteriores continuam identificados por `29446d2` em [RESULTADO.md](RESULTADO.md). Não foram renomeados como se tivessem sido compilados de um SHA posterior. O bloqueio de sandbox AppImage e os limites de hardware/keyring/provider real continuam válidos.
 
@@ -22,9 +22,9 @@ Os PRs [Calango #294](https://github.com/IAPro-Community/calango/pull/294) e [#3
 
 | PR | Elegibilidade | Evidência e ressalva |
 |---|---|---|
-| #32 | Fechável como **absorvido por #43** | Catálogo source-aware integrado em524667f e presente na main e70a3f4; testes de identidade/fonte/TTL/visibilidade e matriz passaram. Não fecha #13/#15/#16 nem prova catálogo de conta real. |
-| #33 | Fechável como **absorvido por #43** | Runtime experimental1ab3dc7/b444001 presente na main; parser/subprocesso/cancelamento/verificador terminal testados. Conformance real, resume, isolamento/configuração do servidor e ativação no consumidor não foram aceitos. |
-| #41 | Fechável como **absorvido por #43** | Correção argv3797c89/7dda228 presente na main, com regressões e race. Preserva argumentos após `--`; não amplia #40 nem troca pin por si só. |
+| #32 | **Encerrado como absorvido por #43** | Catálogo source-aware integrado em524667f e presente na main e70a3f4; testes de identidade/fonte/TTL/visibilidade e matriz passaram. Não fecha #13/#15/#16 nem prova catálogo de conta real. |
+| #33 | **Encerrado como absorvido por #43** | Runtime experimental1ab3dc7/b444001 presente na main; parser/subprocesso/cancelamento/verificador terminal testados. Conformance real, resume, isolamento/configuração do servidor e ativação no consumidor não foram aceitos. |
+| #41 | **Encerrado como absorvido por #43** | Correção argv3797c89/7dda228 presente na main, com regressões e race. Preserva argumentos após `--`; não amplia #40 nem troca pin por si só. |
 | #34 | **Manter aberto/bloqueado**, não fundir | Gate #36 e paridade Nexus não satisfeitos; stack remoto não foi absorvida nem ativada. |
 | #35 | **Manter aberto/bloqueado**, não fundir | Depende de #24/#36 e transporte aprovado. UI compartilhada não é prova de integração dos consumidores. |
 | #37 | **Manter aberto** | O próprio documento declara amostra incompleta. Não é auditoria integral de paridade e não autoriza fechar #36. |
@@ -33,7 +33,7 @@ O encerramento por substituição dos três primeiros PRs não registra uma revi
 
 ## PRs do Calango
 
-As condições abaixo distinguem código presente na branch de trabalho de código efetivamente absorvido pela develop. Antes de encerrar como absorvido, conferir o merge do PR de integração e seus gates; não apenas o head `integration/overnight-linux`.
+O #320 absorveu os recortes abaixo na develop `5fb7348`. Antes dos encerramentos, os15 heads elegíveis Calango/SDK foram comparados ao snapshot anteriormente analisado: nenhum havia mudado. Não houve merge dos heads originais, exclusão de branches ou encerramento automático de epics.
 
 | PRs | Destino possível | Critério para encerrar e o que não significa |
 |---|---|---|
@@ -54,15 +54,43 @@ As condições abaixo distinguem código presente na branch de trabalho de códi
 | #295, #296, #311 | **Manter como propostas** | ADE-deploy, mídia e senha admin VPS exigem decisões/contratos próprios. Uma proposta documental não é implementação ou autorização externa. |
 | #310 | **Manter aberto/fora do candidato** | Workflow de release/chave de licença não autorizado nesta missão. Nenhuma tag ou release foi publicada. |
 
+### Encerramentos efetivamente executados
+
+- **Nesta execução, absorção/substituição:** SDK #32/#33/#41; Calango #269/#270/#277/#282/#306/#313/#262/#252/#275 —12 PRs, com comentário individual e branch preservada.
+- **Já encerrados ao efetuar a operação:** Calango #307/#308/#309. Não foram encerrados novamente nem contados entre os12.
+- **Arquivamento administrativo, sem merge:** Calango #300/#301/#302/#304/#316/#317/#322/#323/#324 —9 PRs. Não representam novas funcionalidades nem aceites físicos.
+- #274 continua como registro histórico: não foi arquivado sem decisão específica sobre preservação desse registro.
+
+### Diagnósticos Linux consolidados
+
+| PR arquivado | Resultado observado | Limite da evidência |
+|---|---|---|
+| #322 | [Job50443947242](https://github.com/IAPro-Community/calango/actions/runs/50443947242/job/155646518248): PASS nominal de create/reload/delete no Secret Service descartável Ubuntu24.04. | Não é sessão pessoal, pacote instalado ou aceite físico Pop!_OS. |
+| #323 | [Job50444383020](https://github.com/IAPro-Community/calango/actions/runs/50444383020/job/155647919816): PASS na recuperação do token do daemon empacotado e dos metadados do marcador após reinício. | Não prova decriptação do valor do marcador, reinício da sessão gráfica ou aceite físico Pop!_OS. |
+| #324 | [Job50499204489](https://github.com/IAPro-Community/calango/actions/runs/50499204489/job/155818562770): FUSE disponível, user namespace indisponível, exit78. | AppImage não executada; runner inelegível, não regressão do Calango. Sem alteração de política ou desativação do sandbox. |
+
+O #325 é independente: seu smoke NSIS de reinstalação da mesma versão passou; o CI geral inicialmente falhou no carregamento do Electron, com `markResourceTiming`/Undici e `ERR_UNEXPECTED`. A reexecução do [CI50511587132](https://github.com/IAPro-Community/calango/actions/runs/50511587132) passou sem alterar código, testes ou timeout, mas o [CI do head sincronizado](https://github.com/IAPro-Community/calango/actions/runs/50539734398/job/155944611289) reproduziu a mesma falha,30/31 aprovados. Não integrar enquanto o gate estiver vermelho. Não transformar reinstalação da mesma versão em prova de upgrade, assinatura ou aceite físico Windows.
+
+### Bootstrap #327: correção da ordem de inicialização
+
+- Prova original preservada: [job155856859420](https://github.com/IAPro-Community/calango/actions/runs/50511587132/job/155856859420), artefato `desktop-e2e-falhas`17318679726. Janela branca, `app://calango/` falha antes de Agents; erro interno Undici ao acessar `performance.markResourceTiming`.
+- No runtime exato Electron45.4.1/Node24.22.3/Undici7.30.2, `protocol.handle` constrói Headers no callback nativo antes do handler; a inicialização lazy do Undici lê esse global. Isso localiza a fronteira, mas não prova por que o global ficou indefinido naquele processo.
+- Baseline isolada, sem patch:20 boots frios do onboarding passaram em73.53s; o cenário original isolado passou em6.31s.
+- Suíte completa com `--retries=0 --repeat-each=3 --max-failures=1`:66 testes passaram,1 falhou e26 não executaram em762.21s. As duas primeiras repetições31/31 passaram; a terceira falhou no catálogo por `ERR_CONNECTION_REFUSED` do servidor Vite, não pelo erro Undici. Não apresentar essa execução como93/93 verde nem como reprodução da causa original.
+- Uma primeira tentativa local sem `web:build` produziu timeout distinto e não foi usada como prova do Undici. O build Web e Desktop completos foram refeitos pelo executor preparado antes das evidências acima.
+- Após a segunda reprodução em CI, o bootstrap passou a capturar o construtor real `Response` no contexto principal antes do registro do protocolo e a usá-lo nos quatro caminhos do handler. Isso remove a inicialização lazy de Undici do primeiro callback nativo, sem mutação de globais, polyfill, exceção adicional, retry, aumento de timeout ou alteração de sandbox/CSP. A causa interna de o global estar indefinido no processo original não é atestada como diagnóstico completo do Electron.
+- Com a mudança: suíte original31/31 passou em353.90s; onboarding e nova regressão do protocolo passaram40/40 em106.56s, sempre sem retries. A regressão percorre o protocolo nativo real: HTML200 com CSP, arquivo ausente/host inválido404 e caminho fora da raiz403. Não é mock do handler nem uma segunda cópia do teste de onboarding.
+- O CI do commit efetivamente publicado e a decisão de integração são registrados no PR #328. Não reutilizar o verde anterior do PR documental como prova da mudança de runtime. O aceite técnico da correção não substitui homologação física Linux.
+
 ## Issues: o que pode ser considerado para aceite
 
 A classificação individual dos116 itens de issue permanece em [STATUS.md](STATUS.md). A análise de PR acima não converte os estados `diagnóstico` ou `equivalente comprovado` em aceite integral de issue.
 
 | Issue | Resultado da validação de fechamento |
 |---|---|
-| SDK #17 | **Candidata técnica a aceite:** CI Go1.25, contratos, publicação de revisão consumível e coordenação com Calango #193 comprovados. O SDK mantém mínimo Go1.23 por contrato e compatibilidade1.25; não declarar alteração de `go.mod` para1.25. Registrar essa distinção no aceite antes de fechar. |
-| Calango #255 | **Candidata após gates e aceite:** wrapper Xvfb, ambiente isolado, guards e31/31 sem retries foram exercitados. Registrar no PR os comandos/durações, XDG_RUNTIME_DIR e porta dedicada; aguardar CI do conjunto efetivamente integrado. Não usar somente os antigos greens de #272/#273 ou o falso verde causado por env. |
-| Calango #47 | **Não fechar ainda:** comandos/guias foram corrigidos e exercitados, mas a issue exige aceite humano do guia. A correção #308 não substitui esse aceite. |
+| SDK #17 | **Encerrada por aceite técnico delegado:** Go1.25 tratado como baseline de compatibilidade, mantendo mínimo Go1.23 exigido pelo contrato do SDK. Vet e test-race da main e70a3f4 foram novamente executados com Go1.25.14:30 pacotes aprovados,1 sem testes,51.44s incluindo download. Sem dependência MCP adicionada sem uso; Calango #193 já aceito. |
+| Calango #255 | **Já encerrada pelo mantenedor:** issue registra develop5fb7348, job E2E31/31 em4,5min, guards negativos e verificação do display no processo principal. Não foi reaberta nem contada como encerramento desta execução. Capturas não substituem aceite visual humano. |
+| Calango #47 | **Não fechar ainda:** comandos/guias foram corrigidos; o esclarecimento Codex/Anthropic do #326 foi integrado na developf6e4846 com gates aprovados. Isso não substitui a revisão humana do guia exigida pela issue. |
 | Calango #289 | **Não fechar:** checklist exige Pop!_OS com conector controlado; Ubuntu/Debian/Xvfb não atendem esse item. #319 é apenas prova automatizada do recorte. |
 | Calango #285, #40, #62, #63 | **Não fechar:** hardware/sessão/keyring/instalação física e, conforme o item, outra plataforma ou restore entre esquemas distintos não comprovados. AppImage possui bloqueio real, não teste dispensado. |
 | Calango #48, #175 | **Não fechar:** Figma, leitor de tela e plataformas reais continuam sem aceite; alto contraste emulado não substitui esses critérios. |
@@ -75,6 +103,6 @@ Calango #193 foi consultada e já está CLOSED, com aceite anterior registrado p
 
 ## Operação autorizada e trilha de auditoria
 
-O pedido atual foi **validar** o que pode ser fechado. Portanto, não houve fechamento remoto em massa, edição de checklist para fingir aceite, comentário atribuído a humano ou exclusão de branches. PR merged por operação real é diferente de PR que só pode ser encerrado como substituído.
+Após o levantamento, o mantenedor pediu decisão e implementação autônomas. Foram executados os encerramentos individualizados acima e o aceite técnico SDK #17; sem edição de checklist para fingir aceite, comentário atribuído a humano ou exclusão de branches. PR merged por operação real continua diferente de PR encerrado como substituído ou diagnóstico arquivado.
 
 As evidências finais da promoção, números dos PRs de integração/promoção, SHAs e eventuais bloqueios são registrados nos próprios PRs e no checkpoint local `.overnight/checkpoint.md`, sem alterar retroativamente os resultados e os checksums de [RESULTADO.md](RESULTADO.md).
