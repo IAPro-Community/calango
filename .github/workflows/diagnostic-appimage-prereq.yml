@@ -1,0 +1,52 @@
+name: Diagnóstico descartável / pré-requisitos AppImage
+
+on:
+  push:
+    branches: [diagnostic/appimage-prereq]
+    paths: [.github/workflows/diagnostic-appimage-prereq.yml]
+
+permissions: {}
+
+jobs:
+  prereq:
+    if: github.repository == 'IAPro-Community/calango' && github.ref == 'refs/heads/diagnostic/appimage-prereq'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verificar usuário comum e pré-requisitos sem alterar o host
+        shell: bash
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          if [[ "$ID" != ubuntu || "$VERSION_ID" != 26.04 || "$RUNNER_ARCH" != X64 || "$(id -u)" == 0 ]]; then
+            echo appimage-host-mismatch
+            exit 78
+          fi
+          rc=0
+          if python3 - <<'PY'
+          import os
+          import stat
+          try:
+              if not stat.S_ISCHR(os.stat('/dev/fuse').st_mode):
+                  raise OSError()
+              fd = os.open('/dev/fuse', os.O_RDWR | os.O_CLOEXEC)
+              os.close(fd)
+          except OSError:
+              raise SystemExit(1)
+          PY
+          then
+            echo appimage-fuse-open-ok
+          else
+            echo appimage-fuse-unavailable
+            rc=78
+          fi
+          if timeout 3s unshare --user --map-root-user /usr/bin/true >/dev/null 2>&1; then
+            echo appimage-userns-ok
+          else
+            echo appimage-userns-unavailable
+            rc=78
+          fi
+          if [[ "$rc" == 0 ]]; then
+            echo appimage-prereq-only-ok
+          fi
+          exit "$rc"
