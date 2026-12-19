@@ -1,0 +1,45 @@
+name: Disposable diagnostic / packaged Linux keyring restart
+on:
+  push:
+    branches: [diagnostic/packaged-linux-keyring-restart]
+    paths:
+      - .github/workflows/diagnostic-packaged-linux-keyring-restart.yml
+      - scripts/smoke-packaged-linux-keyring.sh
+      - scripts/packaged-linux-keyring-smoke.py
+permissions: {}
+jobs:
+  packaged-keyring:
+    if: github.repository == 'IAPro-Community/calango' && github.ref == 'refs/heads/diagnostic/packaged-linux-keyring-restart'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install standard Ubuntu Secret Service and D-Bus packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y dbus-daemon libglib2.0-bin gnome-keyring openssl
+      - name: Fetch the pinned official candidate
+        env:
+          ARTIFACT_TOKEN: ${{ github.token }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          target="$RUNNER_TEMP/calango-keyring-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 -- "$target"
+          printf 'header = "Authorization: Bearer %s"\n' "$ARTIFACT_TOKEN" |
+            curl --config - --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --max-time 95 --max-filesize 260000000 --output "$target/candidate.zip" \
+              https://api.github.com/repos/IAPro-Community/calango/actions/artifacts/17286750883/zip
+      - name: Exercise the daemon twice in one private keyring session
+        env:
+          CALANGO_RUN_PACKAGED_KEYRING_SMOKE: '1'
+        run: bash scripts/smoke-packaged-linux-keyring.sh "$RUNNER_TEMP/calango-keyring-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/candidate.zip"
+      - name: Clean up the ephemeral candidate archive
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/calango-keyring-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/candidate.zip"
