@@ -98,6 +98,30 @@ jobs:
         run: go test -race ./internal/conversations -run '^Test(SteerQueuedRunStopsItAndQueuesGuidedContinuation|SteerRunningRunInterruptsAndContinuesWithPartialOutput|AgentQueuedRunsResumeInFIFOOrderAcrossDMs|CancelingQueuedAgentRunDoesNotStarveNext)$' -count=20 -timeout 5m
       - run: go test ./... -count=1
       - run: go test -race ./... -count=1 -timeout 5m
+      - name: Validar backup offline entre binários Linux (#63)
+        timeout-minutes: 5
+        run: |
+          previous_ref=49f70e70b439269e413a3481cd7becf56fab5ced
+          work="$(mktemp -d "$RUNNER_TEMP/calango-backup.XXXXXX")"
+          cleanup() {
+            status=$?
+            if [[ -d "$work/previous-source" ]]; then
+              git worktree remove "$work/previous-source" || status=1
+            fi
+            rm -rf -- "$work" || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          git fetch --no-tags --depth=1 origin "$previous_ref"
+          git worktree add --detach "$work/previous-source" "$previous_ref"
+          CGO_ENABLED=0 GOWORK=off GOFLAGS=-mod=readonly \
+            go -C "$work/previous-source" build -o "$work/previous" ./cmd/calango
+          CGO_ENABLED=0 GOWORK=off GOFLAGS=-mod=readonly \
+            go build -o "$work/current" ./cmd/calango
+          npm run backup:restore:test -- \
+            --previous-binary "$work/previous" \
+            --current-binary "$work/current" \
+            --summary "$GITHUB_STEP_SUMMARY"
       - run: test -z "$(gofmt -l cmd internal)"
 
   cross-build:
