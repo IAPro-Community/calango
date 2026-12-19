@@ -2,7 +2,7 @@
 
 ## Scope and safety
 
-The `CALANGO_DATA_DIR` contains `calango.db`, provider account homes, Maestro installations/configuration and workspace files. It contains private conversations and other user data. Back it up only to encrypted, access-controlled storage.
+The `CALANGO_DATA_DIR` contains `calango.db`, provider account homes, Maestro installations/configuration, imported skills (`skills/`) and workspace files. It contains private conversations and other user data. Back it up only to encrypted, access-controlled storage.
 
 **Stop the Calango desktop app and daemon before copying or restoring.** SQLite uses WAL; copying a live data directory can omit committed writes. This runbook uses an offline whole-directory snapshot. Keep the archive outside the data directory.
 
@@ -67,3 +67,7 @@ tar -C "$DATA_DIR" -xf "$BACKUP"
 ## Verification boundary
 
 `internal/store/backup_restore_test.go` creates a database at the previous migration version, snapshots it while closed, applies the pending migration, restores the snapshot, and verifies the record survives when the current binary reapplies that migration. It does **not** execute a previous released binary or validate a real OS keyring backup. Those platform-specific rollback checks remain release gates.
+
+### Encrypted vault snapshot fixture
+
+`TestOfflineVaultSnapshotRestoreAndRewrap` exercises the SQLite store and the vault service together: an offline snapshot containing a synthetic encrypted value, restoration into a separate directory, rejection of an incorrect historical key, rewrap to the current key, reopening without the historical key, audit-chain verification and a check for plaintext in the closed database files. This is a regression test with synthetic in-memory master keys, not a claim of native OS keyring recovery or cross-release binary compatibility. The previous-release binary and native keyring remain manual acceptance gates (#63).

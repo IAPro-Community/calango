@@ -17,6 +17,10 @@ import (
 	"strings"
 
 	"calango/internal/gateway"
+
+	"github.com/IAPro-Community/IAPro-SDK/classifier"
+	"github.com/IAPro-Community/IAPro-SDK/model"
+	"github.com/IAPro-Community/IAPro-SDK/providers"
 )
 
 const (
@@ -79,6 +83,9 @@ func NewAccount(secrets Secrets, keyName, baseURL string) (*Provider, error) {
 // Name implements gateway.Provider.
 func (p *Provider) Name() string { return Name }
 
+// MayHaveSideEffects declares the direct text adapter has no tool execution.
+func (p *Provider) MayHaveSideEffects() bool { return false }
+
 type messagesRequest struct {
 	Model     string    `json:"model"`
 	MaxTokens int64     `json:"max_tokens"`
@@ -92,8 +99,8 @@ type message struct {
 }
 
 type usage struct {
-	InputTokens  int64 `json:"input_tokens"`
-	OutputTokens int64 `json:"output_tokens"`
+	InputTokens  *int64 `json:"input_tokens"`
+	OutputTokens *int64 `json:"output_tokens"`
 }
 
 // event is the subset of Messages streaming events Calango reads.
@@ -152,7 +159,7 @@ func (p *Provider) Complete(ctx context.Context, req gateway.Request, stream fun
 	if resp.StatusCode != http.StatusOK {
 		return gateway.Usage{}, httpError(resp)
 	}
-	return readStream(resp.Body, stream)
+	return readStream(resp.Body, req, stream)
 }
 
 // httpError describes a non-200 answer without echoing headers or the request.
@@ -166,7 +173,8 @@ func httpError(resp *http.Response) error {
 	if json.Unmarshal(raw, &env) == nil && env.Error != nil {
 		err = fmt.Errorf("anthropic: HTTP %d %s: %s", resp.StatusCode, env.Error.Type, env.Error.Message)
 	}
-	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError {
+	switch classifier.HTTPStatus(resp.StatusCode) {
+	case model.FailureRateLimit, model.FailureProvider:
 		return fmt.Errorf("%w: %w", gateway.ErrUnavailable, err)
 	}
 	return err
@@ -174,12 +182,29 @@ func httpError(resp *http.Response) error {
 
 // readStream parses the SSE body. Only `data:` lines carry JSON; the `event:`
 // line repeats the type inside the JSON, so it is ignored.
-func readStream(body io.Reader, stream func(gateway.Chunk)) (gateway.Usage, error) {
+func readStream(body io.Reader, req gateway.Request, stream func(gateway.Chunk)) (gateway.Usage, error) {
 	var (
-		in, out       int64
-		sawStop       bool
-		sawIn, sawOut bool
+		counter     providers.UsageCounter
+		sawStop     bool
+		sawFinalOut bool
 	)
+	result := func(complete bool) gateway.Usage {
+		var measured providers.RunResult
+		counter.Fill(&measured)
+		var input, output int64
+		if measured.InputTokens != nil {
+			input = *measured.InputTokens
+		} else {
+			input = int64((len(req.Prompt) + 3) / 4)
+		}
+		if measured.OutputTokens != nil {
+			output = *measured.OutputTokens
+		}
+		if !complete || !sawFinalOut {
+			output = max(output, req.MaxOutputTokens)
+		}
+		return gateway.Usage{TokensIn: input, TokensOut: output, Estimated: !(complete && measured.InputTokens != nil && sawFinalOut)}
+	}
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 64<<10), maxLine)
 	for scanner.Scan() {
@@ -189,16 +214,18 @@ func readStream(body io.Reader, stream func(gateway.Chunk)) (gateway.Usage, erro
 		}
 		var ev event
 		if err := json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))), &ev); err != nil {
-			return gateway.Usage{TokensIn: in, TokensOut: out}, fmt.Errorf("anthropic: malformed stream event: %w", err)
+			return result(false), fmt.Errorf("anthropic: malformed stream event: %w", err)
 		}
 		switch ev.Type {
 		case "message_start":
 			if ev.Message != nil {
-				if ev.Message.Usage.InputTokens > 0 {
-					in, sawIn = ev.Message.Usage.InputTokens, true
+				if ev.Message.Usage.InputTokens != nil && *ev.Message.Usage.InputTokens >= 0 {
+					// Usage is cumulative: a repeated or out-of-order event
+					// never lowers the measured count.
+					counter.Input(*ev.Message.Usage.InputTokens)
 				}
-				if ev.Message.Usage.OutputTokens > 0 {
-					out, sawOut = ev.Message.Usage.OutputTokens, true
+				if ev.Message.Usage.OutputTokens != nil && *ev.Message.Usage.OutputTokens >= 0 {
+					counter.Output(*ev.Message.Usage.OutputTokens)
 				}
 			}
 		case "content_block_delta":
@@ -208,30 +235,31 @@ func readStream(body io.Reader, stream func(gateway.Chunk)) (gateway.Usage, erro
 		case "message_delta":
 			// output_tokens here is cumulative for the whole message.
 			if ev.Usage != nil {
-				if ev.Usage.InputTokens > 0 {
-					in, sawIn = ev.Usage.InputTokens, true
+				if ev.Usage.InputTokens != nil && *ev.Usage.InputTokens >= 0 {
+					counter.Input(*ev.Usage.InputTokens)
 				}
-				if ev.Usage.OutputTokens > 0 {
-					out, sawOut = ev.Usage.OutputTokens, true
+				if ev.Usage.OutputTokens != nil && *ev.Usage.OutputTokens >= 0 {
+					counter.Output(*ev.Usage.OutputTokens)
+					sawFinalOut = true
 				}
 			}
 		case "message_stop":
 			sawStop = true
 		case "error":
 			if ev.Error != nil {
-				return gateway.Usage{TokensIn: in, TokensOut: out}, fmt.Errorf("%w: anthropic: stream error %s: %s", gateway.ErrUnavailable, ev.Error.Type, ev.Error.Message)
+				return result(false), fmt.Errorf("%w: anthropic: stream error %s: %s", gateway.ErrUnavailable, ev.Error.Type, ev.Error.Message)
 			}
-			return gateway.Usage{TokensIn: in, TokensOut: out}, fmt.Errorf("%w: anthropic: stream error", gateway.ErrUnavailable)
+			return result(false), fmt.Errorf("%w: anthropic: stream error", gateway.ErrUnavailable)
 		}
 		if sawStop {
 			break
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return gateway.Usage{TokensIn: in, TokensOut: out}, fmt.Errorf("%w: anthropic: read stream: %w", gateway.ErrUnavailable, err)
+		return result(false), fmt.Errorf("%w: anthropic: read stream: %w", gateway.ErrUnavailable, err)
 	}
 	if !sawStop {
-		return gateway.Usage{TokensIn: in, TokensOut: out}, fmt.Errorf("%w: anthropic: stream ended before message_stop", gateway.ErrUnavailable)
+		return result(false), fmt.Errorf("%w: anthropic: stream ended before message_stop", gateway.ErrUnavailable)
 	}
-	return gateway.Usage{TokensIn: in, TokensOut: out, Estimated: !(sawIn && sawOut)}, nil
+	return result(true), nil
 }

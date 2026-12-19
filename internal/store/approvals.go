@@ -103,6 +103,23 @@ func (s *Store) ListUnreceiptedApprovals(ctx context.Context) ([]core.Approval, 
 	return collectApprovals(rows)
 }
 
+// FindRunApproval returns the approval of a run for one normalized digest and target,
+// when it exists. It is the dedupe lookup: a run must never hold two approvals for the
+// same intent.
+func (s *Store) FindRunApproval(ctx context.Context, runID, digest, target string) (core.Approval, bool, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+approvalColumns+` FROM approvals
+		WHERE run_id = ? AND action_digest = ? AND target = ?
+		ORDER BY seq LIMIT 1`, runID, digest, target)
+	a, err := scanApproval(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.Approval{}, false, nil
+	}
+	if err != nil {
+		return core.Approval{}, false, fmt.Errorf("find approval for run %s: %w", runID, err)
+	}
+	return a, true, nil
+}
+
 // NextApprovalSeq returns the sequence number for the next approval of a run.
 func (s *Store) NextApprovalSeq(ctx context.Context, runID string) (int64, error) {
 	var next int64
@@ -169,8 +186,18 @@ func (s *Store) DecideApproval(ctx context.Context, d ApprovalDecision) error {
 }
 
 // CompleteApproval records the receipt of an approved action that has no
-// outcome yet, with its audit entry. It returns core.ErrConflict otherwise.
-func (s *Store) CompleteApproval(ctx context.Context, id string, outcome core.ApprovalOutcome, reason string, ev core.AuditEvent) error {
+// outcome yet, with its audit entry. result, when set, is sealed payload that must
+// land in the same transaction, so a receipt never loses a result it promised. It
+// returns core.ErrConflict otherwise.
+func (s *Store) CompleteApproval(ctx context.Context, id string, outcome core.ApprovalOutcome, reason string, result *ApprovalResult, ev core.AuditEvent) error {
+	if result != nil {
+		if outcome != core.OutcomeCompleted {
+			return fmt.Errorf("approval %s: only a completed action can store a result", id)
+		}
+		if result.ApprovalID != id {
+			return fmt.Errorf("approval %s: result belongs to %s", id, result.ApprovalID)
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin approval receipt: %w", err)
@@ -185,6 +212,22 @@ func (s *Store) CompleteApproval(ctx context.Context, id string, outcome core.Ap
 	}
 	if err := requireTransition(res, "approved approval "+id+" without outcome"); err != nil {
 		return err
+	}
+	if result != nil {
+		// The sealed scope must match the approval in the same transaction. A caller
+		// error here must not record a receipt with a result bound to another identity.
+		var ownerID, agentID, runID string
+		if err := tx.QueryRowContext(ctx, `SELECT ag.owner_id, a.agent_id, a.run_id
+			FROM approvals a JOIN agents ag ON ag.id = a.agent_id WHERE a.id = ?`, id).
+			Scan(&ownerID, &agentID, &runID); err != nil {
+			return fmt.Errorf("read approval %s scope: %w", id, err)
+		}
+		if result.OwnerID != ownerID || result.AgentID != agentID || result.RunID != runID {
+			return fmt.Errorf("approval %s: result scope does not match the approval", id)
+		}
+		if err := insertApprovalResult(ctx, tx, *result); err != nil {
+			return err
+		}
 	}
 	if err := insertAudit(ctx, tx, ev); err != nil {
 		return err

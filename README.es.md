@@ -15,7 +15,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="Licencia: AGPL-3.0" src="https://img.shields.io/badge/licencia-AGPL--3.0-E8A600" /></a>
   <img alt="Estado: en construcción" src="https://img.shields.io/badge/estado-en%20construcci%C3%B3n-2D7A22" />
-  <img alt="Go 1.23+" src="https://img.shields.io/badge/go-1.23%2B-00ADD8" />
+  <img alt="Go 1.26+" src="https://img.shields.io/badge/go-1.26%2B-00ADD8" />
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
 ## Por qué Calango
 
 - **Recuerda, ejecuta y guarda lo que le pides.** Trabaja en la computadora que ya usas.
-- **Nada importante ocurre sin tu OK.** Enviar, borrar, publicar, pagar o hacer deploy siempre espera una aprobación.
+- **Las acciones de Calango esperan tu OK.** Enviar, borrar, publicar, pagar o hacer deploy por Calango siempre espera una aprobación antes. Los comandos que tu propia herramienta de IA ejecuta dentro del workspace que autorizaste siguen sus propias reglas.
 - **Tus datos se quedan contigo.** Cada nodo guarda su propia base de datos. Los secretos nunca llegan a los clientes.
 - **Contrólalo desde cualquier lugar.** Usa la app de escritorio, el celular o ambos. Tu VPS sigue trabajando cuando la computadora está apagada.
 
@@ -45,7 +45,7 @@ docker run --rm -p 8080:8080 calango-site
 
 Luego abre <http://localhost:8080>.
 
-### Ejecutar el núcleo (Go 1.23+)
+### Ejecutar el núcleo (Go 1.26+)
 
 ```bash
 go vet ./...
@@ -88,6 +88,7 @@ node scripts/generate-i18n.mjs --check
 
 ## Documentación
 
+- [docs/guia](docs/guia/README.md): guía de uso en portugués de Brasil (primeros pasos, emparejamiento, VPS, Maestro y privacidad).
 - [AGENTS.md](AGENTS.md): punto de entrada para quien va a programar (persona o agente).
 - [DEV/INDEX.md](DEV/INDEX.md): mapa de toda la documentación.
 

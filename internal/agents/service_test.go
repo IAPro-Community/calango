@@ -115,6 +115,33 @@ func TestCreateStoresEveryFieldAndDefaults(t *testing.T) {
 	}
 }
 
+// TestCreateAndReplaceReturnProviderAccountKey proves the answer of a write names the
+// account of each chain step: the store fills kind and label, the request does not carry
+// them, so returning the input would show an empty account to the client.
+func TestCreateAndReplaceReturnProviderAccountKey(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newService(t)
+
+	in := validInput()
+	in.Providers = []core.ProviderRef{{AccountID: accountIDFor("owner"), Model: "m-1"}}
+
+	created, err := svc.Create(ctx, "owner", in)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if key := created.Providers[0].Key(); key != "codex/default" {
+		t.Fatalf("create returned account %q, want codex/default", key)
+	}
+
+	replaced, err := svc.Replace(ctx, "owner", created.ID, in)
+	if err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+	if key := replaced.Providers[0].Key(); key != "codex/default" {
+		t.Fatalf("replace returned account %q, want codex/default", key)
+	}
+}
+
 func TestReplaceAppliesNewConfigurationAndKeepsIdentity(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newService(t)
@@ -280,5 +307,31 @@ func TestMonthlyUsageCountsOnlyTheCurrentUTCMonth(t *testing.T) {
 	}
 	if view.TokensUsedMonth != 42 {
 		t.Fatalf("TokensUsedMonth = %d, want 42 (October excluded, 1 Nov inclusive)", view.TokensUsedMonth)
+	}
+}
+
+func TestCreateReturnsStoredChainStepFromAccount(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newService(t)
+	// The request carries kind and label; the store is the authority. Sending
+	// them empty is what a client that only knows the account id does.
+	created, err := svc.Create(ctx, "owner", core.Agent{
+		Name: "Assistant", Instructions: "Be brief", TokenLimitMonth: 1000,
+		Providers: []core.ProviderRef{{AccountID: accountIDFor("owner"), Model: "m-1"}},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if created.Providers[0].Key() != "codex/default" {
+		t.Fatalf("create did not reread the stored account: %+v", created.Agent)
+	}
+	updated := created.Agent
+	updated.Providers = []core.ProviderRef{{AccountID: accountIDFor("owner"), Model: "m-2"}}
+	replaced, err := svc.Replace(ctx, "owner", created.ID, updated)
+	if err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+	if replaced.Providers[0].Key() != "codex/default" || replaced.Providers[0].Model != "m-2" {
+		t.Fatalf("replace did not reread the stored account: %+v", replaced.Agent)
 	}
 }

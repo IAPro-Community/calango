@@ -36,7 +36,47 @@ jobs:
       - name: Check generated translations
         run: node scripts/generate-i18n.mjs --check
       - name: Test generated asset contracts
-        run: node --test scripts/generate-assets.test.mjs
+        run: node --test scripts/generate-assets.test.mjs scripts/design-contracts.test.mjs
+
+  dart-packages:
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      FLUTTER_VERSION: "3.47.9"
+      FLUTTER_SHA256: "25ed8c3c29d51a7353f2a944310b478af8214920639524b19c50a19e6c044c5a"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Check generated Dart SDK and Flutter tokens
+        run: |
+          node scripts/generate-sdk-dart.mjs --check
+          node scripts/generate-tokens.mjs --check
+      - name: Install Flutter from the official archive
+        run: |
+          archive="flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/$archive"
+          echo "$FLUTTER_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter --version --suppress-analytics
+      - name: Dart SDK (format, analyze, test)
+        working-directory: packages/sdk-dart
+        run: |
+          dart pub get --enforce-lockfile
+          dart format --output=none --set-exit-if-changed .
+          dart analyze --fatal-infos
+          dart test
+      - name: Flutter theme (format, analyze, test)
+        working-directory: packages/theme-flutter
+        run: |
+          flutter pub get --enforce-lockfile
+          dart format --output=none --set-exit-if-changed .
+          flutter analyze --fatal-infos
+          flutter test
 
   go:
     runs-on: ubuntu-latest
@@ -44,9 +84,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - run: go vet ./...
-      - run: go run honnef.co/go/tools/cmd/staticcheck@2024.1.1 ./...
+      - run: go run honnef.co/go/tools/cmd/staticcheck@2025.1.1 ./...
+      - name: Regressão repetida de steer e fila por agente
+        run: go test -race ./internal/conversations -run '^Test(SteerQueuedRunStopsItAndQueuesGuidedContinuation|SteerRunningRunInterruptsAndContinuesWithPartialOutput|AgentQueuedRunsResumeInFIFOOrderAcrossDMs|CancelingQueuedAgentRunDoesNotStarveNext)$' -count=20 -timeout 5m
       - run: go test ./... -count=1
       - run: go test -race ./... -count=1 -timeout 5m
       - run: test -z "$(gofmt -l cmd internal)"
@@ -63,7 +112,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - name: Build calango
         env:
           CGO_ENABLED: "0"
@@ -91,8 +147,255 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - name: Build the node image
         run: docker build -f deploy/Dockerfile.node -t calango/calango:ci .
+      - name: Verify license files in node image
+        run: |
+          cid=$(docker create calango/calango:ci)
+          trap 'docker rm "$cid" >/dev/null' EXIT
+          docker cp "$cid:/usr/share/licenses/calango/third_party/iapro-sdk/LICENSE" "$RUNNER_TEMP/iapro-sdk-license"
+          docker cp "$cid:/usr/share/licenses/calango/third_party/iapro-sdk/NOTICE" "$RUNNER_TEMP/iapro-sdk-notice"
+          cmp third_party/iapro-sdk/LICENSE "$RUNNER_TEMP/iapro-sdk-license"
+          cmp third_party/iapro-sdk/NOTICE "$RUNNER_TEMP/iapro-sdk-notice"
+
+  # Pacotes Linux do desktop (#40): gera .deb e AppImage, confere LICENSE/NOTICE/third_party no
+  # pacote e valida instalação, atualização, daemon instalado e remoção em contêineres limpos.
+  # Entrega temporária para teste interno via Actions, sem publicação em Releases.
+  desktop-linux-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
+      - run: npm run desktop:package:linux
+      - run: npm run desktop:package:linux:test
+      - name: Validar AppImage x64 e gerar checksums do beta interno
+        shell: bash
+        run: |
+          shopt -s nullglob
+          release="$PWD/apps/desktop/release"
+          verifier="$PWD/scripts/verify-desktop-package.mjs"
+          deb=("$release"/Calango-*-linux-amd64.deb)
+          appimage=("$release"/Calango-*-linux-x86_64.AppImage)
+          if (( ${#deb[@]} != 1 || ${#appimage[@]} != 1 )); then
+            echo "::error::Esperado exatamente um .deb amd64 e um AppImage x86_64."
+            exit 1
+          fi
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          (
+            cd "$tmp"
+            "${appimage[0]}" --appimage-extract >/dev/null
+            node "$verifier" --resources squashfs-root/resources --daemon calango
+          )
+          cd "$release"
+          sha256sum -- "${deb[0]##*/}" "${appimage[0]##*/}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calango-linux-interno-nao-assinado-x64
+          path: |
+            apps/desktop/release/Calango-*-linux-amd64.deb
+            apps/desktop/release/Calango-*-linux-x86_64.AppImage
+            apps/desktop/release/SHA256SUMS
+            DEV/PACOTE_DESKTOP_LINUX_MACOS.md
+          retention-days: 14
+          if-no-files-found: error
+  # Build nativo da imagem arm64 (sem push) e execução do binário com /healthz.
+  node-image-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
+      - name: Build the node image (linux/arm64)
+        run: docker build -f deploy/Dockerfile.node -t calango/calango:ci-arm64 .
+      - name: Start the container and check /healthz
+        run: |
+          test "$(docker image inspect --format '{{.Architecture}}' calango/calango:ci-arm64)" = arm64
+          umask 077
+          key="$RUNNER_TEMP/vault.key"
+          head -c 32 /dev/urandom | base64 > "$key"
+          sudo chown 65532:65532 "$key"
+          docker run -d --name node -e CALANGO_DATA_DIR=/tmp/calango \
+            -e CALANGO_VAULT_KEY_FILE=/run/secrets/vault_key \
+            -v "$key:/run/secrets/vault_key:ro" calango/calango:ci-arm64
+          for _ in $(seq 1 30); do
+            docker exec node /usr/local/bin/calango healthcheck && exit 0
+            sleep 1
+          done
+          docker logs node
+          exit 1
+
+  # Variante maestro da imagem (alvo maestro do Dockerfile.node, Node.js + npm), sem push, nas
+  # duas arquiteturas em runner nativo: Node >= 20.19, uid 65532, licenças, /healthz e a
+  # instalação automática do Maestro pelo registro npm real. No amd64 roda também o teste de
+  # ponta a ponta com o instalador (deploy/test/maestro-vps-e2e.sh): opt-out, atualização,
+  # verify, rollback e versão que falha no verify.
+  node-image-maestro:
+    name: node-image-maestro (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
+      - name: Build the node image (maestro, linux/${{ matrix.arch }})
+        run: docker build -f deploy/Dockerfile.node --target maestro -t calango/calango:ci-maestro .
+      - name: Node.js, usuário e licenças
+        run: |
+          test "$(docker image inspect --format '{{.Architecture}}' calango/calango:ci-maestro)" = "${{ matrix.arch }}"
+          test "$(docker image inspect --format '{{.Config.User}}' calango/calango:ci-maestro)" = 65532:65532
+          docker run --rm --entrypoint node calango/calango:ci-maestro -e '
+            const [a, b] = process.versions.node.split(".").map(Number);
+            if (a < 20 || (a === 20 && b < 19)) { console.error("Node " + process.version + " < 20.19"); process.exit(1); }
+            console.log("Node " + process.version);'
+          docker run --rm --entrypoint npm calango/calango:ci-maestro --version
+          cid=$(docker create calango/calango:ci-maestro)
+          docker cp "$cid:/usr/share/licenses/calango/third_party/iapro-sdk/LICENSE" "$RUNNER_TEMP/iapro-sdk-license"
+          docker rm "$cid" >/dev/null
+          cmp third_party/iapro-sdk/LICENSE "$RUNNER_TEMP/iapro-sdk-license"
+      - name: /healthz e instalação automática do Maestro
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/vault.key"
+          head -c 32 /dev/urandom | base64 > "$key"
+          sudo chown 65532:65532 "$key"
+          docker run -d --name node -e CALANGO_DATA_DIR=/data \
+            -e CALANGO_VAULT_KEY_FILE=/run/secrets/vault_key \
+            -v "$key:/run/secrets/vault_key:ro" calango/calango:ci-maestro
+          ok=""
+          for _ in $(seq 1 30); do
+            docker exec node /usr/local/bin/calango healthcheck && ok=1 && break
+            sleep 1
+          done
+          test -n "$ok" || { docker logs node; exit 1; }
+          for _ in $(seq 1 100); do
+            if docker exec node test -s /data/maestro/current; then
+              echo "Maestro $(docker exec node cat /data/maestro/current) instalado"
+              if docker logs node 2>&1 | grep 'maestro automatic update failed'; then exit 1; fi
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs node
+          exit 1
+      - name: Teste de ponta a ponta com o instalador
+        if: matrix.arch == 'amd64'
+        run: sh deploy/test/maestro-vps-e2e.sh calango/calango:ci-maestro
+
+  # Instalador da VPS: lint, compose/Caddyfile iguais aos gerados e instalação limpa de ponta
+  # a ponta (CA interna do Caddy, imagem local), reinstalação e remoção preservando dados.
+  vps-installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
+      - name: Shellcheck
+        run: shellcheck -s sh deploy/install.sh deploy/test/maestro-vps-e2e.sh
+      - name: Compose e Caddyfile versionados batem com o instalador
+        run: |
+          sh deploy/install.sh --print-compose | diff -u deploy/docker-compose.yml -
+          sh deploy/install.sh --print-caddyfile | diff -u deploy/Caddyfile -
+      - name: Build the node image
+        run: docker build -f deploy/Dockerfile.node -t calango/calango:ci .
+      - name: Instalação limpa
+        run: sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
+      - name: Healthz pelo proxy, token e idempotência
+        run: |
+          c="sudo docker compose -f /opt/calango/docker-compose.yml"
+          ca="$RUNNER_TEMP/calango-test-ca.crt"
+          $c exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > "$ca"
+          test -s "$ca"
+          curl -fsS --cacert "$ca" --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/healthz
+          web_response() {
+            curl -sS --cacert "$ca" --max-time 10 -o /dev/null -w '%{http_code} %{content_type}' \
+              --resolve calango.test:18443:127.0.0.1 "https://calango.test:18443$1"
+          }
+          web_status() {
+            local response
+            response=$(web_response /web/theme-boot.js) || return 1
+            printf '%s\n' "${response%% *}"
+          }
+          check_web_assets() {
+            local index script
+            index=$(web_response /web/) || return 1
+            script=$(web_response /web/theme-boot.js) || return 1
+            if [[ "${index%%;*}" == "200 text/html" ]]; then
+              case "${script%%;*}" in
+                '200 text/javascript' | '200 application/javascript') return 0 ;;
+              esac
+            fi
+            printf 'Unexpected Web response: /web/=%s; theme-boot.js=%s\n' "$index" "$script" >&2
+            return 1
+          }
+          # With Web disabled, anonymous asset requests fall through to API authentication.
+          test "$(web_status)" = 401
+          if curl -fsS --max-time 3 http://127.0.0.1:7317/healthz; then
+            echo "::error::a porta do nó não deveria estar publicada"; exit 1
+          fi
+          key1=$(sudo sha256sum /opt/calango/secrets/vault.key)
+          tok1=$($c exec -T calango calango print-token | sha256sum)
+          code=$(curl -sS --cacert "$ca" -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $($c exec -T calango calango print-token)" \
+            --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/v1/devices)
+          test "$code" = 200
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal --enable-web
+          check_web_assets
+          test "$key1" = "$(sudo sha256sum /opt/calango/secrets/vault.key)"
+          test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
+          sudo sh deploy/install.sh --uninstall
+          docker volume inspect calango_calango-data >/dev/null
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --image calango/calango:ci --no-pull
+          test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
+          curl -fsS --cacert "$ca" --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/healthz
+          check_web_assets
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --image calango/calango:ci --no-pull --disable-web
+          test "$(web_status)" = 401
+          test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
+      - name: Logs em caso de falha
+        if: failure()
+        run: sudo docker compose -f /opt/calango/docker-compose.yml logs --no-color || true
+      - name: Remoção completa
+        if: always()
+        run: sudo sh deploy/install.sh --uninstall --purge --yes || true
 
   source-quality:
     runs-on: ubuntu-latest
@@ -101,6 +404,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22.12.0"
+          cache: npm
+      # O Biome é devDependency fixada; sem instalar, o binário local não existe
+      # e o job falharia em vez de baixar uma versão solta da internet.
+      - run: npm ci
       - run: npm run format:web:check
       - run: npm run lint:web
         if: ${{ !cancelled() }}
@@ -113,21 +420,249 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: "22.12.0"
           cache: npm
       - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
       - run: npm run contracts:check
+      - name: Check third-party license texts and NOTICE
+        run: npm run licenses:check
       - run: npm run typecheck
       - run: npm run test:main -w apps/desktop
+      - run: npm run test:renderer -w apps/desktop
       - run: npm run desktop:build
+
+  # E2E do desktop com daemon real e provider fake (issue #119). Ainda fora do
+  # quality-gate até a revisão decidir se vira check obrigatório.
+  desktop-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
+      - run: npm run desktop:build
+      - name: Install Chromium for Web E2E
+        run: npm exec --workspace apps/desktop -- playwright install --with-deps chromium
+      - name: Refuse direct Playwright outside the virtual display
+        run: |
+          log=$(mktemp)
+          if env -u CALANGO_E2E_VIRTUAL_DISPLAY -u DISPLAY npm exec --workspace apps/desktop -- playwright test --list >"$log" 2>&1; then
+            echo 'A entrada direta deveria recusar o display.' >&2
+            exit 1
+          fi
+          grep -F 'E2E cancelado: use npm run desktop:e2e' "$log"
+      - name: Run Playwright Electron and Web E2E
+        run: npm run desktop:e2e
+      - name: Conferir capturas das telas Electron nos dois temas
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          for tela in conversations approvals routines agents skills usage audit settings terminal browser devices; do
+            for tema in dark light; do
+              nome="desktop-$tela-$tema.png"
+              arquivos=(apps/desktop/e2e-results/**/"$nome")
+              if (( ${#arquivos[@]} == 0 )) || [[ ! -s "${arquivos[0]}" ]]; then
+                echo "::error::Captura de revisão ausente ou vazia: $nome"
+                exit 1
+              fi
+            done
+          done
+      - name: Publicar evidências visuais do Web, catálogo e Electron
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-design-evidence
+          path: |
+            apps/desktop/e2e-results/**/web-*.png
+            apps/desktop/e2e-results/**/catalog-*.png
+            apps/desktop/e2e-results/**/desktop-*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload traces and screenshots of failures
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-e2e-falhas
+          path: |
+            apps/desktop/e2e-results/
+            apps/desktop/e2e-report/
+          retention-days: 7
+
+  # Instalador interno não assinado (#116). Instala em silêncio no runner descartável,
+  # sobe o daemon instalado, confere /healthz e que o log não contém o token, e desinstala.
+  desktop-windows-package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client for the embedded assets
+        run: npm run web:build
+      - run: npm run desktop:package:win
+      - name: Gerar checksum
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem apps/desktop/release -Filter 'Calango-*-interno-nao-assinado-x64.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'instalador não encontrado' }
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($exe.Name)" | Out-File -Encoding ascii "$($exe.FullName).sha256"
+          "INSTALLER=$($exe.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Get-Content "$($exe.FullName).sha256"
+      - name: Validar preservação de APPDATA após reinstalação NSIS
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          # Hosted runner only: never use a pre-existing user profile.
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not $env:APPDATA -or -not $env:RUNNER_TEMP) {
+            throw 'requires a disposable GitHub-hosted Windows runner'
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'Calango'
+          $data = Join-Path $env:APPDATA 'calango'
+          $daemon = Join-Path $dir 'resources\bin\calango.exe'
+          $uninstaller = Join-Path $dir 'Uninstall Calango.exe'
+          if ((Test-Path -LiteralPath $dir) -or (Test-Path -LiteralPath $data)) {
+            throw 'refusing to use an existing installation or data directory'
+          }
+          $env:CALANGO_DATA_DIR = $null
+          $env:CALANGO_VAULT_KEY_FILE = $null
+          # Synthetic key only: Windows native keyring remains out of scope (#55).
+          $bytes = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+          $env:CALANGO_VAULT_KEY = [Convert]::ToBase64String($bytes)
+          [Array]::Clear($bytes, 0, $bytes.Length)
+          $env:CALANGO_ADDR = '127.0.0.1:7317'
+          $base = "http://$($env:CALANGO_ADDR)"
+
+          function Invoke-Nsis([string]$Program, [string[]]$Arguments) {
+            # The step timeout bounds the wait for the NSIS process and its children.
+            $p = Start-Process -Wait -PassThru -FilePath $Program -ArgumentList $Arguments
+            if ($p.ExitCode -ne 0) { throw 'NSIS process returned a failure' }
+          }
+          function Install-Calango {
+            Invoke-Nsis $env:INSTALLER @('/S', "/D=$dir")
+            foreach ($f in 'Calango.exe', 'resources\bin\calango.exe', 'resources\legal\LICENSE', 'resources\legal\NOTICE', 'resources\legal\third_party\iapro-sdk\LICENSE', 'resources\legal\third_party\agenticos\LICENSE') {
+              if (-not (Test-Path (Join-Path $dir $f))) { throw "missing from installed package: $f" }
+            }
+          }
+          function Uninstall-Calango {
+            Invoke-Nsis $uninstaller @('/S')
+            if ((Test-Path $daemon) -or (Test-Path (Join-Path $dir 'Calango.exe'))) {
+              throw 'uninstall did not remove package binaries'
+            }
+          }
+          function Read-Canary([string]$Phase, [string]$ExpectedToken = '') {
+            $out = Join-Path $env:RUNNER_TEMP "nsis-$Phase.out"
+            $err = Join-Path $env:RUNNER_TEMP "nsis-$Phase.err"
+            $p = Start-Process -PassThru -NoNewWindow -FilePath $daemon -RedirectStandardOutput $out -RedirectStandardError $err
+            $token = $null
+            try {
+              $ok = $false
+              for ($i = 0; $i -lt 30 -and -not $ok -and -not $p.HasExited; $i++) {
+                try { $ok = (Invoke-WebRequest -UseBasicParsing "$base/healthz" -TimeoutSec 2).StatusCode -eq 200 }
+                catch { Start-Sleep 1 }
+              }
+              if (-not $ok -or $p.HasExited) { throw 'installed daemon did not become healthy and stay running' }
+              try { $token = (& $daemon print-token 2>$null | Out-String).Trim() }
+              catch { throw 'installed daemon did not return a valid local token' }
+              if ($LASTEXITCODE -ne 0 -or $token -notmatch '^[A-Za-z0-9_-]{32,128}$') {
+                throw 'installed daemon did not return a valid local token'
+              }
+              if ($ExpectedToken -and $token -cne $ExpectedToken) { throw 'local authentication changed after reinstall' }
+              try {
+                $metadata = @((Invoke-RestMethod "$base/v1/vault" -Headers @{ Authorization = "Bearer $token" } `
+                  -TimeoutSec 5 -ErrorAction Stop) | Where-Object { $_.name -ceq 'api-token' })
+              } catch {
+                throw 'authenticated vault metadata request failed'
+              }
+              if ($p.HasExited) { throw 'installed daemon exited before confirming vault metadata' }
+              if ($metadata.Count -ne 1 -or -not $metadata[0].created_at -or -not $metadata[0].updated_at) {
+                throw 'expected exactly one valid api-token metadata record'
+              }
+              return @{ Token = $token; Created = $metadata[0].created_at; Updated = $metadata[0].updated_at }
+            } finally {
+              if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+              if (-not $p.WaitForExit(5000)) { throw 'daemon did not stop' }
+              if ($token -and (Get-Content -Raw $out, $err) -cmatch [regex]::Escape($token)) {
+                throw 'daemon log contained the local token'
+              }
+            }
+          }
+
+          try {
+            Install-Calango
+            $before = Read-Canary 'before'
+            if (-not (Test-Path -LiteralPath $data -PathType Container)) { throw 'default APPDATA was not used' }
+            Uninstall-Calango
+            if (-not (Test-Path -LiteralPath $data -PathType Container)) { throw 'uninstall removed default APPDATA' }
+            Install-Calango
+            $after = Read-Canary 'after' $before.Token
+            if ($before.Created -cne $after.Created -or $before.Updated -cne $after.Updated) {
+              throw 'api-token vault metadata changed after reinstall'
+            }
+            Write-Output 'PASS: same-user unsigned reinstall preserved local authentication and vault metadata.'
+          } finally {
+            try {
+              if (Test-Path -LiteralPath $uninstaller) { Uninstall-Calango }
+            } finally {
+              $env:CALANGO_VAULT_KEY = $null
+              if (Test-Path -LiteralPath $data) { Remove-Item -LiteralPath $data -Recurse -Force }
+              foreach ($f in 'nsis-before.out', 'nsis-before.err', 'nsis-after.out', 'nsis-after.err') {
+                Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP $f) -ErrorAction SilentlyContinue
+              }
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calango-windows-interno-nao-assinado
+          path: |
+            apps/desktop/release/Calango-*-interno-nao-assinado-x64.exe
+            apps/desktop/release/Calango-*-interno-nao-assinado-x64.exe.sha256
+            DEV/INSTALADOR_WINDOWS_INTERNO.md
+          retention-days: 14
+          if-no-files-found: error
+
+  # Cliente Web e kit compartilhado (issues #204/#205). O build do Web alimenta o
+  # `go:embed` do daemon; este job prova que os testes e o build do cliente rodam
+  # sozinhos, sem depender do build do desktop.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - name: Build the Web client
+        run: npm run web:build
+      - name: Test the shared UI kit
+        run: npm run test -w packages/ui
+      - name: Test the Web client
+        run: npm run test -w apps/web
+      - run: npm run typecheck
 
   quality-gate:
     name: quality-gate
     if: ${{ always() }}
-    needs: [openapi, generated-contracts, go, cross-build, site-image, node-image, source-quality, desktop]
+    needs: [openapi, generated-contracts, dart-packages, go, cross-build, site-image, node-image, node-image-arm64, node-image-maestro, vps-installer, source-quality, desktop, desktop-e2e, web]
     runs-on: ubuntu-latest
     steps:
       - name: Exigir sucesso de todos os checks

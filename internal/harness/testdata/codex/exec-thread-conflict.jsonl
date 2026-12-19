@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"synthetic"}
+{"type":"thread.started","thread_id":"another-thread"}
+{"type":"item.completed","item":{"id":"message-1","type":"agent_message","text":"hello from fake codex"}}
+{"type":"turn.completed","usage":{"input_tokens":7,"output_tokens":3}}

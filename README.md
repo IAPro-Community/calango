@@ -15,7 +15,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-E8A600" /></a>
   <img alt="Status: under construction" src="https://img.shields.io/badge/status-under%20construction-2D7A22" />
-  <img alt="Go 1.23+" src="https://img.shields.io/badge/go-1.23%2B-00ADD8" />
+  <img alt="Go 1.26+" src="https://img.shields.io/badge/go-1.26%2B-00ADD8" />
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
 ## Why Calango
 
 - **It remembers, runs and keeps what you ask for.** It works on the computer you already use.
-- **Nothing important happens without your OK.** Sending, deleting, publishing, paying or deploying always waits for an approval.
+- **Calango's own actions wait for your OK.** Sending, deleting, publishing, paying or deploying through Calango always waits for an approval first. Commands your own AI tool runs inside the workspace you allowed follow that tool's own rules.
 - **Your data stays with you.** Each node keeps its own database. Secrets never reach clients.
 - **Control it from anywhere.** Use the desktop app, the phone, or both. Your VPS keeps working while your computer sleeps.
 
@@ -45,7 +45,7 @@ docker run --rm -p 8080:8080 calango-site
 
 Then open <http://localhost:8080>.
 
-### Run the core (Go 1.23+)
+### Run the core (Go 1.26+)
 
 ```bash
 go vet ./...
@@ -87,6 +87,8 @@ node scripts/generate-i18n.mjs --check
 ```
 
 ## Documentation
+
+- [docs/guia](docs/guia/README.md): user guide in Brazilian Portuguese (getting started, pairing, VPS, Maestro and privacy).
 
 - [GOVERNANCE.md](GOVERNANCE.md): branch policy and decision authority.
 

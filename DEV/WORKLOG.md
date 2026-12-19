@@ -310,3 +310,35 @@
 - Tests: `TestCodexHomeRequiresActiveVerifiedRelease` now expects the stable home; new `TestCodexHomeIsStableAcrossReleases` and `TestFailedReleaseVerificationNeverWritesActiveCodexHome`.
 - Linked agents already receive the stable home: `cmd/calango/main.go` passes `maestroManager.CodexHome` to the conversation service.
 - F1-T16 stays partial: no real Codex session has run against the stable home.
+
+## 2026-11-25 — Local pairing runtime acceptance (#58)
+
+- Selected the unassigned Phase 1 local-pairing verification issue. The issue's reprioritization keeps mobile QR and remote transport in later phases; this work does not implement or claim those flows.
+- Built and started the real `calango` daemon with a disposable data directory, vault key and legacy API token. Verified code redemption, single use, `full`/`read`/`approve_only` scopes, immediate revocation, token non-disclosure in device listing, and the per-client rate limit over HTTP.
+- Verified `go test ./internal/devices ./internal/api ./internal/config -count=1`. Runtime evidence and the trusted-proxy/mobile limitations are in `DEV/VERIFY.md`.
+- Updated the F1-T15 status in the roadmap, V1 TODO, handoff and current context. No production data, model call, mobile client or VPS was used.
+
+## 2026-11-29 — Correção dos achados de autorização do Web (#204/#206)
+
+- Branch `overnight/b-web` na worktree `/projetos/kiver/worktrees/wt-b`, sobre `22c00f4`. Sem push, sem tocar em `main`/`develop` nem em arquivos de A/C.
+- Achados do Subagente A corrigidos: `POST /v1/agents` saiu da allowlist do navegador (403, decisão de criação de agente pendente do maestro); `POST /v1/routines` entrou na lista exata (404 por agente inexistente, não 403 de rota); `DELETE /v1/web/session` exige CSRF quando há sessão; limite de login próprio que só conta falhas; campo `remoteAddr` morto removido; cookie `Secure` fora do loopback; `theme-boot.js` servido como JavaScript e asset inexistente com extensão responde 404; CSP com `connect-src` do próprio host.
+- Dois defeitos de runtime achados na sondagem de navegador real (Chrome headless contra o binário): o `LocaleProvider` não era montado no entrypoint (página em branco por `useI18n must be used inside LocaleProvider`) e o build embutia fonte como `data:` URI, bloqueada pelo `font-src 'self'`. Ambos corrigidos, com teste de regressão.
+- Verificação: `npm run quality` (QUALITY_EXIT=0), `npm run web:build`, `npm run test -w apps/web` (40 testes), `npm run test -w packages/ui` (39), `npm run test:main -w apps/desktop` (42), `go test ./internal/api ./internal/webui -count=1`, `go test ./... -count=1`, `npm run typecheck`. Sondagem em navegador real: login 201, WebSocket same-origin abriu, `POST /v1/agents` 403, `POST /v1/routines` 404, logout sem CSRF 403, `theme-boot.js` 200 `text/javascript`.
+- Pendente: aceite visual de #175 (screenshots 390/768/1440 nos dois temas), TLS do piloto, provider real e E2E de navegador (#187/#188).
+
+## 2026-11-30 — Auditoria visual e responsividade (#204)
+
+- Na worktree `204-visual-audit`, criei a branch local `fix/204-visual-audit` a partir do `origin/develop` atual.
+- Corrigi a navegação Web em 320 px: os itens agora quebram em linhas e “Aprovações” não fica cortado. Ampliei a regressão responsiva para 320/390/768/1440 em dark/solar.
+- Acrescentei auditoria E2E das 11 áreas Desktop nos dois temas, com capturas e asserções de overflow da página/conteúdo. As capturas são evidência, não baseline de design aprovada.
+- `npm run desktop:e2e`: 18/18 foi reportado sem comprovação do display virtual; a evidência foi substituída pela rodada protegida de 02/12 abaixo. `GOTOOLCHAIN=go1.26.0 npm run quality`: resultado reportado na rodada anterior; testes Web: 44/44; lint, formatação e `git diff --check` passaram naquela rodada. Testes de contraste WCAG AA existentes passaram dentro dos pares cobertos.
+- Continuam pendentes: comparação Figma D1–D6 por limitação da cota Starter, revisão visual humana, revisão/integração da branch e homologações externas. Nenhum commit, push ou PR nesta rodada.
+
+## 2026-12-02 — Atualização do PR #242
+
+- Atualizei a worktree existente do PR até seu head remoto e incorporei `origin/develop` em `ec21c93`; sem conflito. Preservei as demais worktrees.
+- Reforcei o E2E Web para garantir que os três itens de navegação ficam dentro do nav e que, abaixo do breakpoint `lg`, o conteúdo começa depois da navegação. A seleção de tema dark agora é explícita antes da auditoria Electron.
+- Documentei a sequência correta de build dos assets Web antes do daemon. A primeira execução sem `web:build` usou artefatos embutidos antigos e falhou em um teste de custo; após reconstrução, o teste isolado e a suíte completa passaram.
+- `npm run web:build`: PASS; `npm run desktop:build`: PASS; E2E protegido pelo wrapper headless com Xvfb: 19/19.
+- `GOTOOLCHAIN=go1.26.0 npm run quality`: PASS após a atualização; lint apresentou duas sugestões informativas preexistentes em `scripts/performance-baseline.mjs`, sem falhas.
+- Pendente: revisão visual humana e frames Figma D1–D6; validação real em Windows/leitor de tela por Kyo pertence à #48; branch permanece draft até revisão/aceite.

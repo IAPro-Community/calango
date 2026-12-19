@@ -527,3 +527,127 @@ Limits:
 - Throwaway CLI probe in `/tmp/mtest` (not in the repo; `@iapro/orquestrador-maestro-cli` 1.1.0 and 1.1.1 installed in `/tmp`, no owner files touched): reinstall into the same home and version swaps 1.1.0 → 1.1.1 → 1.1.0 kept `.codex/auth.json`; `verify` exit 0 each time; 38 skills; `~/.codex/AGENTS.md` mtime unchanged.
 - Not exercised: a real Codex session on the stable home; installed agents and skills loading under it; the owner's `~/.codex`; the migration of earlier per-version logins.
 - Changes are uncommitted in `internal/maestro/manager.go`, `internal/maestro/manager_test.go`, and the docs above. Not committed or pushed: AGENTS.md requires an explicit owner request.
+
+## 2026-11-25 — Local pairing runtime acceptance (#58)
+
+Environment: Go 1.27.4, linux/amd64; disposable data directory, vault key and legacy API-token file.
+
+| Check | Result |
+|---|---|
+| `go test ./internal/devices ./internal/api ./internal/config -count=1` | PASS |
+| Built `cmd/calango` with a temporary vault key and imported temporary `api-token`; `/healthz` | HTTP 200 |
+| Live `POST /v1/pairing-codes` + unauthenticated `POST /v1/pair` | Full-scope device token issued; token authenticated `GET /v1/agents`; device list did not expose the token |
+| Reuse the same pairing code | HTTP 401 |
+| `read` scope | `GET /v1/agents` HTTP 200; `POST /v1/agents` HTTP 403 |
+| `approve_only` scope | `GET /v1/approvals` HTTP 200; `GET /v1/agents` HTTP 403 |
+| Owner revokes the full-scope device | `DELETE /v1/devices/{id}` HTTP 204; the same token then received HTTP 401 |
+| Pairing rate limit, same forwarded client behind configured trusted loopback peer | Five invalid codes returned HTTP 401; the sixth returned HTTP 429 `rate_limited` |
+
+The test used a live daemon and disposable credentials; all temporary files were removed. The trusted-proxy origin was exercised with a trusted loopback peer, not a real reverse proxy. Mobile QR pairing and remote transport remain phase-gated; no mobile client or VPS was tested.
+
+## 2026-11-30 — Shell Web responsivo inspirado no D1 (#204)
+
+Ambiente: branch `feat/204-web-design-parity`, base `origin/develop` em `2453814`; Node/npm do worktree. Referência visual: frame D1 Dark no Figma, 1440×900, aberto no navegador após login. O Figma MCP continuou limitado pela cota Starter.
+
+| Verificação | Resultado |
+|---|---|
+| `git diff --check` | PASS |
+| `npm ci` | PASS; instalou 466 pacotes; reportou 6 vulnerabilidades moderadas e scripts opcionais bloqueados pelo `allowScripts` local |
+| `npm run build --workspace apps/web` | PASS; TypeScript e Vite concluíram. Vite manteve o aviso existente sobre `/web/theme-boot.js` sem `type="module"` |
+| Testes automatizados | Não executados nesta rodada |
+
+Não verificado: E2E e interação autenticada no Web desta branch; comparação das telas Web contra os frames; comparação Desktop D1–D6; baseline visual aprovada; provider real, isolamento de duas pessoas, TLS e gates #188/#175. O PR #229 contém a mesma importação dos tokens; esta branch também a inclui até a integração daquele patch.
+
+## 2026-11-30 — Revisão do fluxo Web de conversas (#204)
+
+Ambiente: worktree `calango-wt/204-web-design-parity`, branch `feat/204-web-design-parity`, Linux/amd64; frame Figma D1 Dark consultado no navegador autenticado.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run test -w apps/web` | PASS; 44 testes em 8 arquivos |
+| `npm run web:build` | PASS; TypeScript, Vite e cópia para `internal/webui/assets` |
+| `npm run desktop:build` | PASS; daemon, main e renderer |
+| `npm run format:web:check` | PASS; 129 arquivos, sem correções |
+| `npm run lint:web` | PASS; 129 arquivos, sem correções |
+| `git diff --check` | PASS |
+| `npm run test:e2e -w apps/desktop -- --grep 'web: rotina diária'` | BLOQUEADO antes da execução: falta o executável Chromium esperado pelo Playwright em `~/.cache/ms-playwright`; nenhuma instalação foi feita |
+
+Não verificado: screenshots reais do fluxo de conversas nos seis pares de tema/largura, telas D2–D6, baseline visual aprovada, isolamento entre participantes, TLS e gates externos. A tentativa de E2E deixou diagnóstico em `apps/desktop/e2e-results/`.
+
+## 2026-11-30 — Auditoria visual ampla Web/Desktop (#204)
+
+Ambiente: worktree isolada `204-visual-audit`, branch `fix/204-visual-audit`, baseada no `origin/develop` atual. Fixtures e perfil Electron descartáveis; nenhuma conta, credencial ou provider real.
+
+Achado corrigido: em Web a 320 px, a navegação horizontal escondia parte do item “Aprovações”. A lista agora quebra em linhas em telas estreitas. O teste responsivo cobre 320, 390, 768 e 1440 px em dark/solar e verifica que a navegação e a página não criam overflow horizontal.
+
+Adicionado `apps/desktop/e2e/visual-audit.spec.ts`: navega pelas 11 áreas Electron em dark e solar, captura evidências e falha se página/conteúdo excederem a largura útil. As capturas são evidência de revisão, não baseline aprovada. Os testes de contraste WCAG AA do kit e do renderer permanecem aprovados: texto comum ≥4,5:1 e bordas/foco ≥3:1 nos pares cobertos.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run desktop:e2e` | Reportado como 18/18; não comprova isolamento do display e não deve ser usado como evidência protegida |
+| `GOTOOLCHAIN=go1.26.0 npm run quality` | PASS nesta atualização; contratos, licenças, lint, typecheck, Go, testes Desktop, Web e UI kit, e builds |
+| `npm run format:web:check` / `npm run lint:web` / `npm run test -w apps/web` | PASS; 44 testes Web |
+| `git diff --check` | PASS |
+
+Retificação em 02/12: os registros anteriores que citavam `npm run desktop:e2e` não
+comprovam Xvfb e ficam como históricos, sem valor de evidência de isolamento. A rodada
+protegida está registrada abaixo.
+
+Limites: o contraste automatizado cobre os pares de tokens definidos, não cada combinação arbitrária de conteúdo. A cota Figma Starter ainda impede comparar D1–D6 e aprovar paridade visual; faltam revisão humana e comparação dos screenshots contra os frames oficiais. A rodada inicial registrada nesta seção foi somente local; a atualização posterior do PR está detalhada abaixo.
+
+## 2026-12-02 — Atualização do PR #242
+
+Ambiente: worktree `204-visual-audit`, branch `fix/204-visual-audit`, atualizada a partir de
+`origin/develop` (`ec21c93`). Provider fake e perfil temporário por teste. E2E em Xvfb com
+`WAYLAND_DISPLAY`, `DISPLAY` e `XDG_RUNTIME_DIR` removidos antes de iniciar o wrapper.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run web:build` | PASS; assets Web recompilados e copiados para o daemon |
+| `npm run desktop:build` | PASS; daemon, processo principal e renderer |
+| `GOTOOLCHAIN=go1.26.0 npm run quality` | PASS; contratos, licenças, lint, typecheck, Go, testes Desktop/Web/UI e builds |
+| `PATH=/tmp/xvfb-local/usr/bin:$PATH env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_RUNTIME_DIR XDG_SESSION_TYPE=x11 ELECTRON_OZONE_PLATFORM_HINT=x11 npm run desktop:e2e:headless` | PASS; 19/19 testes, incluindo navegação Web em 320/390/768/1440 px, dark/solar, e auditoria das 11 telas Electron nos dois temas |
+
+O lint concluiu com duas sugestões informativas preexistentes em `scripts/performance-baseline.mjs`; sem falhas.
+
+A primeira tentativa local falhou apenas no teste do custo porque o daemon foi compilado
+antes do `web:build` e serviu assets embutidos antigos. Depois da sequência documentada,
+o teste isolado e a suíte completa passaram. O E2E não substitui comparação Figma nem
+aceite visual humano. A auditoria Electron usa a janela padrão; reflow Electron a 320 px
+não foi coberto.
+
+## 2026-11-30 — Verificação final da branch de integração #204
+
+Ambiente: `feat/204-web-design-parity-ready`, sincronizada com `origin/develop` (`ebbbe29`), Linux; conta/provider e diretórios descartáveis nos testes E2E.
+
+| Verificação | Resultado |
+|---|---|
+| `npm test` | PASS; Go, desktop main (42), desktop renderer (71), Web (44) e UI kit (39) |
+| `npm run contracts:check` | PASS; contratos, tokens, i18n e SDKs sem drift (11 testes) |
+| `npm run typecheck` | PASS |
+| `npm run format:web:check` e `npm run lint:web` | PASS; 130 arquivos |
+| `npm run licenses:check` | PASS; 30 entradas |
+| `npm run web:build` e `npm run desktop:build` | PASS; aviso Vite conhecido para `/web/theme-boot.js` sem `type="module"` |
+| `npm run desktop:e2e` | PASS; 17 E2E, incluindo rotina, reconexão, conversa, aprovação e capturas dark/light em 390/768/1440 px. Corrigi dois helpers para abrir o formulário de criação explícito antes de preencher |
+| `npm run quality` | PARCIAL; formatação passou, `go vet` passou; `staticcheck` 2025.1.1 não lê export data do Go 1.27.4 (versão 5 > máximo 2) |
+| Inspeção local do daemon em perfil descartável | PASS para a tela de pareamento; área autenticada foi coberta pelos E2Es com sessão/fixtures descartáveis |
+| `git diff --check` | PASS |
+
+Limitações: não foi possível ler os frames adicionais do Figma devido à cota Starter; a inspeção visual de produto continua pendente de comparação D1–D6 e aceite humano. As capturas E2E são evidência de layout/overflow, não baseline homologada. A instalação npm reportou seis vulnerabilidades moderadas e dois scripts bloqueados pela configuração local. Isolamento de participantes em VPS, TLS/proxy e homologação real de provider seguem gates separados.
+
+## 2026-11-30 — Gate da CI nativa obrigatório (#120)
+
+Ambiente: `develop` em `a3f1205` (após o PR #234); GitHub API do repositório `IAPro-Community/calango`; runners hospedados `ubuntu-latest`, `windows-latest`, `macos-latest`.
+
+| Verificação | Resultado |
+|---|---|
+| Execuções de `ci-nativa` na `develop` | 12 execuções consecutivas com conclusão `success` entre 30/11/2026 e a data desta verificação |
+| Passos do job `Nativo ubuntu-latest` (run 46508073538) | PASS: `go test ./... -race`, `npm run test:main -w apps/desktop`, smoke do daemon, assinatura isolada, resumo e publicação de artefato |
+| Check `ci-nativa-gate` no PR #234 | SUCCESS; agregado das três plataformas obrigatórias |
+| Ruleset `develop-gate` (27986800) antes | `required_status_checks`: `quality-gate` |
+| Ruleset `develop-gate` (27986800) depois | `required_status_checks`: `quality-gate`, `ci-nativa-gate`; `strict_required_status_checks_policy: true` |
+| Ruleset `frozen-main` (27986798) antes | `required_status_checks`: `quality-gate` |
+| Ruleset `frozen-main` (27986798) depois | `required_status_checks`: `quality-gate`, `ci-nativa-gate`; `strict_required_status_checks_policy: true` |
+| Leitura de volta dos dois rulesets | PASS; `enforcement: active` preservado nos dois; squash-only na `develop` e merge commit na `main` inalterados |
+
+Não verificado: keyring real do sistema (`CALANGO_TEST_OS_KEYRING=1`), assinatura de artefato assinado, shutdown gracioso do daemon no Windows, instalação limpa do app Electron em cada sistema e homologação manual de Linux/macOS. Esses gates permanecem em `DEV/CI_NATIVA.md` e não são cobertos por passar na CI.

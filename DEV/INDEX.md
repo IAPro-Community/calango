@@ -1,5 +1,26 @@
 # Documentation index — Calango
 
+## Entrega e design
+
+- [Contrato obrigatório de Design System](../design.md)
+- [Matriz Figma, implementação e regressão visual](DESIGN_TRACEABILITY.md)
+- [Piloto Web: transporte, segurança e validação](WEB_PILOTO.md)
+- [Guia do piloto Web: participantes e equipe](GUIA_PILOTO_WEB.md)
+- [Missão Linux conjunta: plano operacional](overnight/GOAL.md)
+- [Inventário vivo e classificação do candidato Linux](overnight/STATUS.md)
+- [Resultado técnico Linux, artefatos e roteiro de homologação](overnight/RESULTADO.md)
+- [Promoção e elegibilidade de encerramento de issues/PRs](overnight/MERGE_E_ENCERRAMENTOS.md)
+- [Plano overnight do MVP com três subagentes](OVERNIGHT_MVP.md)
+- [Sprint de convergência até 02/12/2026](SPRINT_2026-12-02.md)
+- [Ownership e integração da execução overnight](OVERNIGHT_OWNERSHIP.md)
+- [Relatório final da execução overnight do MVP](OVERNIGHT_REPORT.md)
+
+- [Ondas de entrega e sprints](ONDAS_DE_ENTREGA.md)
+- [Styleguide e catálogo executável](STYLEGUIDE.md)
+- [Aceite de custos e auditoria](COST_AUDIT_ACCEPTANCE.md)
+- [Replicar o fluxo em outro projeto](REPLICAR_FLUXO.md)
+- [Como publicar uma release](RELEASE.md)
+
 ## Planejamento e histórico
 
 | File | Purpose |
@@ -11,6 +32,7 @@
 | [TODO_V1.md](TODO_V1.md) | snapshot histórico; backlog operacional no GitHub |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | how to contribute (public) |
 | [../LICENSE](../LICENSE), [../COMMERCIAL.md](../COMMERCIAL.md), [../CLA.md](../CLA.md), [../TRADEMARKS.md](../TRADEMARKS.md) | license, commercial license, contributor agreement and trademarks |
+| [../docs/guia/README.md](../docs/guia/README.md) | guia de uso em pt-BR: primeiros passos, pareamento, VPS, Maestro e privacidade |
 | [WORKLOG.md](WORKLOG.md) | short history of what was done |
 | [VERIFY.md](VERIFY.md) | what was verified |
 
@@ -24,6 +46,7 @@
 | [PRODUCT_HYBRID.md](PRODUCT_HYBRID.md) | PC + VPS + phone model, connections |
 | [MONETIZATION.md](MONETIZATION.md) | plans, add-ons, billing |
 | [BRAND/BRAND.md](BRAND/BRAND.md) | logo, palette, typography, motion |
+| [DESIGN_SYSTEM_V1.md](DESIGN_SYSTEM_V1.md) | Figma V1 Design System, 21 screens and FigJam architecture/flows |
 
 ## Engineering
 
@@ -35,10 +58,16 @@
 | [CONVENTIONS.md](CONVENTIONS.md) | code standards for Go, TS, Dart, tests |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Docker, VPS, TLS, Tailscale |
 | [TECHNICAL_DELIVERY.md](TECHNICAL_DELIVERY.md) | technical flow, CI, release, migrations and rollback |
+| [CI_NATIVA.md](CI_NATIVA.md) | CI nativa Linux/Windows/macOS: matriz, smoke do daemon, skips e gates de homologação |
 | [BACKUP_RESTORE.md](BACKUP_RESTORE.md) | offline local data backup, vault-key requirements and restore-before-rollback procedure |
+| [INSTALADOR_WINDOWS_INTERNO.md](INSTALADOR_WINDOWS_INTERNO.md) | instalador Windows interno não assinado: como gerar, testar em VM e limitações (#116) |
+| [REVISAO_LICENCAS.md](REVISAO_LICENCAS.md) | revisão de originalidade e licenças, textos em third_party e check automático |
+| [E2E_DESKTOP.md](E2E_DESKTOP.md) | E2E do desktop com Playwright Electron, daemon real e provider fake |
 | [../api/openapi.yaml](../api/openapi.yaml) | API contract (source of the TS and Dart SDKs) |
 | [../packages/tokens/tokens.json](../packages/tokens/tokens.json) | design tokens (source of CSS and ThemeData) |
+| [../packages/tokens/figma-manifest.json](../packages/tokens/figma-manifest.json) | Figma V1 collection, component and screen node IDs |
 | [../packages/i18n/messages.json](../packages/i18n/messages.json) | interface catalog in en/pt-BR/es, source of the TypeScript and ARB files |
+| [PACOTE_DESKTOP_LINUX_MACOS.md](PACOTE_DESKTOP_LINUX_MACOS.md) | pacotes do desktop: .deb/AppImage validados em contêiner, gate de LICENSE/NOTICE/third_party e DMG pendente de credenciais (#40) |
 
 ## Decisions (ADR)
 
@@ -61,6 +90,11 @@
 | [0015](ADR/0015-websocket-gorilla.md) | WebSocket `/v1/events` uses `github.com/gorilla/websocket` v1.5.3 (BSD-2-Clause); header auth only; in-memory fan-out with no replay |
 | [0016](ADR/0016-cadeia-de-provedores.md) | Agent has an ordered provider chain with fallback before first output; provider accounts are named rows, secrets stay in the vault or isolated CLI homes |
 | [0017](ADR/0017-rotina-dispara-execucao.md) | A routine fires one agent run per attempt in one DM per routine; the agent's reply ends with a `ROUTINE:` control line for news and finish |
+| [0025](ADR/0025-ui-kit-desktop.md) | Desktop UI kit in `apps/desktop/src/lib` (shadcn + Tailwind 4, `@` alias), semantic dark/light theme over the tokens, legacy styles in a lower cascade layer |
+| [0026](ADR/0026-go-minimo-1-25.md) | Go minimum 1.25 so the MCP go-sdk can move to v1.4.1 (security alerts); CI, build image and guides on 1.25 — superseded by 0027 |
+| [0027](ADR/0027-go-minimo-1-26.md) | Go minimum 1.26 so `golang.org/x/net` can move to v0.62.0 (9 advisories); build image and guides on 1.26 |
+| [0024](ADR/0024-sdk-dart-e-tema-flutter.md) | Dart SDK and Flutter theme generated by repository Node scripts (no Java, no build_runner); drift checked without Dart, Flutter 3.47.9 gates in CI |
+| [0022](ADR/0022-importacao-de-skills.md) | Skill import reads only authorized roots, copies versions by hash into the data directory and keeps the index in a JSON file; `/v1/skill-imports` |
 
 ## Module specs (`SPECS/modules/`)
 
@@ -85,6 +119,7 @@
 | [licensing-billing](SPECS/modules/licensing-billing.md) | 3 |
 | [cloud](SPECS/modules/cloud.md) | 2–3 |
 | [ade](SPECS/modules/ade.md) | 4 |
+| [skills](SPECS/modules/skills.md) | 4 (F4-T07 foundation delivered early) |
 | [browser](SPECS/modules/browser.md) | 5 |
 | [computer-use](SPECS/modules/computer-use.md) | 5 |
 | [channels-teams](SPECS/modules/channels-teams.md) | 6 |
@@ -96,8 +131,10 @@
 ## Governança e qualidade
 
 - [GOVERNANCE](../GOVERNANCE.md)
+- [Regras de responsabilidade: Calango × IAPro-SDK × Nexus](REGRAS_SDK_NEXUS.md) — nunca replicar no host lógica do SDK ou do Nexus; consumir, não duplicar.
 - [Implantação da governança](GOVERNANCE_BOOTSTRAP.md)
 - [Auditoria retroativa](AUDITORIA_RETROATIVA.md)
+- [Auditoria de acessibilidade](AUDITORIA_ACESSIBILIDADE.md) — desktop e site: teclado, árvore de acessibilidade e contraste (issue #48)
 - [Planejamento de produto](PLANEJAMENTO_PRODUTO.md)
 - [GitHub Issues](https://github.com/IAPro-Community/calango/issues) — fonte operacional.
 - Qualidade e revisão técnica: PR #114 / issue #51.
