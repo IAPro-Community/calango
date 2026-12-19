@@ -10,10 +10,11 @@
 # O pacote é instalado sem Recommends, para que as dependências declaradas bastem.
 # A chave do cofre é aleatória e descartável; o keyring do sistema fica fora deste teste.
 #
-# Uso: bash scripts/test-linux-package.sh [arquivo.deb] [deb-anterior]
+# Uso: bash scripts/test-linux-package.sh [arquivo.deb] [deb-anterior] [--same-version-distinct-builds]
 #   IMAGES="debian:12 ubuntu:24.04" muda as imagens testadas.
 #   Sem deb-anterior, o script reempacota o atual com a versão "<versão>~anterior" para testar a
 #   atualização pelo dpkg (mesmo conteúdo, versão menor).
+#   O opt-in --same-version-distinct-builds testa reinstalação de builds distintas, sem reempacotar.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,6 +29,17 @@ if [[ -z "$deb" || ! -f "$deb" ]]; then
 fi
 deb="$(cd "$(dirname "$deb")" && pwd)/$(basename "$deb")"
 previous="${2:-}"
+same_version=false
+if [[ "${3:-}" == --same-version-distinct-builds && -n "$previous" && $# == 3 ]]; then
+  same_version=true
+elif (( $# > 2 )); then
+  echo "uso: $0 [arquivo.deb] [deb-anterior] [--same-version-distinct-builds]" >&2
+  exit 2
+fi
+if [[ -n "$previous" && ! -f "$previous" ]]; then
+  echo "pacote anterior informado não existe: $previous" >&2
+  exit 2
+fi
 if [[ -n "$previous" ]]; then
   previous="$(cd "$(dirname "$previous")" && pwd)/$(basename "$previous")"
 fi
@@ -39,6 +51,7 @@ sha256sum "$deb"
 for image in $images; do
   echo "::group::$image"
   docker_args=(--rm -i
+    -e "CALANGO_PACKAGE_SAME_VERSION=$same_version"
     -v "$deb:/pkg/current.deb:ro"
     -v "$repo_root/LICENSE:/src/LICENSE:ro"
     -v "$repo_root/NOTICE:/src/NOTICE:ro"
@@ -108,7 +121,32 @@ else
   previous=/pkg/previous.deb
 fi
 previous_version="$(dpkg-deb -f "$previous" Version)"
-dpkg --compare-versions "$previous_version" lt "$version" || fail "versão anterior ($previous_version) não é menor que $version"
+[[ "$(dpkg-deb -f "$previous" Package)" == calango-desktop ]] || fail "nome do pacote anterior"
+if [[ "${CALANGO_PACKAGE_SAME_VERSION:-false}" == true ]]; then
+  [[ "$previous" == /pkg/previous.deb ]] || fail "a reinstalação exige um pacote anterior real"
+  dpkg --compare-versions "$previous_version" eq "$version" || fail "versões diferentes: use o fluxo normal de atualização"
+  work="$(mktemp -d)"
+  dpkg-deb -x "$previous" "$work/previous"
+  dpkg-deb -x /pkg/current.deb "$work/current"
+  resources=opt/Calango/resources
+  for payload in bin/calango app.asar; do
+    [[ -s "$work/previous/$resources/$payload" && -s "$work/current/$resources/$payload" ]] ||
+      fail "carga executável ausente nos pacotes: $payload"
+  done
+  if cmp -s "$work/previous/$resources/bin/calango" "$work/current/$resources/bin/calango" &&
+    cmp -s "$work/previous/$resources/app.asar" "$work/current/$resources/app.asar"; then
+    fail "os dois pacotes contêm o mesmo daemon e app; informe builds distintas"
+  fi
+  current_daemon_sum="$(sha256sum < "$work/current/$resources/bin/calango")"
+  current_asar_sum="$(sha256sum < "$work/current/$resources/app.asar")"
+  rm -rf -- "$work"
+  operation=reinstalar
+  apt_operation=(--reinstall)
+else
+  dpkg --compare-versions "$previous_version" lt "$version" || fail "versão anterior ($previous_version) não é menor que $version"
+  operation=atualizar
+  apt_operation=()
+fi
 
 daemon=/opt/Calango/resources/bin/calango
 useradd -m tester
@@ -162,9 +200,13 @@ assert_vault_retained
 stop_daemon
 [[ -f "$data_dir/calango.db" ]] || fail "daemon anterior não criou calango.db"
 
-echo "== atualizar para $version"
-apt-get install -y -qq --no-install-recommends /pkg/current.deb >/dev/null
+echo "== $operation para $version"
+apt-get install -y -qq --no-install-recommends "${apt_operation[@]}" /pkg/current.deb >/dev/null
 [[ "$(dpkg-query -W -f '${Version}' calango-desktop)" == "$version" ]] || fail "versão após atualização"
+if [[ "${CALANGO_PACKAGE_SAME_VERSION:-false}" == true ]]; then
+  [[ "$(sha256sum < "$daemon")" == "$current_daemon_sum" ]] || fail "daemon instalado não corresponde à build atual"
+  [[ "$(sha256sum < /opt/Calango/resources/app.asar)" == "$current_asar_sum" ]] || fail "app instalado não corresponde à build atual"
+fi
 
 echo "== arquivos"
 for f in /opt/Calango/calango-desktop /opt/Calango/resources/app.asar "$daemon" \
@@ -233,7 +275,7 @@ for p in /opt/Calango /usr/bin/calango-desktop /usr/share/applications/calango-d
 done
 update-alternatives --query calango-desktop >/dev/null 2>&1 && fail "alternativa calango-desktop ainda registrada"
 printf '%s\n' "$state_checksum" | sha256sum --check --status || fail "remoção alterou ou apagou a base do usuário"
-echo "OK: $(. /etc/os-release && echo "$PRETTY_NAME"): instalar $previous_version, atualizar para $version, daemon, licenças e remoção"
+echo "OK: $(. /etc/os-release && echo "$PRETTY_NAME"): instalar $previous_version, $operation para $version, daemon, licenças e remoção"
 IN_CONTAINER
   echo "::endgroup::"
 done
