@@ -51,6 +51,7 @@ Cada teste recebe um ambiente novo, criado pela fixture `apps/desktop/e2e/app.ts
 | Teste | O que verifica |
 |---|---|
 | onboarding | conta Codex e agente criados pela interface; ponte `window.calango` só com os seis métodos esperados; sem `require`, `process` ou `ipcRenderer` no renderer; IPC rejeita argumento inválido; `window.open` e navegação para fora de `app://calango` são bloqueados |
+| protocolo app | o protocolo nativo serve HTML com CSP, devolve404 para arquivo ausente/host inválido e403 para caminho fora da raiz; usa `net.fetch` real do Electron, sem mock do handler |
 | chat e uso | mensagem enviada, resposta do provider fake exibida, execução `done` e linha de uso com tokens |
 | cancelamento | execução lenta parada pelo botão; status `stopped` e sem resposta |
 | aprovação | escrita pelo conector deixa a execução em `waiting_approval`; o item Aprovações do menu passa a descrever 1 pendente sem mudar o nome acessível; aprovação pela conversa conclui a execução com o resultado da ferramenta; fila e contador vazios depois; arquivo de efeitos comprova uma única escrita e segunda decisão retorna 409 |
@@ -68,6 +69,16 @@ Só falhas guardam evidência em `apps/desktop/e2e-results/`: trace do Playwrigh
 
 O log também é gravado como `electron.log` antes de encerrar o tracing. Assim uma
 queda do próprio Electron não apaga o diagnóstico quando `tracing.stop` falha.
+
+O bootstrap captura o construtor `Response` no contexto principal antes de registrar
+`protocol.handle` (#327). Assim o callback nativo não é o primeiro a carregar os
+Web globals lazy do Node/Undici. O construtor real também produz as respostas de
+erro; não há polyfill, mutação de globais, retry ou redução de sandbox/CSP.
+O onboarding e `e2e/protocol.spec.ts` podem ser exercitados em boots frios com:
+
+```bash
+npm run desktop:e2e -- --retries=0 --grep 'protocolo app:|onboarding' --repeat-each=20 --max-failures=1
+```
 
 ## Limitações
 

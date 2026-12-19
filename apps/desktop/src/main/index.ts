@@ -34,6 +34,10 @@ const APP_ORIGIN = `${APP_SCHEME}://calango`;
 const repoRoot = path.resolve(__dirname, '..', '..', '..', '..');
 const rendererRoot = path.resolve(__dirname, '..', 'renderer');
 
+// Initialize Node's lazy Web globals in the main context, before Electron's native
+// protocol callback can be the first to load Undici (#327).
+const RendererResponse = Response;
+
 const addr = loopbackAddr(process.env.CALANGO_ADDR ?? '127.0.0.1:7317');
 const binaryName = process.platform === 'win32' ? 'calango.exe' : 'calango';
 // The installed app carries the daemon in resources/bin (apps/desktop/electron-builder.yml).
@@ -130,22 +134,22 @@ async function serveRenderer(request: Request): Promise<Response> {
   try {
     const url = new URL(request.url);
     if (url.hostname !== 'calango') {
-      return new Response('not found', { status: 404 });
+      return new RendererResponse('not found', { status: 404 });
     }
     const rel = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname);
     const file = path.resolve(rendererRoot, `.${rel}`);
     if (!file.startsWith(rendererRoot + path.sep)) {
-      return new Response('forbidden', { status: 403 });
+      return new RendererResponse('forbidden', { status: 403 });
     }
     const body = await readFile(file);
-    return new Response(body, {
+    return new RendererResponse(body, {
       headers: {
         'Content-Type': mimeTypes[path.extname(file)] ?? 'application/octet-stream',
         'Content-Security-Policy': contentSecurityPolicy,
       },
     });
   } catch {
-    return new Response('not found', { status: 404 });
+    return new RendererResponse('not found', { status: 404 });
   }
 }
 
