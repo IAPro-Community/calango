@@ -124,6 +124,42 @@ func (s *Service) Pair(ctx context.Context, code, name, platform string) (Paired
 // Authenticate returns the active device that owns token and records the access. An
 // empty, unknown or revoked token is core.ErrUnauthorized.
 func (s *Service) Authenticate(ctx context.Context, token string) (core.Device, error) {
+	return s.authenticate(ctx, token, "")
+}
+
+// AuthenticateForOwner binds the token to the node's configured owner before
+// recording access. A foreign device is indistinguishable from an unknown token.
+func (s *Service) AuthenticateForOwner(ctx context.Context, ownerID, token string) (core.Device, error) {
+	if ownerID == "" {
+		return core.Device{}, core.ErrUnauthorized
+	}
+	return s.authenticate(ctx, token, ownerID)
+}
+
+// CheckTokenForOwner validates a device for the node owner without recording
+// activity. Long-lived streams use it to enforce revocation without keeping
+// an idle session alive.
+func (s *Service) CheckTokenForOwner(ctx context.Context, ownerID, token string) (core.Device, error) {
+	if ownerID == "" {
+		return core.Device{}, core.ErrUnauthorized
+	}
+	return s.checkToken(ctx, token, ownerID)
+}
+
+func (s *Service) authenticate(ctx context.Context, token, ownerID string) (core.Device, error) {
+	d, err := s.checkToken(ctx, token, ownerID)
+	if err != nil {
+		return core.Device{}, err
+	}
+	at := s.now()
+	if err := s.repo.TouchDevice(ctx, d.ID, at); err != nil {
+		return core.Device{}, err
+	}
+	d.LastSeenAt = at
+	return d, nil
+}
+
+func (s *Service) checkToken(ctx context.Context, token, ownerID string) (core.Device, error) {
 	if token == "" {
 		return core.Device{}, fmt.Errorf("%w: missing token", core.ErrUnauthorized)
 	}
@@ -134,14 +170,12 @@ func (s *Service) Authenticate(ctx context.Context, token string) (core.Device, 
 	if err != nil {
 		return core.Device{}, fmt.Errorf("authenticate: %w", err)
 	}
+	if ownerID != "" && d.OwnerID != ownerID {
+		return core.Device{}, core.ErrUnauthorized
+	}
 	if !d.Active() {
 		return core.Device{}, fmt.Errorf("%w: device revoked", core.ErrUnauthorized)
 	}
-	at := s.now()
-	if err := s.repo.TouchDevice(ctx, d.ID, at); err != nil {
-		return core.Device{}, err
-	}
-	d.LastSeenAt = at
 	return d, nil
 }
 
@@ -159,6 +193,27 @@ func (s *Service) Revoke(ctx context.Context, ownerID, actorID, deviceID string)
 		return err
 	}
 	return s.repo.RevokeDevice(ctx, ownerID, deviceID, at, ev)
+}
+
+// RevokePlatform revokes every active device of ownerID paired from platform and returns
+// how many it revoked. The daemon calls it at startup for "web": browser sessions live in
+// memory, so after a restart no web device has a session left to use its token.
+func (s *Service) RevokePlatform(ctx context.Context, ownerID, actorID, platform string) (int, error) {
+	list, err := s.repo.ListDevices(ctx, ownerID)
+	if err != nil {
+		return 0, err
+	}
+	revoked := 0
+	for _, d := range list {
+		if d.Platform != platform || !d.Active() {
+			continue
+		}
+		if err := s.Revoke(ctx, ownerID, actorID, d.ID); err != nil {
+			return revoked, err
+		}
+		revoked++
+	}
+	return revoked, nil
 }
 
 func (s *Service) audit(at time.Time, actorID, action, subject string, facts map[string]any) (core.AuditEvent, error) {

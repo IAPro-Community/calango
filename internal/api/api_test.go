@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"calango/internal/devices"
 	"calango/internal/events"
 	"calango/internal/gateway"
+	"calango/internal/license"
 	"calango/internal/memory"
 	"calango/internal/providers"
 	"calango/internal/routines"
@@ -67,7 +69,8 @@ func newTestEnvWithApproval(t *testing.T, trusted []netip.Prefix) (http.Handler,
 	return newTestEnvWithGateway(t, trusted, gw, func() { close(gw.done) })
 }
 
-func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversations.Gateway, releaseGateway func()) (http.Handler, *store.Store, *approvals.Service) {
+// newTestEnvWithGateway builds the handler; opts adjust the Config before it is used.
+func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversations.Gateway, releaseGateway func(), opts ...func(*Config)) (http.Handler, *store.Store, *approvals.Service) {
 	t.Helper()
 	database, err := store.OpenMemory(context.Background())
 	if err != nil {
@@ -141,7 +144,11 @@ func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversation
 	if releaseGateway != nil {
 		t.Cleanup(releaseGateway)
 	}
-	h, err := NewHandler(Config{
+	licenseMgr, err := license.NewManager(filepath.Join(t.TempDir(), "calango.license"), nil, now)
+	if err != nil {
+		t.Fatalf("license manager: %v", err)
+	}
+	cfg := Config{
 		Agents:         agentSvc,
 		Accounts:       providerSvc,
 		Memories:       memorySvc,
@@ -154,12 +161,17 @@ func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversation
 		Events:         hub,
 		Routines:       routinesSvc,
 		Tools:          toolsSvc,
+		License:        licenseMgr,
 		Token:          localToken,
 		OwnerID:        testOwner,
 		DeviceID:       testDeviceID,
 		TrustedProxies: trusted,
 		CORSOrigins:    []string{testDesktopOrigin},
-	})
+	}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	h, err := NewHandler(cfg)
 	if err != nil {
 		t.Fatalf("new handler: %v", err)
 	}
@@ -252,6 +264,11 @@ func TestAgentLifecycleThroughHTTP(t *testing.T) {
 	if agent.RunOn != "pc" || agent.Approval != "sensitive" {
 		t.Fatalf("defaults run_on=%q approval_level=%q, want pc and sensitive", agent.RunOn, agent.Approval)
 	}
+	// The store fills the account key of each chain step; the answer must name it, or
+	// the desktop shows an account the person did not choose.
+	if !strings.Contains(created.Body.String(), `"account":"anthropic/default"`) {
+		t.Fatalf("created agent did not name the provider account: %s", created.Body.String())
+	}
 
 	path := "/v1/agents/" + agent.ID
 	expectStatus(t, call(t, h, http.MethodGet, path, testToken, ""), http.StatusOK)
@@ -261,6 +278,9 @@ func TestAgentLifecycleThroughHTTP(t *testing.T) {
 	expectStatus(t, replaced, http.StatusOK)
 	if !strings.Contains(replaced.Body.String(), `"name":"Calango 2"`) {
 		t.Fatalf("replace did not change name: %s", replaced.Body.String())
+	}
+	if !strings.Contains(replaced.Body.String(), `"account":"anthropic/default"`) {
+		t.Fatalf("replaced agent did not name the provider account: %s", replaced.Body.String())
 	}
 
 	list := call(t, h, http.MethodGet, "/v1/agents", testToken, "")
@@ -396,9 +416,9 @@ func TestApprovalDecisionAPIExecutesApprovedSnapshot(t *testing.T) {
 		Args: json.RawMessage(`{"title":"groceries"}`),
 	}
 	executed := make(chan core.Action, 1)
-	approvalSvc.SetExecutor(core.ActionConnectorWrite, func(_ context.Context, _, _ string, action core.Action) error {
+	approvalSvc.SetExecutor(core.ActionConnectorWrite, func(_ context.Context, _, _ string, action core.Action) (approvals.Receipt, error) {
 		executed <- action
-		return nil
+		return approvals.Receipt{}, nil
 	})
 	pending, err := approvalSvc.Request(ctx, testOwner, agent.ID, runID, action)
 	if err != nil {

@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { Agent, ProviderAccount } from '@calango/sdk-ts';
+import type {
+  Agent,
+  ProviderAccount,
+  ProviderAccountInput,
+  ProviderKindDescriptor,
+  ProviderModel,
+} from '@calango/sdk-ts';
 import { usePoll } from '../usePoll';
 import type { ScreenProps } from './props';
+import { Button, Card, Field, Input, PageHeader, Select, Textarea } from '@';
 
 const DEFAULT_LABEL = 'default';
-
-// The vault item for an Anthropic account. Mirrors providers.keyItem in the daemon: the
-// API returns only the account key (kind/label), not the item name.
-function anthropicKeyItem(label: string): string {
-  return label === DEFAULT_LABEL ? 'anthropic-api-key' : `anthropic-${label}-api-key`;
-}
 
 export function AgentsScreen({ client, t }: ScreenProps) {
   const load = useCallback(async () => {
@@ -22,6 +23,21 @@ export function AgentsScreen({ client, t }: ScreenProps) {
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [maestroBusyAgent, setMaestroBusyAgent] = useState<string | null>(null);
+  const [capacityBusy, setCapacityBusy] = useState<string | null>(null);
+  const [editingAgent, setEditingAgent] = useState<string | null>(null);
+
+  async function refreshCapacity(accountId: string) {
+    setActionError(null);
+    setCapacityBusy(accountId);
+    try {
+      await client.refreshProviderCapacity(accountId);
+      refresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCapacityBusy(null);
+    }
+  }
 
   async function toggleAgentMaestro(agent: Agent) {
     setActionError(null);
@@ -37,6 +53,7 @@ export function AgentsScreen({ client, t }: ScreenProps) {
         token_limit_month: agent.token_limit_month,
         approval_level: agent.approval_level,
         maestro_enabled: !agent.maestro_enabled,
+        capacity_routing: agent.capacity_routing,
       });
       refresh();
     } catch (err) {
@@ -47,59 +64,79 @@ export function AgentsScreen({ client, t }: ScreenProps) {
   }
 
   return (
-    <section className="screen">
-      <header className="screen-header">
-        <h1>{t('navAgents')}</h1>
-        <div className="actions">
-          <button
-            type="button"
-            onClick={() => {
-              setActionError(null);
-              void client
-                .pauseAll()
-                .then(refresh)
-                .catch((err) => setActionError(err instanceof Error ? err.message : String(err)));
-            }}
-          >
-            {t('agentPauseAll')}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActionError(null);
-              void client
-                .resumeAll()
-                .then(refresh)
-                .catch((err) => setActionError(err instanceof Error ? err.message : String(err)));
-            }}
-          >
-            {t('agentResumeAll')}
-          </button>
-        </div>
-      </header>
-      {error && <p className="error">{error}</p>}
-      {actionError && <p className="error">{actionError}</p>}
+    <section className="flex flex-col gap-md">
+      <PageHeader
+        title={t('navAgents')}
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setActionError(null);
+                void client
+                  .pauseAll()
+                  .then(refresh)
+                  .catch((err) => setActionError(err instanceof Error ? err.message : String(err)));
+              }}
+            >
+              {t('agentPauseAll')}
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setActionError(null);
+                void client
+                  .resumeAll()
+                  .then(refresh)
+                  .catch((err) => setActionError(err instanceof Error ? err.message : String(err)));
+              }}
+            >
+              {t('agentResumeAll')}
+            </Button>
+          </>
+        }
+      />
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {actionError && (
+        <p className="error" role="alert">
+          {actionError}
+        </p>
+      )}
 
-      <div className="grid">
-        <div className="card">
-          <h2>{t('agentCreate')}</h2>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-start gap-md">
+        <Card title={t('agentCreate')}>
           <AgentForm accounts={accounts} onCreated={refresh} client={client} t={t} />
-        </div>
-        <div className="card">
-          <h2>{t('accountCreate')}</h2>
+        </Card>
+        <Card title={t('accountCreate')}>
           <AccountForm onCreated={refresh} client={client} t={t} />
-          <ul className="list">
-            {accounts.map((account) => (
-              <li key={account.id}>
-                <span>{account.key}</span>
-                <span className="muted">{account.setup}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+          {accounts.length > 0 && (
+            <ul className="list">
+              {accounts.map((account) => (
+                <li key={account.id}>
+                  <span>{account.key}</span>
+                  <span className="muted">{account.setup}</span>
+                  <AccountCapacity account={account} t={t} />
+                  {account.kind === 'codex' && account.label !== DEFAULT_LABEL && (
+                    <button
+                      type="button"
+                      disabled={capacityBusy !== null || account.capacity?.reason === 'monitor_disabled'}
+                      onClick={() => void refreshCapacity(account.id)}
+                    >
+                      {capacityBusy === account.id ? t('commonLoading') : t('capacityRefresh')}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
       </div>
 
-      <div className="card">
+      <Card>
         {agents.length === 0 ? (
           <p className="muted">{t('agentEmpty')}</p>
         ) : (
@@ -113,42 +150,291 @@ export function AgentsScreen({ client, t }: ScreenProps) {
                     {agent.role ? `${agent.role} · ` : ''}
                     {t(agent.paused ? 'agentStatusPaused' : 'agentStatusActive')}
                   </span>
+                  <span className="muted">
+                    {t('routingOrder')}:{' '}
+                    {agent.providers.map((provider) => provider.account ?? provider.account_id).join(' → ')}
+                  </span>
+                  {agent.capacity_routing && <span className="muted">{t('routingStrict')}</span>}
+                  <button type="button" onClick={() => setEditingAgent(agent.id)}>
+                    {t('routingEdit')}
+                  </button>
+                  {editingAgent === agent.id && (
+                    <AgentRoutingEditor
+                      key={agent.id}
+                      agent={agent}
+                      accounts={accounts}
+                      client={client}
+                      t={t}
+                      onClose={() => setEditingAgent(null)}
+                      onSaved={() => {
+                        setEditingAgent(null);
+                        refresh();
+                      }}
+                    />
+                  )}
                   {hasCodex && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
                       onClick={() => void toggleAgentMaestro(agent)}
-                      disabled={maestroBusyAgent !== null}
+                      disabled={maestroBusyAgent !== null || agent.capacity_routing === true}
                     >
                       {maestroBusyAgent === agent.id
                         ? t('commonLoading')
                         : t(agent.maestro_enabled ? 'agentMaestroUnlink' : 'agentMaestroLink')}
-                    </button>
+                    </Button>
                   )}
                 </li>
               );
             })}
           </ul>
         )}
-      </div>
+      </Card>
     </section>
   );
 }
 
+function AgentRoutingEditor({
+  agent,
+  accounts,
+  client,
+  t,
+  onClose,
+  onSaved,
+}: ScreenProps & {
+  agent: Agent;
+  accounts: ProviderAccount[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [chain, setChain] = useState(() => agent.providers.map(({ account_id, model }) => ({ account_id, model })));
+  const [strict, setStrict] = useState(agent.capacity_routing === true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const unused = accounts.filter((account) => !chain.some((entry) => entry.account_id === account.id));
+
+  function move(index: number, delta: number) {
+    setChain((current) => {
+      const next = [...current];
+      const other = index + delta;
+      if (other < 0 || other >= next.length) return current;
+      [next[index], next[other]] = [next[other], next[index]];
+      return next;
+    });
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await client.updateAgent(agent.id, {
+        name: agent.name,
+        role: agent.role || undefined,
+        instructions: agent.instructions || undefined,
+        providers: chain,
+        reasoning_effort: agent.reasoning_effort || undefined,
+        run_on: agent.run_on,
+        token_limit_month: agent.token_limit_month,
+        approval_level: agent.approval_level,
+        maestro_enabled: agent.maestro_enabled,
+        capacity_routing: strict,
+      });
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="form" onSubmit={(event) => void save(event)}>
+      <p className="muted">{t('routingOrder')}</p>
+      {chain.map((entry, index) => {
+        const account = accounts.find((item) => item.id === entry.account_id);
+        return (
+          <div key={entry.account_id}>
+            <span>
+              {index + 1}. {account?.key ?? entry.account_id}
+            </span>
+            {account && <AccountCapacity account={account} t={t} />}
+            <label>
+              {t('agentModel')}
+              <input
+                value={entry.model}
+                required
+                onChange={(event) => {
+                  const model = event.target.value;
+                  setChain((current) =>
+                    current.map((item, position) => (position === index ? { ...item, model } : item)),
+                  );
+                }}
+              />
+            </label>
+            <div className="actions">
+              <button type="button" disabled={busy || index === 0} onClick={() => move(index, -1)}>
+                {t('routingUp')}
+              </button>
+              <button type="button" disabled={busy || index === chain.length - 1} onClick={() => move(index, 1)}>
+                {t('routingDown')}
+              </button>
+              <button
+                type="button"
+                disabled={busy || chain.length === 1}
+                onClick={() => setChain((current) => current.filter((_, position) => position !== index))}
+              >
+                {t('routingRemove')}
+              </button>
+            </div>
+          </div>
+        );
+      })}
+      {unused.length > 0 && chain.length < 8 && (
+        <label>
+          {t('routingAdd')}
+          <select
+            value=""
+            disabled={busy}
+            onChange={(event) => {
+              const accountId = event.target.value;
+              if (accountId) {
+                setChain((current) => [...current, { account_id: accountId, model: current[0].model }]);
+              }
+            }}
+          >
+            <option value="" disabled>
+              —
+            </option>
+            {unused.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.key}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="check-label">
+        <input
+          type="checkbox"
+          checked={strict}
+          disabled={busy || agent.maestro_enabled}
+          onChange={(event) => setStrict(event.target.checked)}
+        />
+        {t('routingStrict')}
+      </label>
+      <p className="muted">{t('routingStrictNote')}</p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="actions">
+        <button type="submit" disabled={busy}>
+          {t('routingSave')}
+        </button>
+        <button type="button" disabled={busy} onClick={onClose}>
+          {t('routingCancel')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function AccountCapacity({ account, t }: { account: ProviderAccount; t: ScreenProps['t'] }) {
+  const capacity = account.capacity;
+  if (!capacity) return <span className="muted">{t('capacityUnknown')}</span>;
+  const status = (() => {
+    switch (capacity.status) {
+      case 'LIVE':
+      case 'CACHED':
+        return t('capacityObserved');
+      case 'UNSUPPORTED':
+        return t('capacityUnsupported');
+      case 'ERROR':
+        return t('capacityError');
+      case 'STALE':
+        return t('capacityStale');
+      case 'RATE_LIMITED':
+        return t('capacityRateLimited');
+      default:
+        return t('capacityUnknown');
+    }
+  })();
+  return (
+    <div>
+      <span className="muted">
+        {t('capacityLabel')}: {status}
+      </span>
+      {capacity.reason === 'monitor_disabled' && <p className="muted">{t('capacityDisabled')}</p>}
+      {capacity.reason === 'shared_home' && <p className="muted">{t('capacitySharedHome')}</p>}
+      {capacity.reason === 'identity_unverified' && <p className="muted">{t('capacityIdentity')}</p>}
+      {capacity.reason === 'auth_required' && <p className="muted">{t('capacityAuthRequired')}</p>}
+      {capacity.reason === 'lease_reconciliation_required' && <p className="muted">{t('capacityReconcile')}</p>}
+      {capacity.observed_at && (
+        <p className="muted">
+          {t('capacityUpdated')}: {new Date(capacity.observed_at).toLocaleString()} · {capacity.source}
+        </p>
+      )}
+      {capacity.windows.map((window) => (
+        <p className="muted" key={`${window.group}/${window.kind}`}>
+          {window.kind}:{' '}
+          {window.remaining_percent === undefined
+            ? t('capacityUnknown')
+            : `${window.remaining_percent.toFixed(0)}% ${t('capacityRemaining')}`}
+          {window.reset_at && ` · ${t('capacityReset')}: ${new Date(window.reset_at).toLocaleString()}`}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => void }) {
-  const [kind, setKind] = useState<'codex' | 'anthropic'>('codex');
+  const [kinds, setKinds] = useState<ProviderKindDescriptor[]>([]);
+  const [kind, setKind] = useState('');
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const selectedKind = kinds.find((entry) => entry.kind === kind);
+  const requiresKey = selectedKind?.auth_kind === 'api_key';
   const [label, setLabel] = useState(DEFAULT_LABEL);
   const [secret, setSecret] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    setCatalogLoading(true);
+    setCatalogError(null);
+    setKinds([]);
+    setKind('');
+    setSecret('');
+    void client
+      .listProviderKinds()
+      .then((entries) => {
+        if (!active) return;
+        setKinds(entries);
+        setKind((entries.find((entry) => entry.kind === 'codex') ?? entries[0])?.kind ?? '');
+      })
+      .catch((err: unknown) => {
+        if (active) setCatalogError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (active) setCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!selectedKind) return;
     setBusy(true);
     setFormError(null);
     try {
-      await client.createProviderAccount({ kind, label });
-      if (kind === 'anthropic') {
-        await client.setVaultSecret(anthropicKeyItem(label), secret);
+      const created = await client.createProviderAccount({ kind: kind as ProviderAccountInput['kind'], label });
+      if (requiresKey) {
+        if (!created.secret_item) throw new Error(t('accountVaultDestinationMissing'));
+        await client.setVaultSecret(created.secret_item, secret);
         setSecret('');
       }
       onCreated();
@@ -160,42 +446,62 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
   }
 
   return (
-    <form className="form" onSubmit={(event) => void submit(event)}>
-      <label>
-        {t('accountKind')}
-        <select value={kind} onChange={(event) => setKind(event.target.value as 'codex' | 'anthropic')}>
-          <option value="codex">Codex</option>
-          <option value="anthropic">Anthropic</option>
-        </select>
-      </label>
-      <label>
-        {t('accountLabel')}
-        <input
+    <form className="flex flex-col gap-sm" onSubmit={(event) => void submit(event)}>
+      <Field label={t('accountKind')}>
+        <Select
+          value={kind}
+          disabled={catalogLoading || kinds.length === 0}
+          onChange={(event) => {
+            setKind(event.target.value);
+            setSecret('');
+          }}
+        >
+          {kinds.map((entry) => (
+            <option key={entry.kind} value={entry.kind}>
+              {entry.display_name}
+            </option>
+          ))}
+        </Select>
+        {catalogLoading && <span className="muted">{t('commonLoading')}</span>}
+        {!catalogLoading && kinds.length === 0 && !catalogError && (
+          <span className="muted">{t('accountNoProviders')}</span>
+        )}
+        {catalogError && (
+          <p className="error" role="alert">
+            {catalogError}
+          </p>
+        )}
+      </Field>
+      <Field label={t('accountLabel')}>
+        <Input
           value={label}
           onChange={(event) => setLabel(event.target.value)}
           required
           pattern="[a-z0-9][a-z0-9-]{0,31}"
         />
-      </label>
-      {kind === 'anthropic' ? (
-        <label>
-          {t('accountAnthropicKey')}
-          <input
+      </Field>
+      {requiresKey ? (
+        <Field label={t('accountApiKey')}>
+          <Input
             type="password"
             value={secret}
             onChange={(event) => setSecret(event.target.value)}
             required
             autoComplete="off"
           />
-        </label>
-      ) : (
-        <p className="muted">{t('accountCodexNote')}</p>
-      )}
+        </Field>
+      ) : selectedKind ? (
+        <p className="muted">{t('accountCliNote')}</p>
+      ) : null}
       <p className="muted">{t('accountSecretNote')}</p>
-      {formError && <p className="error">{formError}</p>}
-      <button type="submit" disabled={busy}>
+      {formError && (
+        <p className="error" role="alert">
+          {formError}
+        </p>
+      )}
+      <Button type="submit" disabled={busy || !selectedKind}>
         {t('accountCreate')}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -217,6 +523,11 @@ function AgentForm({
   const [maestroEnabled, setMaestroEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<{
+    accountId: string;
+    client: ScreenProps['client'];
+    models: ProviderModel[];
+  } | null>(null);
 
   useEffect(() => {
     if (accountId === '' && accounts[0]) {
@@ -224,9 +535,45 @@ function AgentForm({
     }
   }, [accountId, accounts]);
   const selectedAccount = accounts.find((account) => account.id === accountId);
+  const catalogReady = catalog !== null && catalog.accountId === accountId && catalog.client === client;
+  const models = catalogReady ? catalog.models : [];
+  const canSubmit =
+    selectedAccount !== undefined &&
+    catalogReady &&
+    model.trim() !== '' &&
+    (models.length === 0 || models.some((entry) => entry.id === model));
+
+  // The catalog is the provider CLI's own list. An empty answer keeps the free
+  // field so accounts without a catalog (or an offline probe) still work.
+  useEffect(() => {
+    let active = true;
+    setModel('');
+    if (!accountId) {
+      return () => {
+        active = false;
+      };
+    }
+    client
+      .listProviderModels(accountId)
+      .then((list) => {
+        if (active) {
+          setCatalog({ accountId, client, models: list });
+          setModel(list.length === 1 ? (list[0]?.id ?? '') : '');
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setCatalog({ accountId, client, models: [] });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [accountId, client]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || !canSubmit) return;
     setBusy(true);
     setFormError(null);
     try {
@@ -257,22 +604,26 @@ function AgentForm({
   }
 
   return (
-    <form className="form" onSubmit={(event) => void submit(event)}>
-      <label>
-        {t('agentName')}
-        <input value={name} onChange={(event) => setName(event.target.value)} required />
-      </label>
-      <label>
-        {t('agentRole')}
-        <input value={role} onChange={(event) => setRole(event.target.value)} />
-      </label>
-      <label>
-        {t('agentInstructions')}
-        <textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={3} />
-      </label>
-      <label>
-        {t('agentProviderAccount')}
-        <select value={accountId} onChange={(event) => setAccountId(event.target.value)} required>
+    <form className="flex flex-col gap-sm" onSubmit={(event) => void submit(event)}>
+      <Field label={t('agentName')}>
+        <Input value={name} onChange={(event) => setName(event.target.value)} required />
+      </Field>
+      <Field label={t('agentRole')}>
+        <Input value={role} onChange={(event) => setRole(event.target.value)} />
+      </Field>
+      <Field label={t('agentInstructions')}>
+        <Textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={3} />
+      </Field>
+      <Field label={t('agentProviderAccount')}>
+        <Select
+          value={accountId}
+          onChange={(event) => {
+            setModel('');
+            setCatalog(null);
+            setAccountId(event.target.value);
+          }}
+          required
+        >
           <option value="" disabled>
             —
           </option>
@@ -281,41 +632,52 @@ function AgentForm({
               {account.key}
             </option>
           ))}
-        </select>
-      </label>
-      <label>
-        {t('agentModel')}
-        <input value={model} onChange={(event) => setModel(event.target.value)} required />
-      </label>
-      <label>
-        {t('agentTokenLimit')}
-        <input
+        </Select>
+      </Field>
+      {models.length > 0 ? (
+        <Field label={t('agentModel')}>
+          <Select value={model} onChange={(event) => setModel(event.target.value)} required>
+            <option value="" disabled>
+              —
+            </option>
+            {models.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label || entry.id}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : (
+        <Field label={t('agentModel')} hint={t('agentModelManual')}>
+          <Input value={model} onChange={(event) => setModel(event.target.value)} disabled={!catalogReady} required />
+        </Field>
+      )}
+      <Field label={t('agentTokenLimit')}>
+        <Input
           type="number"
           min={1}
           value={tokenLimit}
           onChange={(event) => setTokenLimit(Number(event.target.value))}
           required
         />
-      </label>
-      <label>
-        {t('agentRunOn')}
-        <select value={runOn} onChange={(event) => setRunOn(event.target.value as 'auto' | 'pc' | 'vps')}>
+      </Field>
+      <Field label={t('agentRunOn')}>
+        <Select value={runOn} onChange={(event) => setRunOn(event.target.value as 'auto' | 'pc' | 'vps')}>
           <option value="auto">{t('runOnAuto')}</option>
           <option value="pc">{t('runOnPc')}</option>
           <option value="vps">{t('runOnVps')}</option>
-        </select>
-      </label>
-      <label>
-        {t('agentApprovalLevel')}
-        <select
+        </Select>
+      </Field>
+      <Field label={t('agentApprovalLevel')}>
+        <Select
           value={approvalLevel}
           onChange={(event) => setApprovalLevel(event.target.value as 'always' | 'sensitive' | 'trusted')}
         >
           <option value="always">{t('approvalAlways')}</option>
           <option value="sensitive">{t('approvalSensitive')}</option>
           <option value="trusted">{t('approvalTrusted')}</option>
-        </select>
-      </label>
+        </Select>
+      </Field>
       {selectedAccount?.kind === 'codex' && (
         <>
           <label className="check-label">
@@ -329,10 +691,14 @@ function AgentForm({
           <p className="muted">{t('agentMaestroDescription')}</p>
         </>
       )}
-      {formError && <p className="error">{formError}</p>}
-      <button type="submit" disabled={busy}>
+      {formError && (
+        <p className="error" role="alert">
+          {formError}
+        </p>
+      )}
+      <Button type="submit" disabled={busy || !canSubmit}>
         {t('agentCreate')}
-      </button>
+      </Button>
     </form>
   );
 }

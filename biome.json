@@ -4,11 +4,22 @@
     "includes": [
       "apps/desktop/src/**",
       "apps/desktop/test/**",
+      "apps/desktop/e2e/**",
+      "apps/desktop/playwright.config.ts",
       "apps/desktop/vite.config.ts",
+      "apps/desktop/vitest.config.ts",
       "packages/sdk-ts/src/**",
+      "packages/ui/src/**",
+      "apps/web/src/**",
+      "apps/web/vite.config.ts",
+      "apps/web/vitest.config.ts",
       "scripts/*.mjs",
       "!packages/sdk-ts/src/schema.ts",
-      "!apps/desktop/src/main/trayMessages.ts"
+      "!apps/desktop/src/main/trayMessages.ts",
+      "!apps/desktop/src/renderer/app.css",
+      "!apps/desktop/src/lib/catalog/catalog.css",
+      "!packages/ui/src/styles/theme.css",
+      "!apps/web/src/styles.css"
     ]
   },
   "formatter": {

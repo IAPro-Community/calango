@@ -3,12 +3,15 @@ package conversations_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"calango/internal/core"
 	"calango/internal/gateway"
+	"calango/internal/harness"
 )
 
 // sendAndWait sends one message under key and waits for its run to reach want.
@@ -100,5 +103,54 @@ func TestBudgetExhaustionNeverFallsBack(t *testing.T) {
 	}
 	if n := len(primary.Prompts()) + len(backup.Prompts()); n != 0 {
 		t.Fatalf("provider calls = %d, want 0 when the budget blocks the call", n)
+	}
+}
+
+func TestChainStopsOnPossibleEffectsWithoutOutput(t *testing.T) {
+	primary := &fakeProvider{failure: gateway.ErrUnavailable, effects: true}
+	backup := &fakeProvider{chunks: []string{"never"}}
+	set := providerSet{"fake/primary": primary, "fake/backup": backup}
+	chain := []chainEntry{{label: "primary", model: "m-1"}, {label: "backup", model: "m-2"}}
+	e := newEnvWith(t, set, chain, 1000000, 0)
+	run := sendAndWait(t, e, "k-effects", core.RunFailed)
+	if len(primary.Prompts()) != 1 || len(backup.Prompts()) != 0 || len(attempts(t, e, run.ID)) != 1 {
+		t.Fatal("ambiguous effect must stop the entire chain")
+	}
+}
+
+func TestChainStopsOnUsageIDFailure(t *testing.T) {
+	primary := &fakeProvider{failure: gateway.ErrUnavailable}
+	backup := &fakeProvider{chunks: []string{"never"}}
+	set := providerSet{"fake/primary": primary, "fake/backup": backup}
+	chain := []chainEntry{{label: "primary", model: "m-1"}, {label: "backup", model: "m-2"}}
+	e := newEnvWithUsageID(t, set, chain, 1000000, 0, func(time.Time) (string, error) {
+		return "", errors.New("usage id failure")
+	})
+	run := sendAndWait(t, e, "k-ledger-id", core.RunFailed)
+	steps := attempts(t, e, run.ID)
+	if len(primary.Prompts()) != 0 || len(backup.Prompts()) != 0 || len(steps) != 1 {
+		t.Fatal("ledger ID failure must prevent dispatch and fallback")
+	}
+	if run.ErrorCode != core.ErrCodeStoreError || steps[0]["error_code"] != core.ErrCodeStoreError {
+		t.Fatal("accounting failure must not be reported as provider failure")
+	}
+}
+
+// TestUnsupportedModelReportsItsOwnCode proves a model the login cannot use is a caller
+// fix, not a generic provider failure: the run carries its own code, the attempt records
+// it, and the chain does not fall back as if another provider could serve the same model.
+func TestUnsupportedModelReportsItsOwnCode(t *testing.T) {
+	primary := &fakeProvider{failure: fmt.Errorf("%w: %q", harness.ErrModelNotSupported, "gpt-5")}
+	set := providerSet{"fake/primary": primary}
+	chain := []chainEntry{{label: "primary", model: "gpt-5"}}
+	e := newEnvWith(t, set, chain, 1000000, 0)
+
+	run := sendAndWait(t, e, "k-model", core.RunFailed)
+
+	if run.ErrorCode != core.ErrCodeModelNotSupported {
+		t.Fatalf("error code = %q, want %q", run.ErrorCode, core.ErrCodeModelNotSupported)
+	}
+	if got := attempts(t, e, run.ID); len(got) != 1 || got[0]["error_code"] != core.ErrCodeModelNotSupported {
+		t.Fatalf("attempts = %v, want one model_not_supported attempt", got)
 	}
 }

@@ -77,3 +77,74 @@ func TestLoadRejectsDataDirWithSurroundingWhitespace(t *testing.T) {
 		t.Fatal("Load() accepted CALANGO_DATA_DIR with surrounding whitespace")
 	}
 }
+
+func TestPriceTableConfiguration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prices.json")
+	t.Setenv("CALANGO_PRICE_TABLE_FILE", path)
+	cfg, err := Load()
+	if err != nil || cfg.PriceTableFile != path {
+		t.Fatalf("valid tariff configuration rejected: %v", err)
+	}
+	for _, invalid := range []string{"relative.json", " " + path, path + " "} {
+		t.Setenv("CALANGO_PRICE_TABLE_FILE", invalid)
+		if _, err := Load(); err == nil {
+			t.Fatal("accepted invalid tariff path")
+		}
+		cfg, err := LoadForPrintToken()
+		if err != nil || cfg.PriceTableFile != "" {
+			t.Fatalf("print-token depends on tariff: %v", err)
+		}
+	}
+	cfg = Config{Addr: defaultAddr, DataDir: t.TempDir(), PriceTableFile: path + "\x00"}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("accepted NUL in tariff path")
+	}
+}
+
+func TestLoadReadsAnthropicBaseURL(t *testing.T) {
+	t.Setenv("CALANGO_DATA_DIR", t.TempDir())
+	t.Setenv("CALANGO_ANTHROPIC_BASE_URL", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.AnthropicBaseURL != "" {
+		t.Fatalf("Load().AnthropicBaseURL = %q, want empty", cfg.AnthropicBaseURL)
+	}
+
+	for _, allowed := range []string{
+		"http://127.0.0.1:8080",
+		"http://localhost:8080",
+		"https://[::1]:8443",
+	} {
+		t.Setenv("CALANGO_ANTHROPIC_BASE_URL", allowed)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() with CALANGO_ANTHROPIC_BASE_URL=%q error = %v", allowed, err)
+		}
+		if cfg.AnthropicBaseURL != allowed {
+			t.Fatalf("Load().AnthropicBaseURL = %q, want %q", cfg.AnthropicBaseURL, allowed)
+		}
+	}
+}
+
+func TestLoadRejectsNonLoopbackAnthropicBaseURL(t *testing.T) {
+	t.Setenv("CALANGO_DATA_DIR", t.TempDir())
+
+	for _, rejected := range []string{
+		"https://api.anthropic.com",
+		"http://192.168.0.10:8080",
+		"http://example.com",
+		"ftp://127.0.0.1",
+		"127.0.0.1:8080",
+		" http://127.0.0.1:8080",
+	} {
+		t.Run(rejected, func(t *testing.T) {
+			t.Setenv("CALANGO_ANTHROPIC_BASE_URL", rejected)
+			if _, err := Load(); err == nil {
+				t.Fatalf("Load() accepted CALANGO_ANTHROPIC_BASE_URL=%q", rejected)
+			}
+		})
+	}
+}

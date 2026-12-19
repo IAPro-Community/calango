@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"calango/internal/approvals"
 	"calango/internal/core"
 )
 
@@ -43,9 +44,9 @@ func TestDecisionRunsExecutorWithTheApprovedSnapshot(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	got := make(chan ran, 1)
-	e.svc.SetExecutor(core.ActionConnectorWrite, func(_ context.Context, ownerID, approvalID string, action core.Action) error {
+	e.svc.SetExecutor(core.ActionConnectorWrite, func(_ context.Context, ownerID, approvalID string, action core.Action) (approvals.Receipt, error) {
 		got <- ran{ownerID: ownerID, approvalID: approvalID, action: action}
-		return nil
+		return approvals.Receipt{}, nil
 	})
 
 	a := e.request(connectorWrite(`{"title":"groceries"}`))
@@ -72,9 +73,9 @@ func TestRuleApprovalRunsExecutorWithoutACard(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	got := make(chan string, 2)
-	e.svc.SetExecutor(core.ActionConnectorWrite, func(_ context.Context, _ string, approvalID string, _ core.Action) error {
+	e.svc.SetExecutor(core.ActionConnectorWrite, func(_ context.Context, _ string, approvalID string, _ core.Action) (approvals.Receipt, error) {
 		got <- approvalID
-		return nil
+		return approvals.Receipt{}, nil
 	})
 
 	first := e.request(connectorWrite(`{"title":"a"}`))

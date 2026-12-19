@@ -10,7 +10,7 @@
 
 ## Go
 
-- Go 1.23+; gofmt e go vet sem problemas; Staticcheck quando incorporado à CI.
+- Go 1.26+; gofmt e go vet sem problemas; Staticcheck quando incorporado à CI.
 - internal/core é domínio puro: sem rede, disco ou relógio global; injetar relógio.
 - Erros com contexto (fmt.Errorf com %w), sentinelas exportadas para casos distinguíveis.
 - context.Context primeiro parâmetro em operações de I/O; sem panic em produção salvo invariantes impossíveis.
@@ -29,7 +29,7 @@
 
 ## Dart
 
-- flutter analyze e dart format; SDK gerado packages/sdk-dart; ThemeData a partir dos tokens Dart.
+- flutter analyze e dart format; SDK gerado packages/sdk-dart (CalangoClient + CalangoTransport); ThemeData de packages/theme-flutter (CalangoTheme.light/dark), composto só das constantes geradas de tokens.json. Sem chamadas HTTP manuais à API Calango nem cores avulsas. ADR 0024.
 
 ## API e banco
 

@@ -9,6 +9,7 @@ import (
 	"calango/internal/core"
 	"calango/internal/events"
 	"calango/internal/maestro"
+	"calango/internal/providers"
 )
 
 const (
@@ -59,6 +60,29 @@ func (h *handler) streamEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close()
 
+	// Cookie authentication must remain valid for the lifetime of the socket,
+	// not only at upgrade. Check before sending data and during idle pings.
+	sess := webSessionOf(r.Context())
+	active := func() bool {
+		if sess == nil {
+			return true // preserve the bearer-authenticated desktop contract
+		}
+		if !h.webSessions.active(sess) {
+			return false
+		}
+		device, err := h.devices.CheckTokenForOwner(r.Context(), h.ownerID, sess.token)
+		if err != nil || device.ID != sess.deviceID || !device.Scope.Allows(core.PermRead) {
+			h.webSessions.removeByKey(sess.digest)
+			return false
+		}
+		return true
+	}
+	closeUnauthorized := func() {
+		_ = conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "session expired or revoked"),
+			time.Now().Add(eventWriteWait))
+	}
+
 	// Clients send nothing. Reading exists to process pongs and to notice closes.
 	if err := conn.SetReadDeadline(time.Now().Add(eventPongWait)); err != nil {
 		return
@@ -89,6 +113,10 @@ func (h *handler) streamEvents(w http.ResponseWriter, r *http.Request) {
 					time.Now().Add(eventWriteWait))
 				return
 			}
+			if !active() {
+				closeUnauthorized()
+				return
+			}
 			data, known := eventDataOf(ev)
 			if !known {
 				continue
@@ -100,6 +128,10 @@ func (h *handler) streamEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-ticker.C:
+			if !active() {
+				closeUnauthorized()
+				return
+			}
 			if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(eventWriteWait)); err != nil {
 				return
 			}
@@ -121,6 +153,10 @@ func eventDataOf(ev events.Event) (any, bool) {
 				ID: d.ID, Seq: d.Seq, Kind: d.Kind, Payload: d.Payload, CreatedAt: d.CreatedAt,
 			},
 		}, true
+	case providers.CapacityView:
+		if ev.Type == events.TypeCapacityChanged {
+			return d, true
+		}
 	case maestro.Status, maestro.Release:
 		switch ev.Type {
 		case events.TypeMaestroUpdated, events.TypeMaestroUpdateAvailable:

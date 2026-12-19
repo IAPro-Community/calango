@@ -81,7 +81,7 @@ func TestApprovalSnapshotAndStatusAreEnforcedByTheDatabase(t *testing.T) {
 		t.Fatalf("changing a decided status: err = %v, want status is final", err)
 	}
 
-	if err := st.CompleteApproval(ctx, a.ID, core.OutcomeCompleted, "", auditEvent(strings.Repeat("3", 26), at, "approval.executed")); err != nil {
+	if err := st.CompleteApproval(ctx, a.ID, core.OutcomeCompleted, "", nil, auditEvent(strings.Repeat("3", 26), at, "approval.executed")); err != nil {
 		t.Fatalf("complete: %v", err)
 	}
 	if _, err := st.db.ExecContext(ctx, `UPDATE approvals SET outcome = 'failed', outcome_reason = 'late' WHERE id = ?`, a.ID); err == nil || !strings.Contains(err.Error(), "outcome is final") {

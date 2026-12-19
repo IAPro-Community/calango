@@ -160,7 +160,11 @@ func checkpointBreak(records []Record, cp *Checkpoint) string {
 		return "chain ends before the checkpoint: tail truncated"
 	case int64(len(records)) < cp.EntryCount:
 		return "fewer entries than the checkpoint records"
-	case last.Seq == cp.MaxSeq && last.EntryHash != cp.HeadHash:
+	case last.Seq > cp.MaxSeq:
+		return "chain extends beyond the checkpoint"
+	case int64(len(records)) > cp.EntryCount:
+		return "more entries than the checkpoint records"
+	case last.EntryHash != cp.HeadHash:
 		return "head hash differs from the checkpoint"
 	}
 	return ""

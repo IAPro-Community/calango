@@ -33,6 +33,7 @@ type fakeProvider struct {
 	// failure is returned before any chunk streams; tail after them.
 	failure error
 	tail    error
+	effects bool
 
 	mu                 sync.Mutex
 	codexHomes         []string
@@ -42,6 +43,8 @@ type fakeProvider struct {
 }
 
 func (p *fakeProvider) Name() string { return "fake" }
+
+func (p *fakeProvider) MayHaveSideEffects() bool { return p.effects }
 
 func (p *fakeProvider) Release() {
 	if p.release != nil {
@@ -163,9 +166,16 @@ func (ps providerSet) resolve(_ context.Context, name string) (gateway.Provider,
 
 func newEnvWith(t *testing.T, set providerSet, chain []chainEntry, tokenLimit int64, parallel int) *env {
 	t.Helper()
+	return newEnvWithUsageID(t, set, chain, tokenLimit, parallel, core.NewID)
+}
+
+func newEnvWithUsageID(t *testing.T, set providerSet, chain []chainEntry, tokenLimit int64, parallel int, usageID func(time.Time) (string, error)) *env {
+	t.Helper()
 	ctx := context.Background()
 
-	st, err := store.OpenMemory(ctx)
+	// Use the daemon's disk-backed WAL database: shared-cache memory SQLite
+	// has different locking semantics under concurrent scheduler and ledger writes.
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "calango.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -175,7 +185,7 @@ func newEnvWith(t *testing.T, set providerSet, chain []chainEntry, tokenLimit in
 
 	clk := &clock{t: time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)}
 	gw, err := gateway.New(gateway.Config{
-		Ledger: st, Resolve: set.resolve, Now: clk.now, NewID: core.NewID,
+		Ledger: st, Resolve: set.resolve, Now: clk.now, NewID: usageID,
 	})
 	if err != nil {
 		t.Fatalf("gateway: %v", err)
@@ -255,19 +265,32 @@ func (e *env) newServiceWith(parallel int) *conversations.Service {
 	return svc
 }
 
+// waitStatus also waits for runID to exist: a steer continuation is stored only
+// after the steered run is recorded as stopped, and GetRun reads without the
+// service lock, so a reader can see the stop before the continuation.
 func waitStatus(t *testing.T, e *env, runID string, want core.RunStatus) core.Run {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		detail, err := e.svc.GetRun(context.Background(), owner, runID)
+		if errors.Is(err, core.ErrNotFound) && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+			continue
+		}
 		if err != nil {
 			t.Fatalf("get run %s: %v", runID, err)
 		}
 		if detail.Run.Status == want {
 			return detail.Run
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("run %s status = %s, want %s", runID, detail.Run.Status, want)
+		status := detail.Run.Status
+		if status == core.RunDone || status == core.RunFailed || status == core.RunStopped || time.Now().After(deadline) {
+			kinds := make([]string, 0, len(detail.Steps))
+			for _, step := range detail.Steps {
+				kinds = append(kinds, step.Kind)
+			}
+			t.Fatalf("run %s status = %s, want %s; code=%q tokens=%d/%d steps=%v",
+				runID, status, want, detail.Run.ErrorCode, detail.Run.TokensIn, detail.Run.TokensOut, kinds)
 		}
 		time.Sleep(time.Millisecond)
 	}

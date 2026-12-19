@@ -171,7 +171,7 @@ func TestCallRecordsUnknownPriceAsNullNotZero(t *testing.T) {
 func TestCallMarksEstimatedTokensAsEstimatedCost(t *testing.T) {
 	ledger := &memLedger{limits: map[string]int64{"agent": 1000}}
 	provider := &fakeProvider{usage: Usage{TokensIn: 1_000_000, Estimated: true}}
-	prices := PriceTable{Models: map[string]Price{"fake/m": {InputPerMillion: 2_000_000}}}
+	prices := PriceTable{Version: "fixture", Models: map[string]Price{"fake/m": {InputPerMillion: 2_000_000}}}
 	g := newTestGateway(t, ledger, provider, prices, nil)
 
 	if _, err := g.Call(context.Background(), Caller{AgentID: "agent"}, fakeRequest("m", 10), nil); err != nil {
@@ -283,5 +283,78 @@ func TestNewRejectsDuplicateProviderNames(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("New() accepted two providers named fake")
+	}
+}
+
+func TestUsageIDFailureBlocksBeforeDispatch(t *testing.T) {
+	ledger := &memLedger{limits: map[string]int64{"agent": 100}}
+	provider := &fakeProvider{err: ErrUnavailable}
+	g, err := New(Config{
+		Ledger: ledger, Providers: []Provider{provider},
+		Now:   func() time.Time { return testNow },
+		NewID: func(time.Time) (string, error) { return "", errors.New("id failure") },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = g.Call(context.Background(), Caller{AgentID: "agent"}, fakeRequest("m", 10), nil)
+	if !errors.Is(err, ErrLedger) || provider.calls != 0 || len(ledger.snapshot()) != 0 {
+		t.Fatalf("ledger ID failure must prevent dispatch: %v, calls=%d", err, provider.calls)
+	}
+}
+
+func TestUnknownEffectsAreConservative(t *testing.T) {
+	ledger := &memLedger{limits: map[string]int64{"agent": 100}}
+	provider := &fakeProvider{err: ErrUnavailable}
+	g := newTestGateway(t, ledger, provider, PriceTable{}, nil)
+	_, err := g.Call(context.Background(), Caller{AgentID: "agent"}, fakeRequest("m", 10), nil)
+	if !errors.Is(err, ErrUnavailable) || !AttemptMayHaveEffects(err) {
+		t.Fatalf("unknown adapter must preserve failure and possible effects: %v", err)
+	}
+}
+
+// TestCallRecordsMeasuredUsageAndReleasesTheReservation separates the
+// reservation from the real usage of the call (issue #113). The reservation
+// is an estimate held during the call; the ledger keeps what the provider
+// measured, and the reservation is released when the call ends.
+func TestCallRecordsMeasuredUsageAndReleasesTheReservation(t *testing.T) {
+	ledger := &memLedger{limits: map[string]int64{"agent": 100}}
+	provider := &fakeProvider{usage: Usage{TokensIn: 3, TokensOut: 25}}
+	g := newTestGateway(t, ledger, provider, PriceTable{}, nil)
+
+	usage, err := g.Call(context.Background(), Caller{AgentID: "agent"}, fakeRequest("m", 10), nil)
+	if err != nil {
+		t.Fatalf("Call() error = %v", err)
+	}
+	if usage.TokensIn != 3 || usage.TokensOut != 25 {
+		t.Fatalf("usage = %+v, want the measured 3/25", usage)
+	}
+	rec := ledger.snapshot()[0]
+	if rec.TokensIn != 3 || rec.TokensOut != 25 {
+		t.Fatalf("record = %+v, want the measured 3/25 and not the estimate", rec)
+	}
+
+	// The reservation of 10 tokens was released, so a call that fits the
+	// remaining budget still goes through.
+	provider.usage = Usage{}
+	if _, err := g.Call(context.Background(), Caller{AgentID: "agent"}, fakeRequest("m", 10), nil); err != nil {
+		t.Fatalf("second Call() error = %v, want the reservation released", err)
+	}
+}
+
+// TestCallChargesTheEstimateWhenTheProviderReportsNothing pins the other
+// side of the same boundary: a failed call without measured usage is charged
+// the reservation, so a broken provider is not a way around the budget.
+func TestCallChargesTheEstimateWhenTheProviderReportsNothing(t *testing.T) {
+	ledger := &memLedger{limits: map[string]int64{"agent": 100}}
+	provider := &fakeProvider{err: errors.New("provider died")}
+	g := newTestGateway(t, ledger, provider, PriceTable{}, nil)
+
+	if _, err := g.Call(context.Background(), Caller{AgentID: "agent"}, fakeRequest("m", 40), nil); err == nil {
+		t.Fatal("Call() succeeded without a provider answer")
+	}
+	rec := ledger.snapshot()[0]
+	if rec.TokensIn != 0 || rec.TokensOut != 40 {
+		t.Fatalf("record = %+v, want the estimate 0/40", rec)
 	}
 }

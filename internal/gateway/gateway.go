@@ -6,11 +6,17 @@ package gateway
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"sync"
 	"time"
+
+	"github.com/IAPro-Community/IAPro-SDK/model"
+	"github.com/IAPro-Community/IAPro-SDK/providers/process"
 )
 
 var (
@@ -29,6 +35,9 @@ var (
 	// transport failure, HTTP 429 or 5xx, or a stream that broke. Adapters wrap
 	// it; the caller decides whether output had already reached the client.
 	ErrUnavailable = errors.New("gateway: provider unavailable")
+	// ErrProviderPanic means dispatch began but the adapter or its stream
+	// callback panicked. Effects and actual consumption are uncertain.
+	ErrProviderPanic = errors.New("gateway: provider execution interrupted; outcome unknown")
 )
 
 // maxOutputTokensPerCall bounds MaxOutputTokens so budget arithmetic cannot overflow.
@@ -43,6 +52,49 @@ type Provider interface {
 	Complete(ctx context.Context, req Request, stream func(Chunk)) (Usage, error)
 }
 
+// EffectsProvider is an optional explicit adapter capability. Unknown
+// providers are treated as capable of external effects, even without MCP.
+type EffectsProvider interface {
+	MayHaveSideEffects() bool
+}
+
+// AdmissionProvider holds an account reservation across dispatch and ledger
+// recording. On ambiguous failure, the adapter must retain its fence.
+type AdmissionProvider interface {
+	Admit(context.Context, *Request) (func(error) error, error)
+}
+
+// CapacityRoute is a host-only pre-dispatch decision. Never deserialize it
+// from an API request or use it as a substitute for revalidation.
+type CapacityRoute struct {
+	OwnerID     string
+	RunID       string
+	AccountKey  string
+	Model       string
+	Scope       model.AccountScope
+	ExpiresAt   time.Time
+	SourceKey   string
+	SourceScope model.AccountScope
+	Reason      string
+}
+
+type attemptError struct {
+	err     error
+	effects bool
+}
+
+func (e *attemptError) Error() string { return e.err.Error() }
+func (e *attemptError) Unwrap() error { return e.err }
+
+// AttemptMayHaveEffects returns conservative evidence for chain retry policy.
+func AttemptMayHaveEffects(err error) bool {
+	var attempt *attemptError
+	if errors.As(err, &attempt) {
+		return attempt.effects
+	}
+	return true
+}
+
 // Request is one model call. MaxOutputTokens must be positive: it is part of
 // the pre-call budget estimate. Tools, when set, is the MCP endpoint the model
 // may call for this turn; providers that cannot use it ignore it.
@@ -54,7 +106,12 @@ type Request struct {
 	Tools           *ToolEndpoint
 	// CodexHome overrides the account home for an explicitly linked Maestro agent.
 	// Only the daemon sets this local execution option; it is not an API field.
-	CodexHome string
+	CodexHome        string
+	CapacityRoute    *CapacityRoute
+	AdmissionScope   *model.AccountScope
+	AdmissionOwner   string
+	CheckAdmission   func(context.Context) error
+	AdmissionContext context.Context
 }
 
 // ToolEndpoint is the MCP endpoint of one turn. Token is the bearer token that
@@ -120,6 +177,28 @@ type Ledger interface {
 	RecordUsage(ctx context.Context, rec Record) error
 }
 
+// UsageAttempt is non-secret evidence persisted immediately before dispatch.
+// EstimatedTokens is a reservation, never a claim of actual consumption.
+type UsageAttempt struct {
+	ID              string
+	At              time.Time
+	Caller          Caller
+	Provider        string
+	Model           string
+	EstimatedTokens int64
+}
+
+// AttemptJournal is the durable host-owned accounting boundary. Begin refuses
+// another unsettled attempt for the agent, including after restart. Settle
+// atomically writes usage and removes the matching pending attempt.
+type AttemptJournal interface {
+	// CheckUsageAttempt rejects an existing unresolved attempt before any
+	// provider account admission. Begin still atomically rechecks the fence.
+	CheckUsageAttempt(context.Context, string) error
+	BeginUsageAttempt(context.Context, UsageAttempt) error
+	SettleUsageAttempt(context.Context, Record) error
+}
+
 // ThresholdEvent reports that an agent's monthly usage crossed a threshold.
 type ThresholdEvent struct {
 	AgentID     string
@@ -145,6 +224,7 @@ type Config struct {
 // Gateway checks budgets and records usage around every model call.
 type Gateway struct {
 	ledger      Ledger
+	journal     AttemptJournal
 	providers   map[string]Provider
 	resolve     func(ctx context.Context, name string) (Provider, error)
 	prices      PriceTable
@@ -156,6 +236,9 @@ type Gateway struct {
 	// calls cannot both spend the same remaining tokens.
 	mu       sync.Mutex
 	reserved map[string]int64
+	// A failed write can mean unrecorded spend or an uncertain commit.
+	// Do not admit new calls for that agent until operator reconciliation.
+	ledgerBlocked map[string]struct{}
 }
 
 // New validates cfg and returns a Gateway.
@@ -166,7 +249,7 @@ func New(cfg Config) (*Gateway, error) {
 	if cfg.Now == nil || cfg.NewID == nil {
 		return nil, errors.New("gateway: clock and id generator are required")
 	}
-	if err := cfg.Prices.validate(); err != nil {
+	if err := cfg.Prices.Validate(); err != nil {
 		return nil, err
 	}
 
@@ -181,15 +264,18 @@ func New(cfg Config) (*Gateway, error) {
 		providers[p.Name()] = p
 	}
 
+	journal, _ := cfg.Ledger.(AttemptJournal)
 	return &Gateway{
-		ledger:      cfg.Ledger,
-		providers:   providers,
-		resolve:     cfg.Resolve,
-		prices:      cfg.Prices,
-		now:         cfg.Now,
-		newID:       cfg.NewID,
-		onThreshold: cfg.OnThreshold,
-		reserved:    make(map[string]int64),
+		ledger:        cfg.Ledger,
+		journal:       journal,
+		providers:     providers,
+		resolve:       cfg.Resolve,
+		prices:        cfg.Prices,
+		now:           cfg.Now,
+		newID:         cfg.NewID,
+		onThreshold:   cfg.OnThreshold,
+		reserved:      make(map[string]int64),
+		ledgerBlocked: make(map[string]struct{}),
 	}, nil
 }
 
@@ -232,10 +318,66 @@ func (g *Gateway) Call(ctx context.Context, who Caller, req Request, stream func
 	}
 	defer g.release(who.AgentID, reserve)
 
-	usage, callErr := provider.Complete(ctx, req, stream)
+	// Allocate the ledger identity before dispatch, so failure cannot leave
+	// an executed attempt without a usage ID.
+	recordID, err := g.newID(now)
+	if err != nil {
+		return Usage{}, fmt.Errorf("%w: create usage id: %w", ErrLedger, err)
+	}
+	if recordID == "" {
+		return Usage{}, fmt.Errorf("%w: empty usage id", ErrLedger)
+	}
+	effects := true
+	if declared, ok := provider.(EffectsProvider); ok {
+		effects = declared.MayHaveSideEffects()
+	}
+
+	var finishAdmission func(error) error
+	if admission, ok := provider.(AdmissionProvider); ok {
+		finishAdmission, err = admission.Admit(ctx, &req)
+		if err != nil {
+			return Usage{}, err
+		}
+	}
+	if req.CapacityRoute != nil && (finishAdmission == nil || req.AdmissionScope == nil || req.CheckAdmission == nil) {
+		if finishAdmission != nil {
+			_ = finishAdmission(errors.New("gateway: invalid capacity admission"))
+		}
+		return Usage{}, errors.New("gateway: capacity route requires a valid account admission")
+	}
+	dispatchCtx := ctx
+	if req.AdmissionContext != nil {
+		dispatchCtx = req.AdmissionContext
+	}
+	if g.journal != nil {
+		attempt := UsageAttempt{ID: recordID, At: now, Caller: who, Provider: req.Provider, Model: req.Model, EstimatedTokens: reserve}
+		if err := g.journal.BeginUsageAttempt(dispatchCtx, attempt); err != nil {
+			// Complete was never entered. The account admission can safely
+			// finish, but no fallback is allowed around the accounting gate.
+			if finishAdmission != nil {
+				if finishErr := finishAdmission(process.ErrNotDispatched); finishErr != nil {
+					return Usage{}, fmt.Errorf("%w: begin usage attempt: %w", ErrLedger, errors.Join(err, finishErr))
+				}
+			}
+			// A concurrent budget change is an expected refusal, not a broken ledger.
+			// Keep accounting failures distinct, including a failed admission cleanup.
+			if errors.Is(err, ErrBudgetExceeded) && !errors.Is(err, ErrLedger) {
+				return Usage{}, fmt.Errorf("gateway: begin usage attempt: %w", err)
+			}
+			return Usage{}, fmt.Errorf("%w: begin usage attempt: %w", ErrLedger, err)
+		}
+	}
+	usage, callErr := completeProvider(dispatchCtx, provider, req, stream)
+	if errors.Is(callErr, ErrProviderPanic) {
+		// A broken adapter cannot establish its advertised effect guarantees.
+		effects = true
+	}
 	switch {
 	case usage.TokensIn < 0 || usage.TokensOut < 0:
 		callErr = errors.Join(callErr, fmt.Errorf("gateway: provider %s reported negative tokens", provider.Name()))
+		usage = estimate
+	case usage.TokensIn > math.MaxInt64-usage.TokensOut:
+		callErr = errors.Join(callErr, fmt.Errorf("gateway: provider %s reported overflowing token total", provider.Name()))
 		usage = estimate
 	case callErr != nil && usage == (Usage{}):
 		// Nothing was reported, so charge the reserved estimate. Failed calls
@@ -244,20 +386,37 @@ func (g *Gateway) Call(ctx context.Context, who Caller, req Request, stream func
 	}
 
 	rec, costErr := g.buildRecord(who, req, usage, now)
-	if rec.ID, err = g.newID(now); err != nil {
-		return usage, errors.Join(callErr, fmt.Errorf("gateway: create usage id: %w", err))
-	}
+	rec.ID = recordID
 
 	recordErr := g.record(context.WithoutCancel(ctx), who.AgentID, limit, rec, now)
 	if recordErr != nil {
 		recordErr = fmt.Errorf("%w: %w", ErrLedger, recordErr)
 	}
 
+	if costErr != nil {
+		costErr = fmt.Errorf("%w: calculate usage cost: %w", ErrLedger, costErr)
+	}
 	err = errors.Join(callErr, costErr, recordErr)
+	if finishAdmission != nil {
+		err = errors.Join(err, finishAdmission(err))
+	}
 	if err != nil {
-		return usage, fmt.Errorf("gateway: call %s/%s: %w", req.Provider, req.Model, err)
+		return usage, &attemptError{err: fmt.Errorf("gateway: call %s/%s: %w", req.Provider, req.Model, err), effects: effects}
 	}
 	return usage, nil
+}
+
+// completeProvider contains a panic from the adapter or the streaming sink at
+// the dispatch boundary. Do not expose the panic value: it may contain
+// credentials or private model output. The normal accounting and admission
+// finalization path must still run; a panic is not proof of quiescence.
+func completeProvider(ctx context.Context, provider Provider, req Request, stream func(Chunk)) (usage Usage, err error) {
+	defer func() {
+		if recover() != nil {
+			usage, err = Usage{}, ErrProviderPanic
+		}
+	}()
+	return provider.Complete(ctx, req, stream)
 }
 
 // reserve checks that tokens fit in the agent's remaining monthly budget,
@@ -268,13 +427,30 @@ func (g *Gateway) reserve(ctx context.Context, agentID string, limit, tokens int
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
+	if _, blocked := g.ledgerBlocked[agentID]; blocked {
+		return fmt.Errorf("%w: agent accounting requires reconciliation", ErrLedger)
+	}
+	if g.journal != nil {
+		if err := g.journal.CheckUsageAttempt(ctx, agentID); err != nil {
+			return fmt.Errorf("%w: check usage attempt: %w", ErrLedger, err)
+		}
+	}
 	used, err := g.ledger.MonthlyTokens(ctx, agentID, from, to)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: read monthly usage: %w", ErrLedger, err)
 	}
-	if tokens > limit-used-g.reserved[agentID] {
+	if limit < 0 || used < 0 || g.reserved[agentID] < 0 {
+		return fmt.Errorf("%w: invalid budget counters", ErrLedger)
+	}
+	// Subtract only non-negative bounded values. An agent already over
+	// budget must not wrap its remaining allowance into a positive number.
+	remaining := int64(0)
+	if used <= limit && g.reserved[agentID] <= limit-used {
+		remaining = limit - used - g.reserved[agentID]
+	}
+	if tokens > remaining {
 		return fmt.Errorf("%w: agent %s has %d tokens left this month, call needs about %d",
-			ErrBudgetExceeded, agentID, limit-used-g.reserved[agentID], tokens)
+			ErrBudgetExceeded, agentID, remaining, tokens)
 	}
 	g.reserved[agentID] += tokens
 	return nil
@@ -299,7 +475,14 @@ func (g *Gateway) record(ctx context.Context, agentID string, limit int64, rec R
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	if err := g.ledger.RecordUsage(ctx, rec); err != nil {
+	write := g.ledger.RecordUsage
+	if g.journal != nil {
+		write = g.journal.SettleUsageAttempt
+	}
+	if err := write(ctx, rec); err != nil {
+		// Latch under the reservation lock, before the caller releases its
+		// estimate. Retrying a possibly committed write is not safe.
+		g.ledgerBlocked[agentID] = struct{}{}
 		return err
 	}
 	if g.onThreshold == nil {
@@ -334,12 +517,21 @@ func (g *Gateway) buildRecord(who Caller, req Request, usage Usage, at time.Time
 		CostStatus: CostUnknown,
 	}
 
-	price, ok := g.prices.lookup(req.Provider, req.Model)
+	price, ok := g.prices.Lookup(req.Provider, req.Model)
 	if !ok {
 		// A missing price is unknown, never zero.
 		return rec, nil
 	}
-	cost, err := price.cost(usage.TokensIn, usage.TokensOut)
+	if price.AccountIdentitySHA256 != "" {
+		if req.AdmissionScope == nil {
+			return rec, nil
+		}
+		digest := sha256.Sum256([]byte(req.AdmissionScope.AccountID))
+		if price.AccountIdentitySHA256 != hex.EncodeToString(digest[:]) {
+			return rec, nil
+		}
+	}
+	cost, err := price.MicroUSD(usage.TokensIn, usage.TokensOut)
 	if err != nil {
 		return rec, err
 	}

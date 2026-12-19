@@ -1,0 +1,2 @@
+{"type":"thread.started","thread_id":"synthetic"}
+{"type":"item.completed","item":{"id":"message-1","type":"agent_message","text":"hello from fake codex"}
