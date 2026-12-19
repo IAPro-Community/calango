@@ -9,6 +9,7 @@
 - [Missão Linux conjunta: plano operacional](overnight/GOAL.md)
 - [Inventário vivo e classificação do candidato Linux](overnight/STATUS.md)
 - [Resultado técnico Linux, artefatos e roteiro de homologação](overnight/RESULTADO.md)
+- [Promoção e elegibilidade de encerramento de issues/PRs](overnight/MERGE_E_ENCERRAMENTOS.md)
 - [Plano overnight do MVP com três subagentes](OVERNIGHT_MVP.md)
 - [Sprint de convergência até 02/12/2026](SPRINT_2026-12-02.md)
 - [Ownership e integração da execução overnight](OVERNIGHT_OWNERSHIP.md)
