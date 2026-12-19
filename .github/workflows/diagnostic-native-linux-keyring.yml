@@ -1,0 +1,31 @@
+name: Disposable diagnostic / native Linux keyring
+on:
+  push:
+    branches: [diagnostic/native-linux-keyring]
+    paths:
+      - .github/workflows/diagnostic-native-linux-keyring.yml
+      - scripts/smoke-native-linux-keyring.sh
+permissions: {}
+jobs:
+  native-keyring:
+    if: github.repository == 'IAPro-Community/calango' && github.ref == 'refs/heads/diagnostic/native-linux-keyring'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install standard Ubuntu Secret Service and D-Bus packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y dbus-daemon libglib2.0-bin gnome-keyring openssl
+      - name: Test the native keyring on a private session bus
+        env:
+          CALANGO_RUN_ISOLATED_KEYRING_TEST: '1'
+        run: bash scripts/smoke-native-linux-keyring.sh
