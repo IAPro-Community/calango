@@ -137,6 +137,8 @@ if [[ "${CALANGO_PACKAGE_SAME_VERSION:-false}" == true ]]; then
     cmp -s "$work/previous/$resources/app.asar" "$work/current/$resources/app.asar"; then
     fail "os dois pacotes contêm o mesmo daemon e app; informe builds distintas"
   fi
+  current_daemon_sum="$(sha256sum < "$work/current/$resources/bin/calango")"
+  current_asar_sum="$(sha256sum < "$work/current/$resources/app.asar")"
   rm -rf -- "$work"
   operation=reinstalar
   apt_operation=(--reinstall)
@@ -201,6 +203,10 @@ stop_daemon
 echo "== $operation para $version"
 apt-get install -y -qq --no-install-recommends "${apt_operation[@]}" /pkg/current.deb >/dev/null
 [[ "$(dpkg-query -W -f '${Version}' calango-desktop)" == "$version" ]] || fail "versão após atualização"
+if [[ "${CALANGO_PACKAGE_SAME_VERSION:-false}" == true ]]; then
+  [[ "$(sha256sum < "$daemon")" == "$current_daemon_sum" ]] || fail "daemon instalado não corresponde à build atual"
+  [[ "$(sha256sum < /opt/Calango/resources/app.asar)" == "$current_asar_sum" ]] || fail "app instalado não corresponde à build atual"
+fi
 
 echo "== arquivos"
 for f in /opt/Calango/calango-desktop /opt/Calango/resources/app.asar "$daemon" \
