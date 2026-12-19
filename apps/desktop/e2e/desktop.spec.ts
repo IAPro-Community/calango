@@ -88,6 +88,36 @@ test('cancelar interrompe uma execução em andamento', async ({ desktop }) => {
   await expect(page.locator('.message').filter({ hasText: FAKE_REPLY })).toHaveCount(0);
 });
 
+test('catálogo MCP local é consultado somente após clicar e não chama ferramenta', async ({ desktop }, testInfo) => {
+  const { page, api } = desktop;
+  const audit = testInfo.outputPath('mcp-catalog-methods.txt');
+  mkdirSync(path.dirname(audit), { recursive: true });
+  const name = 'catalogo-mcp-e2e';
+  const fixture = 'fake-mcp-catalog.mjs';
+  const settings = page.getByRole('button', { name: t('navSettings'), exact: true });
+  await settings.click();
+  // The empty catalog requires a successful list from the daemon, unlike the nav button.
+  await expect(page.getByText(t('settingsConnectorEmpty'), { exact: true })).toBeVisible();
+  await api('POST', '/v1/connectors', {
+    name,
+    transport: 'stdio',
+    command: process.execPath,
+    args: [path.join(fixturesDir, fixture), audit],
+  });
+
+  await page.getByRole('button', { name: t('navAgents'), exact: true }).click();
+  await expect(page.getByRole('heading', { name: t('navAgents'), exact: true })).toBeVisible();
+  await settings.click();
+  const row = page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(row.getByText(t('settingsConnectorStdio'), { exact: true })).toBeVisible();
+  await expect(page.getByText(fixture, { exact: false })).toHaveCount(0);
+  expect(existsSync(audit)).toBe(false);
+
+  await row.getByRole('button', { name: t('settingsConnectorTest'), exact: true }).click();
+  await expect(row.getByText(t('settingsConnectorToolCount').replace('{count}', '1'), { exact: true })).toBeVisible();
+  expect(readFileSync(audit, 'utf8')).toBe('spawn\nserver/discover\ninitialize\ntools/list\n');
+});
+
 test('escrita por conector espera aprovação e segue depois de aprovada', async ({ desktop }, testInfo) => {
   const { page, api } = desktop;
   const effects = testInfo.outputPath('connector-effects.txt');
