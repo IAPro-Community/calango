@@ -527,35 +527,108 @@ jobs:
           "$hash  $($exe.Name)" | Out-File -Encoding ascii "$($exe.FullName).sha256"
           "INSTALLER=$($exe.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           Get-Content "$($exe.FullName).sha256"
-      - name: Instalar, subir o daemon instalado e desinstalar
+      - name: Validar preservação de APPDATA após reinstalação NSIS
+        timeout-minutes: 8
         shell: pwsh
         run: |
-          $dir = Join-Path $env:RUNNER_TEMP 'Calango'
-          Start-Process -Wait -FilePath $env:INSTALLER -ArgumentList '/S', "/D=$dir"
-          $daemon = Join-Path $dir 'resources\bin\calango.exe'
-          foreach ($f in 'Calango.exe', 'resources\bin\calango.exe', 'resources\legal\LICENSE', 'resources\legal\NOTICE', 'resources\legal\third_party\iapro-sdk\LICENSE', 'resources\legal\third_party\agenticos\LICENSE') {
-            if (-not (Test-Path (Join-Path $dir $f))) { throw "faltando no pacote instalado: $f" }
+          # Hosted runner only: never use a pre-existing user profile.
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not $env:APPDATA -or -not $env:RUNNER_TEMP) {
+            throw 'requires a disposable GitHub-hosted Windows runner'
           }
-          # Chave de teste descartável: o keyring do Windows fica fora deste smoke (#55).
+          $dir = Join-Path $env:RUNNER_TEMP 'Calango'
+          $data = Join-Path $env:APPDATA 'calango'
+          $daemon = Join-Path $dir 'resources\bin\calango.exe'
+          $uninstaller = Join-Path $dir 'Uninstall Calango.exe'
+          if ((Test-Path -LiteralPath $dir) -or (Test-Path -LiteralPath $data)) {
+            throw 'refusing to use an existing installation or data directory'
+          }
+          $env:CALANGO_DATA_DIR = $null
+          $env:CALANGO_VAULT_KEY_FILE = $null
+          # Synthetic key only: Windows native keyring remains out of scope (#55).
           $bytes = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
           $env:CALANGO_VAULT_KEY = [Convert]::ToBase64String($bytes)
-          $env:CALANGO_DATA_DIR = Join-Path $env:RUNNER_TEMP 'calango-data'
+          [Array]::Clear($bytes, 0, $bytes.Length)
           $env:CALANGO_ADDR = '127.0.0.1:7317'
-          $out = Join-Path $env:RUNNER_TEMP 'daemon.out'; $err = Join-Path $env:RUNNER_TEMP 'daemon.err'
-          $proc = Start-Process -PassThru -NoNewWindow -FilePath $daemon -RedirectStandardOutput $out -RedirectStandardError $err
-          $ok = $false
-          for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
-            try { $ok = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:7317/healthz).StatusCode -eq 200 } catch { Start-Sleep 1 }
+          $base = "http://$($env:CALANGO_ADDR)"
+
+          function Invoke-Nsis([string]$Program, [string[]]$Arguments) {
+            # The step timeout bounds the wait for the NSIS process and its children.
+            $p = Start-Process -Wait -PassThru -FilePath $Program -ArgumentList $Arguments
+            if ($p.ExitCode -ne 0) { throw 'NSIS process returned a failure' }
           }
-          $token = (& $daemon print-token).Trim()
-          Write-Output "::add-mask::$token"
-          Stop-Process -Id $proc.Id -Force
-          Get-Content $out, $err
-          if (-not $ok) { throw 'daemon instalado não respondeu /healthz' }
-          if ((Get-Content -Raw $out, $err) -match [regex]::Escape($token)) { throw 'log do daemon contém o token' }
-          Start-Process -Wait -FilePath (Join-Path $dir 'Uninstall Calango.exe') -ArgumentList '/S'
-          for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $dir 'Calango.exe')); $i++) { Start-Sleep 1 }
-          if (Test-Path (Join-Path $dir 'Calango.exe')) { throw 'desinstalação não removeu o aplicativo' }
+          function Install-Calango {
+            Invoke-Nsis $env:INSTALLER @('/S', "/D=$dir")
+            foreach ($f in 'Calango.exe', 'resources\bin\calango.exe', 'resources\legal\LICENSE', 'resources\legal\NOTICE', 'resources\legal\third_party\iapro-sdk\LICENSE', 'resources\legal\third_party\agenticos\LICENSE') {
+              if (-not (Test-Path (Join-Path $dir $f))) { throw "missing from installed package: $f" }
+            }
+          }
+          function Uninstall-Calango {
+            Invoke-Nsis $uninstaller @('/S')
+            if ((Test-Path $daemon) -or (Test-Path (Join-Path $dir 'Calango.exe'))) {
+              throw 'uninstall did not remove package binaries'
+            }
+          }
+          function Read-Canary([string]$Phase, [string]$ExpectedToken = '') {
+            $out = Join-Path $env:RUNNER_TEMP "nsis-$Phase.out"
+            $err = Join-Path $env:RUNNER_TEMP "nsis-$Phase.err"
+            $p = Start-Process -PassThru -NoNewWindow -FilePath $daemon -RedirectStandardOutput $out -RedirectStandardError $err
+            $token = $null
+            try {
+              $ok = $false
+              for ($i = 0; $i -lt 30 -and -not $ok -and -not $p.HasExited; $i++) {
+                try { $ok = (Invoke-WebRequest -UseBasicParsing "$base/healthz" -TimeoutSec 2).StatusCode -eq 200 }
+                catch { Start-Sleep 1 }
+              }
+              if (-not $ok -or $p.HasExited) { throw 'installed daemon did not become healthy and stay running' }
+              try { $token = (& $daemon print-token 2>$null | Out-String).Trim() }
+              catch { throw 'installed daemon did not return a valid local token' }
+              if ($LASTEXITCODE -ne 0 -or $token -notmatch '^[A-Za-z0-9_-]{32,128}$') {
+                throw 'installed daemon did not return a valid local token'
+              }
+              if ($ExpectedToken -and $token -cne $ExpectedToken) { throw 'local authentication changed after reinstall' }
+              try {
+                $metadata = @((Invoke-RestMethod "$base/v1/vault" -Headers @{ Authorization = "Bearer $token" } `
+                  -TimeoutSec 5 -ErrorAction Stop) | Where-Object { $_.name -ceq 'api-token' })
+              } catch {
+                throw 'authenticated vault metadata request failed'
+              }
+              if ($p.HasExited) { throw 'installed daemon exited before confirming vault metadata' }
+              if ($metadata.Count -ne 1 -or -not $metadata[0].created_at -or -not $metadata[0].updated_at) {
+                throw 'expected exactly one valid api-token metadata record'
+              }
+              return @{ Token = $token; Created = $metadata[0].created_at; Updated = $metadata[0].updated_at }
+            } finally {
+              if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+              if (-not $p.WaitForExit(5000)) { throw 'daemon did not stop' }
+              if ($token -and (Get-Content -Raw $out, $err) -cmatch [regex]::Escape($token)) {
+                throw 'daemon log contained the local token'
+              }
+            }
+          }
+
+          try {
+            Install-Calango
+            $before = Read-Canary 'before'
+            if (-not (Test-Path -LiteralPath $data -PathType Container)) { throw 'default APPDATA was not used' }
+            Uninstall-Calango
+            if (-not (Test-Path -LiteralPath $data -PathType Container)) { throw 'uninstall removed default APPDATA' }
+            Install-Calango
+            $after = Read-Canary 'after' $before.Token
+            if ($before.Created -cne $after.Created -or $before.Updated -cne $after.Updated) {
+              throw 'api-token vault metadata changed after reinstall'
+            }
+            Write-Output 'PASS: same-user unsigned reinstall preserved local authentication and vault metadata.'
+          } finally {
+            try {
+              if (Test-Path -LiteralPath $uninstaller) { Uninstall-Calango }
+            } finally {
+              $env:CALANGO_VAULT_KEY = $null
+              if (Test-Path -LiteralPath $data) { Remove-Item -LiteralPath $data -Recurse -Force }
+              foreach ($f in 'nsis-before.out', 'nsis-before.err', 'nsis-after.out', 'nsis-after.err') {
+                Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP $f) -ErrorAction SilentlyContinue
+              }
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: calango-windows-interno-nao-assinado
