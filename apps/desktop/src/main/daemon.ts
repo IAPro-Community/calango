@@ -44,11 +44,13 @@ export class Daemon {
   private restartTimer: NodeJS.Timeout | null = null;
   private startedAt = 0;
 
+  private readonly onProcessExit = (): void => killGroup(this.child);
+
   constructor(private readonly opts: DaemonOptions) {
-    // POSIX has no parent-death signal. Make an owned daemon group self-terminate if
-    // the Electron owner disappears without before-quit, so its inherited stdio never
-    // keeps a test runner or a package/updater waiting.
-    process.once('exit', () => killGroup(this.child));
+    // POSIX has no parent-death signal. Make an owned daemon group self-terminate when
+    // the Electron owner runs a normal exit path (e.g. an uncaught error in main) without
+    // before-quit; a hard signal death bypasses this hook, so it is best-effort only.
+    process.once('exit', this.onProcessExit);
   }
 
   getState(): DaemonState {
@@ -75,23 +77,27 @@ export class Daemon {
     }
     const child = this.child;
     if (child === null) {
+      process.removeListener('exit', this.onProcessExit);
       this.setState({ status: 'stopped' });
       return;
     }
     const exited = Promise.withResolvers<void>();
     if (child.exitCode !== null || child.signalCode !== null) {
-      killGroup(child);
+      killGroup(child, 'SIGKILL');
       exited.resolve();
     } else {
-      const force = setTimeout(() => killGroup(child), STOP_KILL_MS);
+      // Graceful SIGTERM first; a daemon or descendant that ignores it must still die
+      // when the stop deadline expires, otherwise "Quit" could hang forever.
+      const force = setTimeout(() => killGroup(child, 'SIGKILL'), STOP_KILL_MS);
       child.once('exit', () => {
         clearTimeout(force);
-        killGroup(child);
+        killGroup(child, 'SIGKILL');
         exited.resolve();
       });
       killGroup(child);
     }
     await exited.promise;
+    process.removeListener('exit', this.onProcessExit);
   }
 
   private async launch(): Promise<void> {
@@ -143,7 +149,7 @@ export class Daemon {
     const healthy = await waitHealthy(baseUrl, () => this.child === child);
     if (!healthy) {
       if (this.child === child) {
-        child.kill('SIGKILL');
+        killGroup(child, 'SIGKILL');
       }
       return;
     }
@@ -203,19 +209,25 @@ function delay(ms: number): Promise<void> {
 }
 
 // killGroup signals the daemon's own POSIX process group; children that inherited its
-// stdio die before it, so their handles cannot delay shutdown. Windows lacks process
-// groups here and child.kill terminates only the direct daemon.
-function killGroup(child: ChildProcess | null): void {
+// stdio die with it, so their handles cannot delay shutdown. Windows lacks process
+// groups here and child.kill terminates only the direct daemon. Signals are best-effort:
+// a group that is already gone (or not ours anymore) must never abort the stop/exit path.
+function killGroup(child: ChildProcess | null, signal: NodeJS.Signals = 'SIGTERM'): void {
   if (child?.pid === undefined) {
     return;
   }
   if (process.platform === 'win32') {
-    child.kill();
+    child.kill(signal);
+    return;
+  }
+  if (child.exitCode !== null || child.signalCode !== null) {
+    // The leader is already reaped; its PID may already belong to another group.
     return;
   }
   try {
-    process.kill(-child.pid, 'SIGTERM');
+    process.kill(-child.pid, signal);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ESRCH' && code !== 'EPERM') throw error;
   }
 }

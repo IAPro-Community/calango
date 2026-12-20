@@ -20,6 +20,8 @@ O par final passou gate integral local (`scripts/overnight/run.sh all`, 14/14 es
 
 Revisões independentes: SDK/lifecycle, Tasks/JSON e configuração/payload isolado APPROVE. O líder mantém análise de PRs, integração e decisão final. Não é revisão humana/jurídica fictícia. Dois subagentes nativos foram utilizados; não se afirma modelo que a ferramenta recusou selecionar.
 
+Revisão independente adicional do delta final (`f4f16e6..84a3a68` + SDK `acdcf59`), duas lanes read-only: backend Go/SDK e superfície desktop/pacotes/docs. Convergiram em **um defeito alto**: `Daemon.stop` havia perdido a escalada para SIGKILL (o timer de 5s chamava apenas SIGTERM), podendo pendurar o "Sair" com daemon wedged. Corrigido em [`killGroup(child, signal)`](apps/desktop/src/main/daemon.ts) com SIGTERM→SIGKILL no timeout, SIGKILL de grupo no health-timeout, `EPERM` tratado como não fatal e listener de `exit` removido no stop; regressão nova `Daemon.stop escalates to SIGKILL` usa fixture `daemon-stdio-holder-ignore-term` (daemon e filho ignoram SIGTERM). Prova negativa: com o SIGKILL removido o teste trava até o timeout do harness, confirmando que a regressão captura o defeito. Também documentado que os pacotes são builds de dev sem chave de licença embutida (achado médio de contrato de release). Nenhum bloqueador de integridade de pacote/checksum/licença legal/CI.
+
 ## Fontes e integração
 
 - Calango:57d2cd5 (Tasks/JSON/lifecycle), 8c54b37 (licença/gate Windows), 5a3c174 (checkpoint documental), f748740 (daemon líder de grupo POSIX encerra descendentes) e 84a3a68 (fixture resolve node pelo PATH). Checkpoint documental e validação integral têm identidades próprias, sem reetiquetar os pacotes antigos.
@@ -58,7 +60,11 @@ Diretório `/home/desenvolvedor/calango-night/.overnight/entrega/84a3a68dbddc82a
 | `Calango-0.1.0-linux-amd64.deb` | `7dc9de0364bc0045f6ae8b12422e7f0ac902b2428124de586472d447db85e5d0` |
 | `Calango-0.1.0-linux-x86_64.AppImage` | `2cf7258c5fdc5e5f4622c5621971bb752db33fb57a058545eb45e7e743488e93` |
 
-`SHA256SUMS` verificado com `sha256sum -c`. Payload idêntico nos três formatos: `app.asar` `3ded442060e4ba5235a693b51f09b669f6cb91599b9b4f7eba29bb2cf32958ba`, daemon `851dc7dab718b2c733c6f4066448e2edea8f3d0a591a76eb09bd2166d86f4c85` (estampado `vcs.revision=84a3a68`, `vcs.modified=false`, Go1.26.12). AppRun sem bypass de sandbox. Roteiro de homologação pessoal: ver seção seguinte e `DEV/BACKUP_RESTORE.md`; para instalar o `.deb`, usar `sudo apt install ./Calango-0.1.0-linux-amd64.deb` na sessão Linux real (sem `--no-sandbox`).
+`SHA256SUMS` verificado com `sha256sum -c`. Payload idêntico nos três formatos: `app.asar` `3ded442060e4ba5235a693b51f09b669f6cb91599b9b4f7eba29bb2cf32958ba`, daemon `851dc7dab718b2c733c6f4066448e2edea8f3d0a591a76eb09bd2166d86f4c85` (estampado `vcs.revision=84a3a68`, `vcs.modified=false`, Go1.26.12). AppRun sem bypass de sandbox.
+
+**Estes instaladores são builds de desenvolvimento:** o executor não define `CALANGO_LICENSE_PUBLIC_KEY_EMBED` (o log de pacote não traz a linha "chave pública de licença embutida"), o mesmo comportamento dos jobs `desktop-linux-package`/`desktop-windows-package` da CI e do build de dev documentado em `DEV/SPECS/modules/licensing-billing.md`. Nesse modo o daemon honra `CALANGO_LICENSE_PUBLIC_KEY` do ambiente, o que permite autoemitir licença Pro; a imagem Docker de release já recusa tag/sem chave (`release-image.yml`), mas o pacote desktop **não** tem guard equivalente. Não usar estes binários como artefato de distribuição paga; antes de release é preciso aplicar o mesmo guard em `desktop:package:linux|win` e gerar pacotes com chave embutida. Verificado no artefato: daemon sobe com `/v1/license` = `{"state":"none","plan":"free"}` sem chave de ambiente.
+
+Roteiro de homologação pessoal: ver seção seguinte e `DEV/BACKUP_RESTORE.md`; para instalar o `.deb`, usar `sudo apt install ./Calango-0.1.0-linux-amd64.deb` na sessão Linux real (sem `--no-sandbox`).
 
 ## Últimos artefatos congelados — históricos, não o source desta rodada
 

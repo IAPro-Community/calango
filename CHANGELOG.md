@@ -4,6 +4,8 @@ Alterações relevantes serão registradas por versão publicada.
 
 ## Não publicado
 
+- Encerrar o aplicativo não pode mais ficar pendurado: o daemon owned roda como líder do próprio grupo POSIX, o grupo inteiro recebe SIGTERM no Stop e, se algum processo ignorar o sinal, SIGKILL após o prazo de 5 s; o mesmo grupo é terminado quando o daemon não responde ao `/healthz` no início. Regressões usam daemon e descendente reais, inclusive um fixture que ignora SIGTERM. Próximo do pin acdcf59 do SDK, que encerra Jobs do Windows quando o dono fecha.
+
 - Backend persistente de tarefas com API/OpenAPI e clientes TS/Dart: criação idempotente, revisão CAS em string decimal, vínculo de execuções ao pipeline existente, histórico e exclusão por tombstone com auditoria atômica. Estado editorial não é inferido do resultado do run; nenhuma UI Board nova foi consolidada sem seu aceite visual.
 - Continuação por steer persistida antes do cancelamento, inclusive parada/transição atômica de predecessor enfileirado; restart interrompe descendentes transitivos de execução incerta em vez de reenviá-los. Sessão Web piloto não ganha acesso indireto a tarefas por endpoints de conversa/run.
 - Atualizado SDK para pin remoto imutável5ba01c7: capacidade de discovery preservada através de invalidação e lifecycle de subprocessos non-turn compartilhado. Disponibilidade, login de quota e app-server deixam de depender dos helpers locais duplicados.

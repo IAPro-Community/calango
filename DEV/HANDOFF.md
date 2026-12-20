@@ -4,8 +4,9 @@
 
 ## Ralph Linux — retomada corrente
 
-- Ambos os clones usam `integration/overnight-linux`. SDK de código5ba01c7 com CI aprovada; head documental81df32b publicado, pin preservado. Calango está commitado em57d2cd5 (núcleo/lifecycle) e8c54b37 (licença/pacote); concluir checkpoint/publicação/gate limpo desta rodada.
-- Inventário atual117itens, classificação individual em `overnight/STATUS.md`. Sete issues foram fechadas concorrentemente por mantenedores; nova331 e novo headfadec8 do PR283 foram reconciliados. Não fechar épicos por recortes equivalentes.
+- Ambos os clones usam `integration/overnight-linux`. Par final publicado: Calango `84a3a68` (docs `a49c01e`, correção de escalada em commit seguinte) e SDK `acdcf59`; pin remoto `v0.0.0-20261220044606-acdcf596f235`. Gate integral `run-aJVcUTDK` 14/14, E2E32/32 + duas frias32/32, schema20 nativo4/4, CI e scan verdes.
+- Inventário atual **119 itens** (94 issues+8 PRs Calango;13 issues+4 PRs SDK), classificação individual em `overnight/STATUS.md`. Mantenedores fecharam7 issues concorrentemente; PR333 (outro ator) e PR332 desta missão estão OPEN.
+- Instaladores finalizados em `../.overnight/entrega/84a3a68.../`: deb `7dc9de03…e5d0`, AppImage `2cf7258c…8e93`. São **builds de desenvolvimento sem chave de licença embutida**; não usar como distribuição paga. PR332 e PR44 aguardam promoção humana (GOAL proíbe integrar PR no GitHub).
 - Licença PR310: dois commits de Kyoto portados, sem mudar a branch original ou configurar chave real/release.14/14 no daemon/payload real, configuração privada sem merge indevido; Docker minimal/maestro/development0 também sob umask077 após corrigir somente o modo das licenças sintéticas. Fixture nunca substitui daemon normal, inclusive sob interrupção; falhas anteriores preservadas.
 - Backend Tasks tem revisão independente APPROVE; estado editorial não equivale a conclusão do run e run_reference não atesta autoria de texto livre. Não existe Board visual novo aprovado, nem ativação de Remote/Nexus.
 - Quality e race completos passaram antes do último ajuste exclusivo do fixture; teste14/14 passou após esse ajuste e revisão final do payload APPROVE. Próximo: logs completos do executor em árvores limpas, E2Es sem retries, novos pacotes/checksums e publicação autorizada. Não usar os pacotes f4f16e6 como se contivessem o source atual.
