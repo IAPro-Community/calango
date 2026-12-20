@@ -26,13 +26,17 @@ import { Daemon } from './daemon';
 import { PtyBridge } from './pty';
 import { messages, type Locale } from './trayMessages';
 import { fallbackTrayIcon, loadTrayIcon, TRAY_ICON_PNG } from './trayIcon';
-import { linuxAutostartEnabled, linuxAutostartFilePath, setLinuxAutostart } from './startup';
+import { linuxAutostartCommand, linuxAutostartEnabled, linuxAutostartFilePath, setLinuxAutostart } from './startup';
 
 const APP_SCHEME = 'app';
 const APP_ORIGIN = `${APP_SCHEME}://calango`;
 // Compiled to dist/main/index.js, so the repository root is four levels up.
 const repoRoot = path.resolve(__dirname, '..', '..', '..', '..');
 const rendererRoot = path.resolve(__dirname, '..', 'renderer');
+
+// Initialize Node's lazy Web globals in the main context, before Electron's native
+// protocol callback can be the first to load Undici (#327).
+const RendererResponse = Response;
 
 const addr = loopbackAddr(process.env.CALANGO_ADDR ?? '127.0.0.1:7317');
 const binaryName = process.platform === 'win32' ? 'calango.exe' : 'calango';
@@ -130,22 +134,22 @@ async function serveRenderer(request: Request): Promise<Response> {
   try {
     const url = new URL(request.url);
     if (url.hostname !== 'calango') {
-      return new Response('not found', { status: 404 });
+      return new RendererResponse('not found', { status: 404 });
     }
     const rel = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname);
     const file = path.resolve(rendererRoot, `.${rel}`);
     if (!file.startsWith(rendererRoot + path.sep)) {
-      return new Response('forbidden', { status: 403 });
+      return new RendererResponse('forbidden', { status: 403 });
     }
     const body = await readFile(file);
-    return new Response(body, {
+    return new RendererResponse(body, {
       headers: {
         'Content-Type': mimeTypes[path.extname(file)] ?? 'application/octet-stream',
         'Content-Security-Policy': contentSecurityPolicy,
       },
     });
   } catch {
-    return new Response('not found', { status: 404 });
+    return new RendererResponse('not found', { status: 404 });
   }
 }
 
@@ -248,9 +252,9 @@ async function launchAtLoginEnabled(): Promise<boolean> {
 
 async function applyLaunchAtLogin(enabled: boolean): Promise<boolean> {
   if (process.platform === 'linux') {
-    const args = app.isPackaged ? [] : [app.getAppPath()];
+    const command = linuxAutostartCommand(process.execPath, app.isPackaged, app.getAppPath(), process.env.APPIMAGE);
     const filePath = linuxAutostartPath();
-    await setLinuxAutostart(filePath, enabled, process.execPath, args);
+    await setLinuxAutostart(filePath, enabled, command.executable, command.args);
     return linuxAutostartEnabled(filePath);
   }
   app.setLoginItemSettings({ openAtLogin: enabled });
@@ -420,7 +424,11 @@ function createWindow(): BrowserWindow {
       event.preventDefault();
     }
   });
-  void win.loadURL(`${APP_ORIGIN}/`);
+  void win.loadURL(`${APP_ORIGIN}/`).catch((error: unknown) => {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    const reason = typeof code === 'string' && /^ERR_[A-Z0-9_]{1,64}$/.test(code) ? code : 'unknown';
+    console.error(`Calango could not load the main renderer (${reason})`);
+  });
   return win;
 }
 

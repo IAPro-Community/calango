@@ -539,6 +539,40 @@ paths:
               schema: { $ref: "#/components/schemas/Connector" }
         "400": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/connectors/summary:
+    get:
+      operationId: listConnectorSummaries
+      tags: [tools]
+      summary: List connector metadata for the local owner
+      description: Requires the local owner bearer. Returns only id, name and transport; does not connect or start a process.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ConnectorSummary" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/connectors/{id}/catalog-probe:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: probeConnectorCatalog
+      tags: [tools]
+      summary: Test the configured catalog for the local owner without executing tools
+      description: Requires the local owner bearer. May start the configured local process. Returns only a tool count.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectorCatalogProbe" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /v1/connectors/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -1165,6 +1199,18 @@ components:
         url: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    ConnectorSummary:
+      type: object
+      required: [id, name, transport]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        transport: { type: string, enum: [stdio, http] }
+    ConnectorCatalogProbe:
+      type: object
+      required: [tool_count]
+      properties:
+        tool_count: { type: integer }
     ConnectorTool:
       type: object
       required: [name, description, read_only]

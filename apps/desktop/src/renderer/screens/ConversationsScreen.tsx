@@ -66,7 +66,7 @@ export function ConversationsScreen({ client, t }: ScreenProps) {
                     <button
                       type="button"
                       className={cn(
-                        'flex w-full cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit',
+                        'flex w-full cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
                         active ? 'border-leaf bg-ok-soft' : 'border-line bg-paper hover:brightness-110',
                       )}
                       aria-current={active ? 'true' : undefined}
@@ -321,7 +321,11 @@ function RunWatcher({ client, t, runId }: ScreenProps & { runId: string }) {
             {status === undefined ? t('commonLoading') : t(RUN_STATUS_KEY[status])}
           </Badge>
         </output>
-        {run?.error_code && <span className="font-mono text-[12px] text-ink-soft">{run.error_code}</span>}
+        {run?.error_code && (
+          <span className="font-mono text-[12px] text-ink-soft">
+            {run.error_code === 'harness_not_installed' ? t('runErrorHarnessNotInstalled') : run.error_code}
+          </span>
+        )}
         {error && (
           <span className="error" role="alert">
             {error}

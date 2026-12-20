@@ -19,7 +19,7 @@ export function NavItem({ active = false, count, countLabel, className, children
       aria-current={active ? 'page' : undefined}
       aria-describedby={showCount && countLabel !== undefined ? countId : undefined}
       className={cn(
-        'flex h-[38px] w-full cursor-pointer items-center justify-between gap-xs rounded-sm border px-sm py-xs text-left font-body text-[14px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit',
+        'flex h-[38px] w-full cursor-pointer items-center justify-between gap-xs rounded-sm border px-sm py-xs text-left font-body text-[14px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
         active
           ? 'border-leaf bg-ok-soft leading-5 font-semibold'
           : 'border-transparent bg-transparent leading-[21px] hover:bg-card',

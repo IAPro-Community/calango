@@ -4,11 +4,12 @@
 // person's profile, keyring or a real provider.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test as base, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { requireVirtualDisplay } from '../scripts/virtual-display';
+import { leaseDaemonPort } from './daemon-port';
 import catalog from '../../../packages/i18n/messages.json' with { type: 'json' };
 
 type MessageKey = keyof (typeof catalog)['en'];
@@ -26,6 +27,8 @@ export function t(key: MessageKey): string {
 export interface Desktop {
   app: ElectronApplication;
   page: Page;
+  /** Dedicated fake CLI home, never the operator’s. */
+  fakeCodexHome: string;
   /** Values that must never reach the renderer or the logs. */
   secrets: { vaultKey: string };
   /** stdout and stderr of the Electron process, the daemon's included. */
@@ -36,108 +39,138 @@ export interface Desktop {
   daemonPid: () => number | undefined;
 }
 
-async function freePort(): Promise<number> {
-  const { promise, resolve, reject } = Promise.withResolvers<number>();
-  const server = createServer();
-  server.once('error', reject);
-  server.listen(0, '127.0.0.1', () => {
-    const address = server.address();
-    server.close(() => resolve(typeof address === 'object' && address !== null ? address.port : 0));
-  });
-  return promise;
-}
-
 export const test = base.extend<{ desktop: Desktop }>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads fixture dependencies from this parameter.
   desktop: async ({}, use, testInfo) => {
-    const profile = mkdtempSync(path.join(tmpdir(), 'calango-e2e-'));
-    const port = await freePort();
-    const vaultKey = randomBytes(32).toString('base64');
-    let output = '';
-
-    const app = await electron.launch({
-      args: [desktopRoot, '--lang=en-US'],
-      cwd: desktopRoot,
-      env: {
-        PATH: `${path.join(fixturesDir, 'bin')}${path.delimiter}${process.env.PATH ?? ''}`,
-        HOME: profile,
-        XDG_CONFIG_HOME: path.join(profile, 'config'),
-        XDG_DATA_HOME: path.join(profile, 'data'),
-        XDG_CACHE_HOME: path.join(profile, 'cache'),
-        CODEX_HOME: path.join(profile, 'codex'),
-        CALANGO_ADDR: `127.0.0.1:${port}`,
-        CALANGO_DATA_DIR: path.join(profile, 'calango'),
-        CALANGO_VAULT_KEY: vaultKey,
-        CALANGO_BIN: path.join(repoRoot, 'bin', 'calango'),
-        LANG: 'en_US.UTF-8',
-        ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}),
-        ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
-        ...(process.env.WAYLAND_DISPLAY ? { WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY } : {}),
-        ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
-      },
-    });
-    const child = app.process();
-    child.stdout?.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
-    });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
-    });
-
-    // Traces and screenshots are kept only for failures; every value in them is fake.
-    await app.context().tracing.start({ screenshots: true, snapshots: true });
-    const page = await app.firstWindow();
-
-    const desktop: Desktop = {
-      app,
-      page,
-      secrets: { vaultKey },
-      logs: () => output,
-      api: async (method, route, body) => {
-        const conn = await page.evaluate(() => window.calango.getConnection());
-        const res = await fetch(`${conn.baseUrl}${route}`, {
-          method,
-          headers: { Authorization: `Bearer ${conn.token}`, 'Content-Type': 'application/json' },
-          body: body === undefined ? undefined : JSON.stringify(body),
-        });
-        if (!res.ok) {
-          throw new Error(`${method} ${route}: ${res.status} ${await res.text()}`);
-        }
-        return (res.status === 204 ? undefined : await res.json()) as never;
-      },
-      daemonPid: () => {
-        try {
-          const out = execFileSync('pgrep', ['-P', String(child.pid), '-x', 'calango'], { encoding: 'utf8' });
-          const pid = Number(out.trim().split('\n')[0]);
-          return Number.isInteger(pid) && pid > 0 ? pid : undefined;
-        } catch {
-          return undefined;
-        }
-      },
-    };
-
+    const { display } = requireVirtualDisplay();
+    const lease = await leaseDaemonPort();
+    let profile: string | undefined;
+    let release = true;
+    let closeFailure: { error: unknown } | undefined;
     try {
-      await use(desktop);
-    } finally {
-      const failed = testInfo.status !== testInfo.expectedStatus;
-      if (failed) {
-        await page
-          .screenshot({ path: testInfo.outputPath('failure.png') })
-          .then(() =>
-            testInfo.attachments.push({
-              name: 'screenshot',
-              path: testInfo.outputPath('failure.png'),
-              contentType: 'image/png',
-            }),
-          )
-          .catch(() => {});
-        await app.context().tracing.stop({ path: testInfo.outputPath('trace.zip') });
-        await testInfo.attach('electron.log', { body: output, contentType: 'text/plain' });
-      } else {
-        await app.context().tracing.stop();
+      profile = mkdtempSync(path.join(tmpdir(), 'calango-e2e-'));
+      const fakeCodexHome = path.join(profile, 'codex');
+      mkdirSync(fakeCodexHome, { mode: 0o700 });
+      const vaultKey = randomBytes(32).toString('base64');
+      let output = '';
+
+      release = false;
+      const app = await electron.launch({
+        args: [desktopRoot, '--lang=en-US', '--ozone-platform=x11'],
+        cwd: desktopRoot,
+        env: {
+          PATH: `${path.join(fixturesDir, 'bin')}${path.delimiter}${process.env.PATH ?? ''}`,
+          HOME: profile,
+          XDG_CONFIG_HOME: path.join(profile, 'config'),
+          XDG_DATA_HOME: path.join(profile, 'data'),
+          XDG_CACHE_HOME: path.join(profile, 'cache'),
+          CODEX_HOME: fakeCodexHome,
+          CALANGO_ADDR: `127.0.0.1:${lease.port}`,
+          CALANGO_DATA_DIR: path.join(profile, 'calango'),
+          CALANGO_VAULT_KEY: vaultKey,
+          CALANGO_BIN: path.join(repoRoot, 'bin', 'calango'),
+          LANG: 'en_US.UTF-8',
+          DISPLAY: display,
+          XDG_SESSION_TYPE: 'x11',
+          ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
+          ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
+        },
+      });
+      const child = app.process();
+      child.stdout?.on('data', (chunk: Buffer) => {
+        output += chunk.toString();
+      });
+      child.stderr?.on('data', (chunk: Buffer) => {
+        output += chunk.toString();
+      });
+
+      try {
+        const isolated = await app.evaluate(({ app: main }, expectedDisplay) => {
+          return (
+            process.env.DISPLAY === expectedDisplay &&
+            process.env.WAYLAND_DISPLAY === undefined &&
+            main.commandLine.getSwitchValue('ozone-platform') === 'x11'
+          );
+        }, display);
+        if (!isolated) throw new Error('O processo principal do Electron não confirmou o display virtual.');
+        // Traces and screenshots are kept only for failures; every value in them is fake.
+        await app.context().tracing.start({ screenshots: true, snapshots: true });
+        const page = await app.firstWindow();
+
+        const desktop: Desktop = {
+          app,
+          page,
+          fakeCodexHome,
+          secrets: { vaultKey },
+          logs: () => output,
+          api: async (method, route, body) => {
+            const conn = await page.evaluate(() => window.calango.getConnection());
+            const res = await fetch(`${conn.baseUrl}${route}`, {
+              method,
+              headers: { Authorization: `Bearer ${conn.token}`, 'Content-Type': 'application/json' },
+              body: body === undefined ? undefined : JSON.stringify(body),
+            });
+            if (!res.ok) {
+              throw new Error(`${method} ${route}: ${res.status} ${await res.text()}`);
+            }
+            return (res.status === 204 ? undefined : await res.json()) as never;
+          },
+          daemonPid: () => {
+            try {
+              const out = execFileSync('pgrep', ['-P', String(child.pid), '-x', 'calango'], { encoding: 'utf8' });
+              const pid = Number(out.trim().split('\n')[0]);
+              return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+            } catch {
+              return undefined;
+            }
+          },
+        };
+
+        try {
+          await use(desktop);
+        } finally {
+          const failed = testInfo.status !== testInfo.expectedStatus;
+          if (failed) {
+            writeFileSync(testInfo.outputPath('electron.log'), output);
+            await page
+              .screenshot({ path: testInfo.outputPath('failure.png') })
+              .then(() =>
+                testInfo.attachments.push({
+                  name: 'screenshot',
+                  path: testInfo.outputPath('failure.png'),
+                  contentType: 'image/png',
+                }),
+              )
+              .catch(() => {});
+            // Keep process diagnostics even when a crashed Electron has
+            // already closed its tracing context.
+            try {
+              await app.context().tracing.stop({ path: testInfo.outputPath('trace.zip') });
+            } finally {
+              await testInfo.attach('electron.log', { body: output, contentType: 'text/plain' });
+            }
+          } else {
+            await app.context().tracing.stop();
+          }
+        }
+      } finally {
+        try {
+          await app.close();
+          release = true;
+        } catch (error) {
+          closeFailure = { error };
+        }
       }
-      await app.close();
-      rmSync(profile, { recursive: true, force: true });
+      if (closeFailure) throw closeFailure.error;
+    } finally {
+      if (release) {
+        lease.release();
+        if (profile) rmSync(profile, { recursive: true, force: true });
+      } else {
+        console.warn(
+          'Electron shutdown not confirmed; TCP lease held until worker exit and isolated profile left intact.',
+        );
+      }
     }
   },
 });

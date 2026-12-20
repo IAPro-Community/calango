@@ -352,6 +352,28 @@ final class CalangoClient {
     return Connector.fromJson(response as Map<String, Object?>);
   }
 
+  /// List connector metadata for the local owner
+  ///
+  /// Requires the local owner bearer. Returns only id, name and transport; does not connect or start a process.
+  Future<List<ConnectorSummary>> listConnectorSummaries() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/connectors/summary',
+    );
+    return (response as List<Object?>).map((e) => ConnectorSummary.fromJson(e as Map<String, Object?>)).toList();
+  }
+
+  /// Test the configured catalog for the local owner without executing tools
+  ///
+  /// Requires the local owner bearer. May start the configured local process. Returns only a tool count.
+  Future<ConnectorCatalogProbe> probeConnectorCatalog(String id) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/connectors/${Uri.encodeComponent(id)}/catalog-probe',
+    );
+    return ConnectorCatalogProbe.fromJson(response as Map<String, Object?>);
+  }
+
   /// Delete connector
   ///
   /// Removes the connector and every agent grant on it.

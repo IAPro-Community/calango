@@ -29,14 +29,17 @@ npm run desktop:start
 > [!NOTE]
 > Executado no Linux. No Windows e no macOS os mesmos comandos devem funcionar, mas não foram executados para este guia. O instalador Windows está em validação interna; quando sair, este passo muda.
 
-Se o app não abrir e o terminal mostrar `OS keyring unavailable`, desbloqueie o cofre do sistema e tente de novo. O Calango não guarda segredos em texto puro; sem cofre, ele não sobe.
+Se o app não abrir e o terminal mostrar `OS keyring unavailable`, desbloqueie o cofre do sistema e tente de novo. O Calango não guarda segredos em texto puro; sem cofre, ele não sobe. Num Linux sem chaveiro (servidor, contêiner), defina a chave do cofre por `CALANGO_VAULT_KEY` ou `CALANGO_VAULT_KEY_FILE`, como em [Calango no VPS](vps.md).
+
+> [!NOTE]
+> `desktop:build` não compila o cliente Web. Para o daemon servir `/web/` no navegador, rode `npm run web:build` e depois recompile o daemon (`npm run build:daemon -w apps/desktop`). Sem isso, `/web/` mostra só a mensagem "Cliente Web não compilado".
 
 ### Conectar um modelo
 
 Na primeira abertura aparece **Configure seu primeiro agente**. Clique em **Conectar um modelo** e escolha o tipo de conta:
 
-- **Codex:** usa o login do Codex já feito neste computador. Para uma segunda conta Codex, o app mostra o comando de login com uma pasta própria (`CODEX_HOME=... codex login`).
-- **Anthropic:** cole a chave. Ela vai para o cofre e nunca volta para a tela.
+- **Codex:** a primeira conta reutiliza o login local do Codex CLI. No terminal do mesmo usuário do sistema que abre o Calango, rode `codex login status` para conferir o login sem enviar mensagem a um modelo. Se não estiver conectado, rode `codex login`. Se o Calango não encontrar o executável ao abrir pelo menu, confira se o Codex está no `PATH` da sessão gráfica, que pode ser diferente do terminal. Depois de ajustar o `PATH`, reabra o Calango. Para uma segunda conta, siga o comando mostrado no app (`CODEX_HOME=... codex login`), que usa uma pasta própria.
+- **Anthropic:** cole a **Chave da API Anthropic**. Ela vai para o cofre e nunca volta para a tela. O login ou a assinatura do Claude Code não substitui a chave da API nessa integração.
 
 As contas são gerenciadas na tela **Agentes**.
 
@@ -51,7 +54,7 @@ As contas são gerenciadas na tela **Agentes**.
 
 ### Outras telas
 
-- **Rotinas:** pedidos que o agente roda sozinho, por agenda cron (por exemplo `0 8 * * 1-5`) ou por intervalo (`1h`). Dá para pausar, retomar e rodar uma vez na hora.
+- **Rotinas:** pedidos que o agente roda sozinho, por agenda cron (por exemplo `0 8 * * 1-5`) ou por intervalo (`1h`). Na tela do app dá para criar, pausar e retomar. Rodar uma vez na hora não tem botão no desktop: use `POST /v1/routines/{id}/run` ou o botão **Executar agora** do [Piloto Web](piloto-web.md). A execução entra na fila e começa no próximo ciclo do agendador, em até 30 segundos.
 - **Uso e custos:** tokens e custo agrupados por agente, rotina ou modelo. Quando o preço do modelo não é conhecido, a linha aparece como custo desconhecido.
 - **Auditoria:** verifica a cadeia de registros (cada entrada depende da anterior) e exporta em JSONL ou CSV.
 - **Configurações:** contas, cofre de segredos, Orquestrador Maestro ([página própria](maestro.md)) e **Iniciar com o sistema**, que vem desligado.
@@ -61,12 +64,12 @@ As contas são gerenciadas na tela **Agentes**.
 
 ### Conectores MCP
 
-O Calango já roda conectores MCP e aplica regras de autorização às ferramentas de escrita expostas por seu gateway. A fronteira dos comandos nativos e a homologação real permanecem em #113/#54/#57. Por enquanto eles são cadastrados pela API (`/v1/connectors` e `/v1/agents/{id}/tools` em [`api/openapi.yaml`](../../api/openapi.yaml)). Ainda não há tela para isso no app.
+O Calango já roda conectores MCP e aplica regras de autorização às ferramentas de escrita expostas por seu gateway. A fronteira dos comandos nativos e a homologação real permanecem em #113/#54/#57. O cadastro e a configuração das permissões continuam na API (`/v1/connectors` e `/v1/agents/{id}/tools` em [`api/openapi.yaml`](../../api/openapi.yaml)). Em **Configurações > Conectores MCP**, veja o nome e o transporte dos conectores cadastrados. **Testar catálogo** consulta a contagem de ferramentas sem executá-las; o teste pode iniciar o processo de um conector local já configurado. Essa tela não cadastra conectores, não configura permissões nem aprova ações de escrita.
 
 ## Fases futuras
 
-- Instalador Windows assinado, macOS notarizado e homologação de distribuição. Há instalador Windows interno não assinado e pacotes Linux integrados; não representam uma release pública.
-- Tela de conectores, catálogo com OAuth (v0.7.0) e assistente de criação de agentes por linguagem natural (v0.7.0).
+- Instalador Windows assinado, macOS notarizado e homologação de distribuição. Há instalador Windows interno não assinado e pacotes Linux integrados; não representam uma release pública. A validação dos pacotes em Pop!_OS segue pendente.
+- Cadastro de conectores pelo app, catálogo com OAuth (v0.7.0) e assistente de criação de agentes por linguagem natural (v0.7.0).
 - Mais providers: Claude Code CLI, OpenCode e outros (v1.0.0).
 
 ## Veja também

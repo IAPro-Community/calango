@@ -624,6 +624,7 @@ func (s *Service) execute(ctx context.Context, run core.Run) {
 			slog.Error("prepare agent reply", "run", run.ID, "err", err)
 			status, errCode = core.RunFailed, core.ErrCodeStoreError
 		case reply == nil:
+			slog.Warn("completed run has no usable reply", "run", run.ID)
 			status, errCode = core.RunFailed, core.ErrCodeProviderError
 		}
 	}
@@ -916,10 +917,14 @@ func attemptErrorCode(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, gateway.ErrLedger):
+		return core.ErrCodeStoreError
 	case errors.Is(err, harness.ErrSignedOut):
 		return core.ErrCodeHarnessSignedOut
 	case errors.Is(err, harness.ErrModelNotSupported):
 		return core.ErrCodeModelNotSupported
+	case errors.Is(err, harness.ErrNotInstalled):
+		return core.ErrCodeHarnessMissing
 	case errors.Is(err, gateway.ErrBudgetExceeded):
 		return core.ErrCodeBudgetExceeded
 	default:

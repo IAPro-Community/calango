@@ -67,3 +67,35 @@ tar -C "$DATA_DIR" -xf "$BACKUP"
 ## Verification boundary
 
 `internal/store/backup_restore_test.go` creates a database at the previous migration version, snapshots it while closed, applies the pending migration, restores the snapshot, and verifies the record survives when the current binary reapplies that migration. It does **not** execute a previous released binary or validate a real OS keyring backup. Those platform-specific rollback checks remain release gates.
+
+### Encrypted vault snapshot fixture
+
+`TestOfflineVaultSnapshotRestoreAndRewrap` exercises the SQLite store and the vault service together: an offline snapshot containing a synthetic encrypted value, restoration into a separate directory, rejection of an incorrect historical key, rewrap to the current key, reopening without the historical key, audit-chain verification and a check for plaintext in the closed database files. This is a regression test with synthetic in-memory master keys, not a claim of native OS keyring recovery or cross-release binary compatibility. The previous-release binary and native keyring remain manual acceptance gates (#63).
+
+### Real-binary offline restore and rollback
+
+`npm run backup:restore:test` runs two actual Linux daemon binaries in temporary homes, with separate synthetic key files outside the archived data directory. It requires Node >=22.12 (the npm command enables `node:sqlite`) and `tar`. It never opens the person's database, keyring or CLI account. The daemon's executable search path is an empty private directory, preventing background CLI/npm discovery.
+
+Build a historical binary and the current binary, then run:
+
+```sh
+LAB="$(mktemp -d)"
+git worktree add --detach "$LAB/previous-source" 49f70e70b439269e413a3481cd7becf56fab5ced
+CGO_ENABLED=0 GOWORK=off go -C "$LAB/previous-source" build -o "$LAB/previous" ./cmd/calango
+CGO_ENABLED=0 GOWORK=off go build -o "$LAB/current" ./cmd/calango
+npm run backup:restore:test -- \
+  --previous-binary "$LAB/previous" \
+  --current-binary "$LAB/current" \
+  --summary "$LAB/restore.md"
+git worktree remove "$LAB/previous-source"
+```
+
+The output includes binary SHA256 fingerprints and a Markdown result summary. The previous binary must have a genuinely older schema; passing the same binary twice or two binaries with no pending migration does not satisfy this check. A packaged daemon may be supplied instead of the freshly built current binary.
+
+The normal CI `go` job builds the pinned previous source and the current checkout, then runs this same smoke and writes its result to the job summary. That job is required by `quality-gate`: a backup regression blocks integration rather than becoming an optional/unchecked diagnostic. Existing Go/race checks, permissions and gates are unchanged.
+
+The script creates a vault item and an extra workspace file, stops the old daemon, checks for outstanding SQLite sidecars and creates an offline whole-directory archive **before** SQLite inspection. A read-only SQLite inspection can itself create empty WAL/SHM sidecars, so it must not precede this snapshot check.
+
+It then verifies current-binary migration with unchanged historical migration identities, exact recovery of the original local API token from the vault, retained vault metadata and workspace file, unauthenticated API refusal, startup key rotation, reopening with only the current configured key, wrong-key refusal and successful recovery afterwards. Rollback uses a new extraction of the original pre-update archive; the previous binary is never opened against the upgraded database. The original archive must remain byte-identical and daemon logs must exclude the synthetic secrets.
+
+Observed Linux laboratory case: previous published commit `49f70e7` (schema18), current daemon extracted from the `f4f16e6` candidate `.deb` (schema19), then rollback to schema18;30 checks passed. This is cross-commit binary evidence, not certification of signed/released artifacts or a personal OS-keyring backup. The arbitrary vault item's value is not returned by HTTP: exact plaintext recovery is demonstrated by the real encrypted local API token; the other fixture item's metadata is checked separately. Issue #63 remains open for the native-keyring/platform criteria.
