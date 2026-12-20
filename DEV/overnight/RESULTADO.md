@@ -1,40 +1,43 @@
 # Candidato Linux — estado técnico e homologação
 
-Atualização20/12/2026. Branch dos dois clones: `integration/overnight-linux`. Esta rodada Ralph ainda está em execução; não confundir evidência anterior com pacote do source atual.
+Atualização20/12/2026. Branch dos dois clones: `integration/overnight-linux`. Par final publicado: Calango **84a3a68dbddc82a5462dd1a6c233132d5419685a** e SDK **acdcf596f235a07ddd7224ed416873258a20b5cb**; gate integral, CI e instaladores desta rodada abaixo.
 
 ## Decisão corrente
 
-O código novo passou as provas descritas abaixo e as revisões técnicas delimitadas. Lotes congelados em57d2cd5 e `8c54b37a287de45c8d60cc69c54cf94d14e7597f`; falta concluir publicação, gate integral sobre par limpo, E2Es e instaladores próprios para o aceite final. A última entrega congelada f4f16e6 continua histórica e não contém automaticamente Tasks/schema20/SDK5ba.
+O par final passou gate integral local (`scripts/overnight/run.sh all`, 14/14 estágios exit 0, árvores limpas), CI principal/nativa/scan e as duas repetições frias E2E sem retries. Instaladores próprios deste source estão em `.overnight/entrega/84a3a68dbddc82a5462dd1a6c233132d5419685a/`. PR332 continua OPEN para develop: o GOAL proíbe integrar PR no GitHub, então a promoção é humana. A entrega congelada f4f16e6 continua histórica (schema19/SDKb444); os novos pacotes têm schema20 e SDK acdc.
 
 | Área | Prova observada | Limite / próximo gate |
 |---|---|---|
-| SDK | Código5ba publicado; vet/test Go1.23/1.25, vet/race1.26, CI Linux/macOS/Windows SUCCESS | Novo head81df32b é somente documentação; pin permanece no código5ba. Não promove SDKmain |
-| Consumo remoto | `v0.0.0-20261220025351-5ba01c737781`, go/pkg/mod, sem replace/workspace, mod verify aprovado | Não é prova de contas reais ou paridade Nexus |
-| Tasks e recuperação | Backend, migration20, CAS/tombstone/audit, correlação de runs, steer durável e recovery; smoke real daemon+TS+SDK24checks | Backend não é Board visual aprovado nem autoria garantida de texto livre |
-| Conversas e Maestro | JSON inválido400 em vez de200 vazio; `{}` Maestro válido; filho real encerrado após SIGTERM e join antes DB.Close | Não garante SIGKILL, prazo global2s ou autorização de comandos nativos |
-| Quality / race Calango | Quality completo e race30pacotes passaram; contratos11, main46, renderer78, Web64, UI47 | Quality anterior ao último ajuste exclusivo do fixture; gate final limpo ainda obrigatório |
-| Licença |14/14 daemon e payload Electron real, zero skip/falha após correção final; Docker minimal/maestro/development0 | Chaves legítimas descartáveis; não configurada custódia/variável/release de produção |
-| Isolamento do payload | SIGTERM antes alterava origem normal do daemon; depois mantém o hash idêntico. YAML real completo com array Linux substituído | Falha intermediária13/14 por concatenação de recursos preservada; assertions não enfraquecidas |
-| Backup / keyring |30checks entre schemas18/19 e8casos nativos em Secret Service real privado, incluindo daemons extraídos dos pacotes | Issue63 encerrada por seus critérios; não certifica schema20 sem nova prova nem sessão pessoal Pop!_OS |
-| Electron / Web / pacotes | Entrega f4f16e6 tem E2E32, Debian/Ubuntu e evidências próprias | E2Es/pacotes do source novo não foram presumidos |
+| SDK | Código acdcf59 (Windows Job Object KILL_ON_JOB_CLOSE) e docs81df; vet/test Go1.23/1.25, vet/race1.26, CI Linux/macOS/Windows SUCCESS | PR44 OPEN; sem promoção SDKmain nesta missão |
+| Consumo remoto | `v0.0.0-20261220044606-acdcf596f235`, go/pkg/mod, sem replace/workspace, `go mod verify` aprovado | Não é prova de contas reais ou paridade Nexus |
+| Tasks e recuperação | Backend, migration20, CAS/tombstone/audit, correlação de runs, steer durável e recovery; smoke real daemon+TS+SDK | Board visual aprovado e autoria garantida de texto livre não incluídos |
+| Conversas e Maestro | JSON inválido400 em vez de200 vazio; `{}` Maestro válido; filho real encerrado após SIGTERM e join antes DB.Close; daemon como líder de grupo POSIX encerra descendentes que seguram pipes (f748740) | Não garante SIGKILL, prazo global2s ou autorização de comandos nativos |
+| Quality / race Calango | Gate final: quality, race, harness, e2e, smoke, package, checksums, upgrade todos exit 0 | — |
+| Licença |14/14 daemon e payload Electron real, zero skip/falha | Chaves legítimas descartáveis; sem custódia/variável/release de produção |
+| Isolamento do payload | SIGTERM antes alterava origem normal do daemon; depois mantém o hash idêntico | — |
+| Backup / keyring |30checks entre schemas18/19 e **4/4 casos nativos schema20** em Secret Service real privado com daemons extraídos dos debs (anterior29446d2→atual84a3a68), sem recompilar | Issue63 encerrada por seus critérios; Pop!_OS/hardware pessoal permanece validação de Kiver |
+| Electron / Web / pacotes | Gate final: E2E32/32 sem retries; duas frias32/32 em4,7min cada; deb+AppImage payload idêntico ao linux-unpacked | AppImage nativa não homologada neste host; `.deb` é o caminho recomendado |
 
 Revisões independentes: SDK/lifecycle, Tasks/JSON e configuração/payload isolado APPROVE. O líder mantém análise de PRs, integração e decisão final. Não é revisão humana/jurídica fictícia. Dois subagentes nativos foram utilizados; não se afirma modelo que a ferramenta recusou selecionar.
 
 ## Fontes e integração
 
-- Calango:57d2cd5 (Tasks/JSON/lifecycle) e `8c54b37a287de45c8d60cc69c54cf94d14e7597f` (licença/gate Windows, autoria dos PRs preservada). Checkpoint documental e validação integral têm identidades próprias, sem reetiquetar os pacotes antigos.
-- SDK de código consumido: `5ba01c737781893c62fb7bad732a84ef9c2211e5`; checkpoint documental publicado `81df32bc66e23b2d4b6ad13ff9cbf763743a0ab0`. Atualizar documentação não exige trocar o pin de código.
-- SDK Sum `h1:g1AxdpPJW3ytbXql0fDKdlDBSBTIwEkhJFMtNamFdxY=`; GoModSum `h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=`.
+- Calango:57d2cd5 (Tasks/JSON/lifecycle), 8c54b37 (licença/gate Windows), 5a3c174 (checkpoint documental), f748740 (daemon líder de grupo POSIX encerra descendentes) e 84a3a68 (fixture resolve node pelo PATH). Checkpoint documental e validação integral têm identidades próprias, sem reetiquetar os pacotes antigos.
+- SDK de código consumido: `acdcf596f235a07ddd7224ed416873258a20b5cb` (Windows Job Object KILL_ON_JOB_CLOSE); checkpoint documental publicado `81df32bc66e23b2d4b6ad13ff9cbf763743a0ab0`. Atualizar documentação não exige trocar o pin de código.
+- SDK Sum `h1:rU8sioj+lFxji4AwTxWta2joqg0EIWS90vfRw8Bs45g=`; GoModSum `h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=`.
 - PR310: port dos commits31535c56/29322d41 de Kyoto e ampliação do [comentário7879367696](https://github.com/IAPro-Community/calango/pull/310#issuecomment-7879367696), seguida pela correção de isolamento/merge. Branch original preservada. PR283headfadec8: integridade legal no pacote Windows instalado/reinstalado, CI nova ainda não reivindicada.
-- CI exata do SDK5ba: [push50572718039](https://github.com/IAPro-Community/IAPro-SDK/actions/runs/50572718039), [PR50572720792](https://github.com/IAPro-Community/IAPro-SDK/actions/runs/50572720792), [scan50572717986](https://github.com/IAPro-Community/IAPro-SDK/actions/runs/50572717986). Windows/macOS vet/test executados; race Windows skipped por condição preexistente.
+- CI do par final 84a3a68: [ci50610688416](https://github.com/IAPro-Community/calango/actions/runs/50610688416), [ci-nativa50610688344](https://github.com/IAPro-Community/calango/actions/runs/50610688344) e [scan50610684710](https://github.com/IAPro-Community/calango/actions/runs/50610684710), todos SUCCESS. CI SDK acdc: push50582437857/PR50582434992/scan50582435068 SUCCESS; Windows/macOS vet/test executados, race Windows skipped por condição preexistente.
 
 ## Evidências locais
 
 Raiz `/home/desenvolvedor/calango-night/.overnight/`:
 
-- `ralph-sdk-capacity-epj3bac0/`: controle antes/depois do limite de discovery e matriz SDK.
-- `ralph-sdk-nonturn-yxhudd6f/`: filhos reais non-turn, fixture Windows corrigida, CI e pin remoto.
-- `ralph-tasks-vd7kkzza/`: Tasks/steer/cookie/JSON, HTTP/MCP e smoke24checks, shutdown Maestro. O raw de uma rodada intermediária expirou; recibo observado é identificado como tal, não recriado como raw.
+- `run-aJVcUTDK/`: gate integral final do par 84a3a68/acdcf59, 14/14 estágios exit 0 (sdk-1.23/1.25/1.26, sdk-race, sdk-react, pin, quality, race, harness, e2e, smoke, package, checksums, upgrade), dirty vazio, heads==end; duração1056.53s. Logs e SHA256SUMS copiados para a entrega.
+- `cold-final-EzV28sti/`: duas repetições frias `desktop:e2e -- --retries=0` sobre 84a3a68/acdc, 32/32 em4,7min cada, zero skips/retries.
+- `native-packaged-schema20-g7idi5q3/`: 4/4 casos nativos schema20 (seed com daemon do deb 29446d27, recusa sem keyring, restore e rollback com daemon do deb final 84a3a68) em Secret Service real privado, UID/PID verificados, backups imutáveis, sem segredo em claro.
+- `entrega/84a3a68dbddc82a5462dd1a6c233132d5419685a/`: deb, AppImage, SHA256SUMS, `run-final/`, `cold-final/`, `schema20-native/` e inventário final (`calango-issues-open.json` 94 issues/8 PRs, `IAPro-SDK-issues-open.json` 13 issues/4 PRs).
+- `ralph-sdk36-95an6bil/ci-nativa-{ubuntu,macos}-failed.log`: falha anterior do fixture `CALANGO_TEST_NODE`, corrigida em 84a3a68 e confirmada verde na CI.
+- `ralph-sdk-capacity-epj3bac0/`, `ralph-sdk-nonturn-yxhudd6f/`, `ralph-tasks-vd7kkzza/`: provas dos lotes anteriores (SDK, Tasks, smoke24checks, shutdown Maestro).
 - `ralph-sdk36-95an6bil/calango-quality-consolidated-after.log`: quality completo antes do último ajuste do fixture.
 - `ralph-sdk36-95an6bil/calango-license-desktop-flat-config-after.log`:14/14 no payload privado correto.
 - `ralph-sdk36-95an6bil/license-interrupt-before.json` e `license-interrupt-after.json`: mesma interrupção, origem normal alterada antes/imutável depois, original restaurado no laboratório.
@@ -45,6 +48,17 @@ Raiz `/home/desenvolvedor/calango-night/.overnight/`:
 Nexusdd2 e seis outras fontes foram inventariadas por AST Go/TS/JS sem executar ou editar o produto. Inventário completo de arquivos/símbolos não equivale a paridade semântica. Gate SDK36 permanece separado; o pin Nexuse386 inclui Remote ausente do canonical e não pode ser trocado por aparente equivalência.
 
 OpenCode foi tentado duas vezes em perfil privado sem auth: HTTP429, nenhuma opinião obtida. Não houve troca de modelo para contornar quota, assinatura paga ou credencial pessoal.
+
+## Artefatos do candidato final (84a3a68 / acdcf59)
+
+Diretório `/home/desenvolvedor/calango-night/.overnight/entrega/84a3a68dbddc82a5462dd1a6c233132d5419685a/`, schema20, SDK acdc:
+
+| Arquivo | SHA256 |
+|---|---|
+| `Calango-0.1.0-linux-amd64.deb` | `7dc9de0364bc0045f6ae8b12422e7f0ac902b2428124de586472d447db85e5d0` |
+| `Calango-0.1.0-linux-x86_64.AppImage` | `2cf7258c5fdc5e5f4622c5621971bb752db33fb57a058545eb45e7e743488e93` |
+
+`SHA256SUMS` verificado com `sha256sum -c`. Payload idêntico nos três formatos: `app.asar` `3ded442060e4ba5235a693b51f09b669f6cb91599b9b4f7eba29bb2cf32958ba`, daemon `851dc7dab718b2c733c6f4066448e2edea8f3d0a591a76eb09bd2166d86f4c85` (estampado `vcs.revision=84a3a68`, `vcs.modified=false`, Go1.26.12). AppRun sem bypass de sandbox. Roteiro de homologação pessoal: ver seção seguinte e `DEV/BACKUP_RESTORE.md`; para instalar o `.deb`, usar `sudo apt install ./Calango-0.1.0-linux-amd64.deb` na sessão Linux real (sem `--no-sandbox`).
 
 ## Últimos artefatos congelados — históricos, não o source desta rodada
 
