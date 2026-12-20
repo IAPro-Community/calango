@@ -1,0 +1,74 @@
+const assert = require('node:assert/strict');
+const net = require('node:net');
+const path = require('node:path');
+const { test } = require('node:test');
+const { setTimeout: delay } = require('node:timers/promises');
+const { PassThrough } = require('node:stream');
+const { Daemon, readToken } = require('../dist/main/daemon.js');
+
+const canSignalProcessGroups = process.platform !== 'win32';
+const daemonFixture = path.join(__dirname, 'fixtures', 'daemon-stdio-holder');
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === 'ESRCH') return false;
+    throw error;
+  }
+}
+
+async function waitGone(pid, deadlineMs = 5_000) {
+  const deadline = Date.now() + deadlineMs;
+  while (Date.now() < deadline) {
+    if (!isAlive(pid)) return true;
+    await delay(25);
+  }
+  return false;
+}
+
+async function freePort() {
+  const server = net.createServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+test(
+  'Daemon.stop terminates descendants that hold the daemon stdout pipe open',
+  { skip: !canSignalProcessGroups },
+  async (context) => {
+    assert.match(await readToken(daemonFixture), /^[A-Za-z0-9_-]{32,}$/);
+    const output = new PassThrough({ autoDestroy: true });
+    const daemon = new Daemon({
+      binary: daemonFixture,
+      addr: `127.0.0.1:${await freePort()}`,
+      onState: () => {},
+      output,
+    });
+    let leaf;
+    output.on('data', (chunk) => {
+      for (const match of chunk.toString().matchAll(/leaf=(\d+)/g)) {
+        leaf = Number(match[1]);
+      }
+    });
+    context.after(async () => {
+      await daemon.stop();
+      if (leaf !== undefined && isAlive(leaf)) process.kill(leaf, 'SIGKILL');
+    });
+    const started = daemon.start();
+    const deadline = Date.now() + 10_000;
+    while (!leaf && Date.now() < deadline) await delay(25);
+    await started;
+    assert.ok(leaf, 'the daemon fixture did not report its inherited-stdio descendant');
+    assert.ok(isAlive(leaf), 'the descendant was not alive before Stop');
+    const stopped = daemon.stop();
+    assert.ok(await waitGone(leaf), 'descendant survived Daemon.stop');
+    assert.equal(await Promise.race([stopped.then(() => true), delay(5_000).then(() => false)]), true);
+  },
+);

@@ -44,7 +44,12 @@ export class Daemon {
   private restartTimer: NodeJS.Timeout | null = null;
   private startedAt = 0;
 
-  constructor(private readonly opts: DaemonOptions) {}
+  constructor(private readonly opts: DaemonOptions) {
+    // POSIX has no parent-death signal. Make an owned daemon group self-terminate if
+    // the Electron owner disappears without before-quit, so its inherited stdio never
+    // keeps a test runner or a package/updater waiting.
+    process.once('exit', () => killGroup(this.child));
+  }
 
   getState(): DaemonState {
     return this.state;
@@ -75,14 +80,16 @@ export class Daemon {
     }
     const exited = Promise.withResolvers<void>();
     if (child.exitCode !== null || child.signalCode !== null) {
+      killGroup(child);
       exited.resolve();
     } else {
-      const force = setTimeout(() => child.kill('SIGKILL'), STOP_KILL_MS);
+      const force = setTimeout(() => killGroup(child), STOP_KILL_MS);
       child.once('exit', () => {
         clearTimeout(force);
+        killGroup(child);
         exited.resolve();
       });
-      child.kill('SIGTERM');
+      killGroup(child);
     }
     await exited.promise;
   }
@@ -108,6 +115,9 @@ export class Daemon {
       .join(path.delimiter);
     const child = spawn(this.opts.binary, [], {
       env: { ...process.env, CALANGO_ADDR: this.opts.addr, PATH: daemonPath },
+      // One owner for the daemon and everything it starts: a normal Stop terminates
+      // the group, and an abrupt Electron exit gets one last SIGTERM in the exit hook.
+      detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     this.child = child;
@@ -190,4 +200,22 @@ function delay(ms: number): Promise<void> {
   const { promise, resolve } = Promise.withResolvers<void>();
   setTimeout(resolve, ms);
   return promise;
+}
+
+// killGroup signals the daemon's own POSIX process group; children that inherited its
+// stdio die before it, so their handles cannot delay shutdown. Windows lacks process
+// groups here and child.kill terminates only the direct daemon.
+function killGroup(child: ChildProcess | null): void {
+  if (child?.pid === undefined) {
+    return;
+  }
+  if (process.platform === 'win32') {
+    child.kill();
+    return;
+  }
+  try {
+    process.kill(-child.pid, 'SIGTERM');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+  }
 }
