@@ -1,7 +1,11 @@
 #!/bin/sh
-# Daemon CLI stand-in for supervisor ownership regressions. The executable itself must be
-# the process the supervisor detects, so this wrapper starts the fixture under the local Node
-# runtime obtained from the test harness. It refuses to start if that runtime is unavailable.
+# Daemon CLI stand-in for supervisor ownership regressions. The wrapper resolves the Node
+# runtime from the test process PATH, then starts the fixture; CALANGO_TEST_NODE is an
+# optional override only. It refuses to run without a Node binary.
 set -eu
-[ -n "${CALANGO_TEST_NODE:-}" ] || { echo 'CALANGO_TEST_NODE is required' >&2; exit 2; }
-exec "$CALANGO_TEST_NODE" "$(dirname "$0")/daemon-stdio-holder.cjs" "$@"
+node_bin=${CALANGO_TEST_NODE:-}
+if [ -z "$node_bin" ]; then
+  node_bin=$(command -v node || true)
+fi
+[ -n "$node_bin" ] || { echo 'node runtime is required' >&2; exit 2; }
+exec "$node_bin" "$(dirname "$0")/daemon-stdio-holder.cjs" "$@"
