@@ -2,8 +2,8 @@
 # Same stand-in as daemon-stdio-holder, but the daemon and its inherited-stdio descendant
 # ignore SIGTERM so Daemon.stop must escalate to SIGKILL to end the group.
 set -eu
-CALANGO_TEST_IGNORE_TERM=1
-export CALANGO_TEST_IGNORE_TERM
+CALANGO_TEST_STOP_MODE=ignore-term
+export CALANGO_TEST_STOP_MODE
 node_bin=${CALANGO_TEST_NODE:-}
 if [ -z "$node_bin" ]; then
   node_bin=$(command -v node || true)

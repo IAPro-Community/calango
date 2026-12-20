@@ -9,6 +9,7 @@ const { Daemon, readToken } = require('../dist/main/daemon.js');
 const canSignalProcessGroups = process.platform !== 'win32';
 const daemonFixture = path.join(__dirname, 'fixtures', 'daemon-stdio-holder');
 const daemonIgnoreTermFixture = path.join(__dirname, 'fixtures', 'daemon-stdio-holder-ignore-term');
+const daemonChildIgnoresTermFixture = path.join(__dirname, 'fixtures', 'daemon-stdio-holder-child-ignores-term');
 
 function isAlive(pid) {
   try {
@@ -101,7 +102,36 @@ test(
     const began = Date.now();
     await daemon.stop();
     const elapsed = Date.now() - began;
-    assert.equal(isAlive(descendant), false, 'the daemon group survived SIGTERM');
+    assert.ok(await waitGone(descendant), 'the daemon group survived SIGTERM');
     assert.ok(elapsed < 9_000, `stop took ${elapsed}ms without escalating`);
+  },
+);
+
+test(
+  'Daemon.stop sweeps a SIGTERM-ignoring descendant after the leader exits',
+  { skip: !canSignalProcessGroups },
+  async (context) => {
+    const output = new PassThrough({ autoDestroy: true });
+    const daemon = new Daemon({
+      binary: daemonChildIgnoresTermFixture,
+      addr: `127.0.0.1:${await freePort()}`,
+      onState: () => {},
+      output,
+    });
+    const leaf = new Promise((resolve) => {
+      output.on('data', (chunk) => {
+        const hit = chunk.toString().match(/leaf=(\d+)/);
+        if (hit) resolve(Number(hit[1]));
+      });
+    });
+    context.after(async () => {
+      await daemon.stop();
+    });
+    await daemon.start();
+    const descendant = await Promise.race([leaf, delay(10_000).then(() => null)]);
+    assert.ok(descendant, 'the daemon fixture did not report its inherited-stdio descendant');
+    await daemon.stop();
+    // The leader died on SIGTERM; the descendant held the pipe and must not survive.
+    assert.ok(await waitGone(descendant), 'a descendant outlived Daemon.stop after its leader exited');
   },
 );
