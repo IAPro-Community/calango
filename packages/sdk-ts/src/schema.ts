@@ -635,6 +635,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Active tasks owned by the authenticated node owner
+         * @description Bearer/device API. Cookie sessions retain the existing pilot allowlist and cannot use the new Board routes.
+         */
+        get: operations["listTasks"];
+        put?: never;
+        /**
+         * Create work without dispatching an agent
+         * @description A source run is an owned provenance reference, not proof that submitted text was authored by an agent. Reusing a creation key cannot revive a deleted task.
+         */
+        post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Read one live task and its latest real run status */
+        get: operations["getTask"];
+        /**
+         * Replace editable fields using an expected editorial revision
+         * @description Revision is a decimal string to avoid JavaScript precision loss. Runs never complete the editorial task automatically. Closing or reassigning a task with queued/running/waiting-approval work is refused.
+         */
+        put: operations["replaceTask"];
+        post?: never;
+        /** Tombstone an idle task without removing run or audit history */
+        delete: operations["deleteTask"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Actual runs of a task, including historical runs after deletion */
+        get: operations["listTaskRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Append-only task audit history, retained after deletion */
+        get: operations["getTaskHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/conversations": {
         parameters: {
             query?: never;
@@ -1321,6 +1407,67 @@ export interface components {
             /** @enum {string} */
             result: "created" | "unchanged" | "replaced";
         };
+        /**
+         * @description Editorial state, independent of the status of any individual run.
+         * @enum {string}
+         */
+        TaskState: "open" | "done" | "cancelled";
+        TaskCreate: {
+            /** @description Trimmed title; the daemon enforces a 200-byte UTF-8 bound. */
+            title: string;
+            /** @description Optional text, bounded to 64 KiB of UTF-8. */
+            description?: string;
+            /** @description Optional owned assignee; empty means unassigned. */
+            agent_id?: string;
+            /** @description Optional owned provenance reference; not an authorship attestation. */
+            source_run_id?: string;
+        };
+        TaskReplace: {
+            title: string;
+            description?: string;
+            /** @description Empty clears the assignee when no run is active. */
+            agent_id?: string;
+            state: components["schemas"]["TaskState"];
+            /** @description Expected editorial revision, never a JavaScript number. */
+            revision: string;
+        };
+        Task: {
+            id: string;
+            title: string;
+            description: string;
+            agent_id?: string;
+            /** @enum {string} */
+            origin: "manual" | "run_reference";
+            source_run_id?: string;
+            /** @description Agent of the referenced run, not proof of submitted text authorship. */
+            source_agent_id?: string;
+            state: components["schemas"]["TaskState"];
+            revision: string;
+            latest_run_id?: string;
+            /** @enum {string} */
+            latest_run_status?: "queued" | "running" | "waiting_approval" | "done" | "failed" | "stopped";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        TaskHistoryEntry: {
+            id: string;
+            /** Format: date-time */
+            at: string;
+            actor_kind: string;
+            actor_id: string;
+            action: string;
+            facts: {
+                revision?: string;
+                state?: components["schemas"]["TaskState"];
+                agent_id?: string;
+                /** @enum {string} */
+                origin?: "manual" | "run_reference";
+                source_run_id?: string;
+                run_id?: string;
+            };
+        };
         Conversation: {
             id: string;
             /** @enum {string} */
@@ -1344,6 +1491,8 @@ export interface components {
             agent_id: string;
             conversation_id: string;
             source_message_id: string;
+            /** @description Durable task association, preserved across retry and steer. */
+            task_id?: string;
             /** @enum {string} */
             trigger: "message" | "routine" | "task";
             /** @enum {string} */
@@ -2525,6 +2674,179 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    listTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tasks, newest first, with the latest persisted run status when present */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"][];
+                };
+            };
+        };
+    };
+    createTask: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskCreate"];
+            };
+        };
+        responses: {
+            /** @description Created, or the same existing task for this owner and key */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Task */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    replaceTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskReplace"];
+            };
+        };
+        responses: {
+            /** @description Updated task */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    deleteTask: {
+        parameters: {
+            query: {
+                /** @description Expected positive signed-64-bit editorial revision, encoded as a decimal string. */
+                revision: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted or already tombstoned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listTaskRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Runs in admission order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"][];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getTaskHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mutations and run admissions in durable audit order; no title or description in facts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskHistoryEntry"][];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
     listConversations: {
         parameters: {
             query?: never;
@@ -2610,6 +2932,8 @@ export interface operations {
             content: {
                 "application/json": {
                     body: string;
+                    /** @description Optional owned open task. Its association and audit are committed atomically with message/run admission before the existing gateway dispatches. */
+                    task_id?: string;
                 };
             };
         };

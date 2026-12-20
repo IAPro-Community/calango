@@ -98,6 +98,32 @@ jobs:
         run: go test -race ./internal/conversations -run '^Test(SteerQueuedRunStopsItAndQueuesGuidedContinuation|SteerRunningRunInterruptsAndContinuesWithPartialOutput|AgentQueuedRunsResumeInFIFOOrderAcrossDMs|CancelingQueuedAgentRunDoesNotStarveNext)$' -count=20 -timeout 5m
       - run: go test ./... -count=1
       - run: go test -race ./... -count=1 -timeout 5m
+      - name: Validar chave embutida e transição de licença (#331)
+        run: npm run test:release-key
+      - name: Validar backup offline entre binários Linux (#63)
+        timeout-minutes: 5
+        run: |
+          previous_ref=49f70e70b439269e413a3481cd7becf56fab5ced
+          work="$(mktemp -d "$RUNNER_TEMP/calango-backup.XXXXXX")"
+          cleanup() {
+            status=$?
+            if [[ -d "$work/previous-source" ]]; then
+              git worktree remove "$work/previous-source" || status=1
+            fi
+            rm -rf -- "$work" || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          git fetch --no-tags --depth=1 origin "$previous_ref"
+          git worktree add --detach "$work/previous-source" "$previous_ref"
+          CGO_ENABLED=0 GOWORK=off GOFLAGS=-mod=readonly \
+            go -C "$work/previous-source" build -o "$work/previous" ./cmd/calango
+          CGO_ENABLED=0 GOWORK=off GOFLAGS=-mod=readonly \
+            go build -o "$work/current" ./cmd/calango
+          npm run backup:restore:test -- \
+            --previous-binary "$work/previous" \
+            --current-binary "$work/current" \
+            --summary "$GITHUB_STEP_SUMMARY"
       - run: test -z "$(gofmt -l cmd internal)"
 
   cross-build:
@@ -182,8 +208,23 @@ jobs:
       - run: npm ci
       - name: Build the Web client for the embedded assets
         run: npm run web:build
+      - name: Chave pública descartável para o pacote de homologação
+        # O repositório não tem CALANGO_LICENSE_PUBLIC_KEY_EMBED; o pacote de CI é de homologação e
+        # usa só uma chave PÚBLICA descartável (formato Ed25519 32 bytes). A chave privada nunca
+        # existe: licenças reais só verificam com a chave de release (release-image.yml).
+        run: |
+          if [ -z "${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}" ]; then
+            echo "CALANGO_LICENSE_PUBLIC_KEY_EMBED=$(head -c 32 /dev/urandom | base64 -w0)" >> "$GITHUB_ENV"
+            echo "::notice::chave pública descartável usada no pacote de homologação"
+          else
+            echo "CALANGO_LICENSE_PUBLIC_KEY_EMBED=${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}" >> "$GITHUB_ENV"
+          fi
       - run: npm run desktop:package:linux
       - run: npm run desktop:package:linux:test
+      - name: Validar licença no payload desktop temporário (#331)
+        env:
+          CALANGO_LICENSE_TEST_DESKTOP: "1"
+        run: npm run test:release-key
       - name: Validar AppImage x64 e gerar checksums do beta interno
         shell: bash
         run: |
@@ -517,6 +558,19 @@ jobs:
       - run: npm ci
       - name: Build the Web client for the embedded assets
         run: npm run web:build
+      - name: Chave pública descartável para o pacote de homologação
+        shell: pwsh
+        run: |
+          $repoKey = "${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}"
+          if ([string]::IsNullOrWhiteSpace($repoKey)) {
+            $bytes = [byte[]]::new(32)
+            [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+            $key = [Convert]::ToBase64String($bytes)
+            "CALANGO_LICENSE_PUBLIC_KEY_EMBED=$key" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+            Write-Output "::notice::chave pública descartável usada no pacote de homologação"
+          } else {
+            "CALANGO_LICENSE_PUBLIC_KEY_EMBED=$repoKey" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          }
       - run: npm run desktop:package:win
       - name: Gerar checksum
         shell: pwsh
@@ -558,9 +612,11 @@ jobs:
           }
           function Install-Calango {
             Invoke-Nsis $env:INSTALLER @('/S', "/D=$dir")
-            foreach ($f in 'Calango.exe', 'resources\bin\calango.exe', 'resources\legal\LICENSE', 'resources\legal\NOTICE', 'resources\legal\third_party\iapro-sdk\LICENSE', 'resources\legal\third_party\agenticos\LICENSE') {
-              if (-not (Test-Path (Join-Path $dir $f))) { throw "missing from installed package: $f" }
+            if (-not (Test-Path -LiteralPath (Join-Path $dir 'Calango.exe') -PathType Leaf)) {
+              throw 'missing from installed package: Calango.exe'
             }
+            node scripts/verify-desktop-package.mjs --resources (Join-Path $dir 'resources') --daemon calango.exe
+            if ($LASTEXITCODE -ne 0) { throw 'installed package integrity check failed' }
           }
           function Uninstall-Calango {
             Invoke-Nsis $uninstaller @('/S')

@@ -1,0 +1,12 @@
+#!/bin/sh
+# Same stand-in as daemon-stdio-holder: the descendant ignores SIGTERM, so it outlives a
+# leader that dies on SIGTERM; Daemon.stop must still sweep the group after the leader exits.
+set -eu
+CALANGO_TEST_STOP_MODE=child-ignores-term
+export CALANGO_TEST_STOP_MODE
+node_bin=${CALANGO_TEST_NODE:-}
+if [ -z "$node_bin" ]; then
+  node_bin=$(command -v node || true)
+fi
+[ -n "$node_bin" ] || { echo 'node runtime is required' >&2; exit 2; }
+exec "$node_bin" "$(dirname "$0")/daemon-stdio-holder.cjs" "$@"

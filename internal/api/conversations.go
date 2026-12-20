@@ -24,7 +24,8 @@ type conversationResponse struct {
 }
 
 type sendMessageBody struct {
-	Body string `json:"body"`
+	Body   string `json:"body"`
+	TaskID string `json:"task_id,omitempty"`
 }
 
 type messageResponse struct {
@@ -54,6 +55,7 @@ type runResponse struct {
 	Instructions    string     `json:"instructions,omitempty"`
 	RetryOf         string     `json:"retry_of,omitempty"`
 	SteerOf         string     `json:"steer_of,omitempty"`
+	TaskID          string     `json:"task_id,omitempty"`
 	TokensIn        int64      `json:"tokens_in"`
 	TokensOut       int64      `json:"tokens_out"`
 	StartedAt       *time.Time `json:"started_at,omitempty"`
@@ -94,6 +96,7 @@ func runOf(r core.Run) runResponse {
 	return runResponse{
 		ID: r.ID, AgentID: r.AgentID, ConversationID: r.ConversationID,
 		SourceMessageID: r.SourceMessageID, Trigger: r.Trigger, Status: string(r.Status),
+		TaskID:       r.TaskID,
 		Instructions: r.Instructions, RetryOf: r.RetryOf, SteerOf: r.SteerOf, TokensIn: r.TokensIn,
 		TokensOut: r.TokensOut, StartedAt: r.StartedAt, EndedAt: r.EndedAt, ErrorCode: r.ErrorCode,
 	}
@@ -134,6 +137,7 @@ func (h *handler) listConversations(w http.ResponseWriter, r *http.Request) {
 func (h *handler) createConversation(w http.ResponseWriter, r *http.Request) {
 	var body createConversationBody
 	if err := decodeJSON(w, r, &body); err != nil {
+		writeServiceError(w, err)
 		return
 	}
 	c, err := h.conversations.CreateDM(r.Context(), h.ownerID, body.AgentID, body.Title)
@@ -162,9 +166,21 @@ func (h *handler) listMessages(w http.ResponseWriter, r *http.Request) {
 func (h *handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var body sendMessageBody
 	if err := decodeJSON(w, r, &body); err != nil {
+		writeServiceError(w, err)
 		return
 	}
-	msg, run, err := h.conversations.SendMessage(r.Context(), h.ownerID, r.PathValue("id"), body.Body, r.Header.Get(idempotencyHeader))
+	if body.TaskID != "" && webSessionOf(r.Context()) != nil {
+		writeError(w, http.StatusForbidden, codeForbidden, "task execution requires bearer or device authorization")
+		return
+	}
+	var msg core.Message
+	var run core.Run
+	var err error
+	if body.TaskID == "" {
+		msg, run, err = h.conversations.SendMessage(r.Context(), h.ownerID, r.PathValue("id"), body.Body, r.Header.Get(idempotencyHeader))
+	} else {
+		msg, run, err = h.conversations.SendTaskMessage(r.Context(), h.ownerID, body.TaskID, r.PathValue("id"), body.Body, r.Header.Get(idempotencyHeader))
+	}
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -178,10 +194,17 @@ func (h *handler) getRun(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	if d.Run.TaskID != "" && webSessionOf(r.Context()) != nil {
+		writeError(w, http.StatusForbidden, codeForbidden, "task runs require bearer or device authorization")
+		return
+	}
 	writeJSON(w, http.StatusOK, runDetailOf(d))
 }
 
 func (h *handler) stopRun(w http.ResponseWriter, r *http.Request) {
+	if !h.allowRunSurface(w, r) {
+		return
+	}
 	if err := h.conversations.Stop(r.Context(), h.ownerID, r.PathValue("id")); err != nil {
 		writeServiceError(w, err)
 		return
@@ -191,8 +214,12 @@ func (h *handler) stopRun(w http.ResponseWriter, r *http.Request) {
 
 // retryRun admits a new run for a stopped or failed run. Retrying with the same key returns the same run.
 func (h *handler) retryRun(w http.ResponseWriter, r *http.Request) {
+	if !h.allowRunSurface(w, r) {
+		return
+	}
 	var body retryBody
 	if err := decodeJSON(w, r, &body); err != nil {
+		writeServiceError(w, err)
 		return
 	}
 	run, err := h.conversations.Retry(r.Context(), h.ownerID, r.PathValue("id"), body.Instructions, r.Header.Get(idempotencyHeader))
@@ -205,8 +232,12 @@ func (h *handler) retryRun(w http.ResponseWriter, r *http.Request) {
 
 // steerRun gives a queued or running run the owner's guidance. It answers with the continuation run.
 func (h *handler) steerRun(w http.ResponseWriter, r *http.Request) {
+	if !h.allowRunSurface(w, r) {
+		return
+	}
 	var body steerBody
 	if err := decodeJSON(w, r, &body); err != nil {
+		writeServiceError(w, err)
 		return
 	}
 	run, err := h.conversations.Steer(r.Context(), h.ownerID, r.PathValue("id"), body.Guidance, r.Header.Get(idempotencyHeader))
@@ -215,4 +246,22 @@ func (h *handler) steerRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, runOf(run))
+}
+
+// Cookie sessions retain the pilot's conversation permissions, not the new
+// task capability. Read only authorized metadata before a run mutation.
+func (h *handler) allowRunSurface(w http.ResponseWriter, r *http.Request) bool {
+	if webSessionOf(r.Context()) == nil {
+		return true
+	}
+	run, err := h.conversations.GetRunRecord(r.Context(), h.ownerID, r.PathValue("id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return false
+	}
+	if run.TaskID != "" {
+		writeError(w, http.StatusForbidden, codeForbidden, "task runs require bearer or device authorization")
+		return false
+	}
+	return true
 }

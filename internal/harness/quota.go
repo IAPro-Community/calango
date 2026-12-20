@@ -15,6 +15,7 @@ import (
 	"github.com/IAPro-Community/IAPro-SDK/model"
 	sdk "github.com/IAPro-Community/IAPro-SDK/providers"
 	sdkcodex "github.com/IAPro-Community/IAPro-SDK/providers/codex"
+	"github.com/IAPro-Community/IAPro-SDK/providers/process"
 )
 
 // A dedicated home is coordinated inside this daemon. This is not an OS-wide
@@ -93,15 +94,16 @@ func (q QuotaAdapter) shared() (*sdkcodex.DedicatedQuota, error) {
 			return lockQuotaHome(ctx, q.Codex.home)
 		},
 		Login: func(ctx context.Context) (*exec.Cmd, error) {
-			return q.Codex.commandWithHome(ctx, q.Codex.home, "login", "status"), nil
+			return q.Codex.launchWithHome(ctx, q.Codex.home, "login", "status"), nil
 		},
 		AppServer: func(ctx context.Context) (*exec.Cmd, error) {
-			cmd := q.Codex.commandWithHome(ctx, q.Codex.home, "app-server")
+			cmd := q.Codex.launchWithHome(ctx, q.Codex.home, "app-server")
 			cmd.Dir = q.Codex.workDir
 			return cmd, nil
 		},
-		SameHome: sameQuotaHome,
-		Now:      now,
+		SameHome:       sameQuotaHome,
+		Now:            now,
+		ProcessOptions: process.Options{ProcessGroup: true},
 	})
 }
 

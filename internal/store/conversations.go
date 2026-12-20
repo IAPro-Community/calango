@@ -11,7 +11,7 @@ import (
 )
 
 const runColumns = `id, agent_id, conversation_id, source_message_id, idempotency_key, trigger,
-	status, instructions, retry_of, steer_of, tokens_in, tokens_out, started_at, ended_at, error_code`
+	status, instructions, retry_of, steer_of, tokens_in, tokens_out, started_at, ended_at, error_code, task_id`
 
 // InsertConversation stores a conversation and its agent member in one transaction.
 func (s *Store) InsertConversation(ctx context.Context, c core.Conversation, agentID string) error {
@@ -103,15 +103,46 @@ func (s *Store) AgentByID(ctx context.Context, id string) (core.Agent, error) {
 	return a, nil
 }
 
-// AdmitRun stores an optional message and a run in one transaction. The run's
-// idempotency key is unique, so a duplicate request fails and stores nothing.
+// AdmitRun stores an optional message and a non-task run in one transaction.
 func (s *Store) AdmitRun(ctx context.Context, msg *core.Message, run core.Run) error {
+	if run.TaskID != "" {
+		return fmt.Errorf("%w: task runs require audited admission", core.ErrInvalidInput)
+	}
+	return s.admitRun(ctx, msg, run, nil)
+}
+
+// AdmitTaskRun persists the task association and audit before dispatch is possible.
+func (s *Store) AdmitTaskRun(ctx context.Context, msg *core.Message, run core.Run, ev core.AuditEvent) error {
+	if run.TaskID == "" {
+		return fmt.Errorf("%w: task run needs a task id", core.ErrInvalidInput)
+	}
+	return s.admitRun(ctx, msg, run, &ev)
+}
+
+func (s *Store) admitRun(ctx context.Context, msg *core.Message, run core.Run, ev *core.AuditEvent) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin run admission: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := persistRunTx(ctx, tx, msg, run, ev); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit run admission: %w", err)
+	}
+	return nil
+}
 
+func persistRunTx(ctx context.Context, tx *sql.Tx, msg *core.Message, run core.Run, ev *core.AuditEvent) error {
+	if run.TaskID != "" && ev == nil {
+		return fmt.Errorf("%w: task admission needs an audit", core.ErrInvalidInput)
+	}
+	if ev != nil {
+		if err := validateTaskAdmission(ctx, tx, run, ev); err != nil {
+			return err
+		}
+	}
 	if msg != nil {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO messages
 			(id, conversation_id, thread_id, author_kind, author_id, body, created_at)
@@ -122,15 +153,17 @@ func (s *Store) AdmitRun(ctx context.Context, msg *core.Message, run core.Run) e
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO runs (`+runColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		run.ID, run.AgentID, run.ConversationID, nullIfEmpty(run.SourceMessageID),
 		run.IdempotencyKey, run.Trigger, string(run.Status), run.Instructions,
 		nullIfEmpty(run.RetryOf), nullIfEmpty(run.SteerOf), run.TokensIn, run.TokensOut,
-		timeValue(run.StartedAt), timeValue(run.EndedAt), nullIfEmpty(run.ErrorCode)); err != nil {
+		timeValue(run.StartedAt), timeValue(run.EndedAt), nullIfEmpty(run.ErrorCode), nullIfEmpty(run.TaskID)); err != nil {
 		return fmt.Errorf("insert run %s: %w", run.ID, err)
 	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit run admission: %w", err)
+	if ev != nil {
+		if err := insertAudit(ctx, tx, *ev); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -372,10 +405,15 @@ func (s *Store) ConversationsWithQueuedRuns(ctx context.Context) ([]string, erro
 // InterruptRunningRuns ends every run left in running or waiting_approval state as
 // failed with error_code interrupted. It runs once at startup, before any dispatch.
 func (s *Store) InterruptRunningRuns(ctx context.Context, at time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE runs
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin run recovery: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	stamp := at.UTC().Format(usageTimeLayout)
+	res, err := tx.ExecContext(ctx, `UPDATE runs
 		SET status = 'failed', ended_at = ?, error_code = ?
-		WHERE status IN ('running', 'waiting_approval')`,
-		at.UTC().Format(usageTimeLayout), core.ErrCodeInterrupted)
+		WHERE status IN ('running', 'waiting_approval')`, stamp, core.ErrCodeInterrupted)
 	if err != nil {
 		return 0, fmt.Errorf("interrupt running runs: %w", err)
 	}
@@ -383,7 +421,25 @@ func (s *Store) InterruptRunningRuns(ctx context.Context, at time.Time) (int64, 
 	if err != nil {
 		return 0, fmt.Errorf("count interrupted runs: %w", err)
 	}
-	return n, nil
+	// Accepted continuations are durable, but an interrupted ancestor does not
+	// prove its effects settled. Include queued-steer chains through stopped runs.
+	res, err = tx.ExecContext(ctx, `WITH RECURSIVE uncertain(id) AS (
+		SELECT id FROM runs WHERE status = 'failed' AND error_code = ?
+		UNION SELECT r.id FROM runs r JOIN uncertain u ON r.steer_of = u.id
+	) UPDATE runs SET status = 'failed', ended_at = ?, error_code = ?
+		WHERE status = 'queued' AND id IN (SELECT id FROM uncertain)`,
+		core.ErrCodeInterrupted, stamp, core.ErrCodeInterrupted)
+	if err != nil {
+		return 0, fmt.Errorf("interrupt uncertain continuations: %w", err)
+	}
+	continued, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("count uncertain continuations: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit run recovery: %w", err)
+	}
+	return n + continued, nil
 }
 
 // AppendStep stores one step. The caller assigns Seq; a run has one writer.
@@ -426,12 +482,12 @@ func (s *Store) ListSteps(ctx context.Context, runID string) ([]core.Step, error
 
 func scanRun(row rowScanner) (core.Run, error) {
 	var (
-		r                                              core.Run
-		sourceID, retryOf, steerOf, started, ended, ec sql.NullString
-		status                                         string
+		r                                                      core.Run
+		sourceID, retryOf, steerOf, started, ended, ec, taskID sql.NullString
+		status                                                 string
 	)
 	err := row.Scan(&r.ID, &r.AgentID, &r.ConversationID, &sourceID, &r.IdempotencyKey, &r.Trigger,
-		&status, &r.Instructions, &retryOf, &steerOf, &r.TokensIn, &r.TokensOut, &started, &ended, &ec)
+		&status, &r.Instructions, &retryOf, &steerOf, &r.TokensIn, &r.TokensOut, &started, &ended, &ec, &taskID)
 	if err != nil {
 		return core.Run{}, err
 	}
@@ -439,6 +495,7 @@ func scanRun(row rowScanner) (core.Run, error) {
 	r.SourceMessageID = sourceID.String
 	r.RetryOf = retryOf.String
 	r.SteerOf = steerOf.String
+	r.TaskID = taskID.String
 	r.ErrorCode = ec.String
 	if r.StartedAt, err = optionalTime(started); err != nil {
 		return core.Run{}, err

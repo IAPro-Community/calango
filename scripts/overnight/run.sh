@@ -57,7 +57,7 @@ verify() {
 }
 package_linux() {
   step smoke node scripts/daemon-smoke.mjs --summary "$out/smoke.md"
-  step package bash -ec 'umask 022; npm run desktop:package:linux'
+  step package bash -ec 'umask 022; CALANGO_ALLOW_DEV_PACKAGE=1 npm run desktop:package:linux'
   if grep -qx $'package\t0' "$out/results.tsv"; then
     step checksums bash -ec 'cd apps/desktop/release; shopt -s nullglob; a=(Calango-*-linux-x86_64.AppImage); d=(Calango-*-linux-amd64.deb); [[ ${#a[@]} == 1 && ${#d[@]} == 1 ]]; sha256sum "${a[0]}" "${d[0]}" > "$1/SHA256SUMS"; sha256sum -c "$1/SHA256SUMS"' _ "$out"
     step upgrade npm run desktop:package:linux:test

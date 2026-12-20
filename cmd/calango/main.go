@@ -31,6 +31,7 @@ import (
 	"calango/internal/routines"
 	"calango/internal/skills"
 	"calango/internal/store"
+	"calango/internal/tasks"
 	"calango/internal/tools"
 	"calango/internal/usage"
 	"calango/internal/vault"
@@ -303,6 +304,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("conversations service: %v", err)
 	}
+	tasksSvc, err := tasks.NewService(database, time.Now, core.NewID)
+	if err != nil {
+		log.Fatalf("tasks service: %v", err)
+	}
 	if n, err := approvalSvc.Reconcile(ctx); err != nil {
 		log.Fatalf("approvals reconcile: %v", err)
 	} else if n > 0 {
@@ -332,7 +337,16 @@ func main() {
 		log.Printf("routines: requeued %d interrupted occurrences", n)
 	}
 	go routinesSvc.Run(ctx, routineTick, func(err error) { log.Printf("routines: %v", err) })
-	go runMaestroScheduler(ctx, maestroManager, hub)
+	maestroCtx, stopMaestro := context.WithCancel(ctx)
+	maestroDone := make(chan struct{})
+	go func() {
+		defer close(maestroDone)
+		runMaestroScheduler(maestroCtx, maestroManager, hub)
+	}()
+	defer func() {
+		stopMaestro()
+		<-maestroDone
+	}()
 	licenseMgr := newLicenseManager(cfg)
 	go runLicenseWatch(ctx, licenseMgr)
 
@@ -362,6 +376,7 @@ func main() {
 		Conversations:  convSvc,
 		Events:         hub,
 		Routines:       routinesSvc,
+		Tasks:          tasksSvc,
 		Maestro:        maestroManager,
 		Skills:         skillLib,
 		Tools:          toolsSvc,

@@ -34,6 +34,7 @@ type maestroInstallRequest struct {
 func (h *handler) installMaestro(w http.ResponseWriter, r *http.Request) {
 	var body maestroInstallRequest
 	if err := decodeJSON(w, r, &body); err != nil {
+		writeServiceError(w, err)
 		return
 	}
 	if err := h.maestro.Install(r.Context(), body.Version); err != nil {
@@ -51,7 +52,8 @@ func (h *handler) installMaestro(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) updateMaestro(w http.ResponseWriter, r *http.Request) {
-	if err := decodeOptionalJSON(w, r, struct{}{}); err != nil {
+	if err := decodeOptionalJSON(w, r, &struct{}{}); err != nil {
+		writeServiceError(w, err)
 		return
 	}
 	release, err := h.maestro.Update(r.Context())
@@ -72,7 +74,8 @@ func (h *handler) updateMaestro(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) rollbackMaestro(w http.ResponseWriter, r *http.Request) {
-	if err := decodeOptionalJSON(w, r, struct{}{}); err != nil {
+	if err := decodeOptionalJSON(w, r, &struct{}{}); err != nil {
+		writeServiceError(w, err)
 		return
 	}
 	if err := h.maestro.Rollback(r.Context()); err != nil {
@@ -95,6 +98,7 @@ type maestroSettingsRequest struct {
 func (h *handler) patchMaestroSettings(w http.ResponseWriter, r *http.Request) {
 	var body maestroSettingsRequest
 	if err := decodeJSON(w, r, &body); err != nil {
+		writeServiceError(w, err)
 		return
 	}
 	if body.AutoUpdate == nil {
