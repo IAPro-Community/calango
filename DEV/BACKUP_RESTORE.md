@@ -92,6 +92,8 @@ git worktree remove "$LAB/previous-source"
 
 The output includes binary SHA256 fingerprints and a Markdown result summary. The previous binary must have a genuinely older schema; passing the same binary twice or two binaries with no pending migration does not satisfy this check. A packaged daemon may be supplied instead of the freshly built current binary.
 
+The normal CI `go` job builds the pinned previous source and the current checkout, then runs this same smoke and writes its result to the job summary. That job is required by `quality-gate`: a backup regression blocks integration rather than becoming an optional/unchecked diagnostic. Existing Go/race checks, permissions and gates are unchanged.
+
 The script creates a vault item and an extra workspace file, stops the old daemon, checks for outstanding SQLite sidecars and creates an offline whole-directory archive **before** SQLite inspection. A read-only SQLite inspection can itself create empty WAL/SHM sidecars, so it must not precede this snapshot check.
 
 It then verifies current-binary migration with unchanged historical migration identities, exact recovery of the original local API token from the vault, retained vault metadata and workspace file, unauthenticated API refusal, startup key rotation, reopening with only the current configured key, wrong-key refusal and successful recovery afterwards. Rollback uses a new extraction of the original pre-update archive; the previous binary is never opened against the upgraded database. The original archive must remain byte-identical and daemon logs must exclude the synthetic secrets.
