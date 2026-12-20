@@ -11,9 +11,9 @@ npm ci
 npm run desktop:package:win
 ```
 
-O comando compila `bin/calango.exe` (`scripts/build-daemon.mjs`: `CGO_ENABLED=0`, `-trimpath`, sem build id, então o mesmo commit gera o mesmo binário), o main/preload e o renderer, e gera `apps/desktop/release/Calango-<versão>-interno-nao-assinado-x64.exe`. A configuração está em `apps/desktop/electron-builder.yml`; a versão vem de `apps/desktop/package.json`.
+O comando compila `bin/calango.exe` (`scripts/build-daemon.mjs`: `CGO_ENABLED=0`, `-trimpath`, sem build id), o main/preload e o renderer, e gera `apps/desktop/release/Calango-<versão>-interno-nao-assinado-x64.exe`. A chave pública opcional `CALANGO_LICENSE_PUBLIC_KEY_EMBED` também é entrada do build e altera o binário; comparar builds exige as mesmas fontes, toolchain e parâmetros. A configuração está em `apps/desktop/electron-builder.yml`; a versão vem de `apps/desktop/package.json`.
 
-A CI (job `desktop-windows-package`, runner `windows-latest`) gera o instalador e o `.sha256`, instala em modo silencioso, sobe o daemon instalado com chave de cofre descartável, confere `/healthz` e que o log não contém o token, desinstala e publica o artefato `calango-windows-interno-nao-assinado` por 14 dias.
+A CI (job `desktop-windows-package`, runner `windows-latest`) está configurada para gerar o instalador e o `.sha256`, instalar e reinstalar silenciosamente e executar `scripts/verify-desktop-package.mjs` sobre o app instalado em ambas as passagens. O verificador compara `LICENSE`, `NOTICE` e todo `third_party`, incluindo o NOTICE do SDK, byte a byte com a fonte, além de verificar o daemon. A prova também sobe o daemon instalado, confere `/healthz`, ausência do token no log e preservação de dados/metadados do cofre após reinstalação. O artefato `calango-windows-interno-nao-assinado` é retido por14dias quando o job passa; configuração não equivale a execução aprovada do novo head. Consulte o estado observado em [overnight/STATUS.md](overnight/STATUS.md).
 
 ## Conteúdo do pacote
 

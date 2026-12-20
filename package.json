@@ -35,10 +35,11 @@
     "contracts:check": "node scripts/generate-tokens.mjs --check && node scripts/generate-i18n.mjs --check && node --test scripts/generate-assets.test.mjs scripts/verify-desktop-package.test.mjs scripts/design-contracts.test.mjs && npm run sdk:generate -- --check && node scripts/generate-sdk-dart.mjs --check",
     "licenses:check": "node scripts/third-party-licenses.mjs",
     "test:go": "go test ./... -count=1",
+    "test:release-key": "node --test scripts/license-embed.test.mjs",
     "test:desktop": "npm run test:main -w apps/desktop && npm run test:renderer -w apps/desktop",
-    "test": "npm run test:go && npm run test:desktop && npm run test -w apps/web && npm run test -w packages/ui",
+    "test": "npm run test:go && npm run test:release-key && npm run test:desktop && npm run test -w apps/web && npm run test -w packages/ui",
     "typecheck": "npm run typecheck -w apps/desktop && npm run build:main -w apps/desktop && npm run typecheck -w apps/web && npm run typecheck -w packages/ui",
-    "quality": "npm run format:check && npm run lint && npm run contracts:check && npm run licenses:check && npm run typecheck && npm run web:build && npm run test:go && npm run test:desktop && npm run test -w apps/web && npm run test -w packages/ui && npm run desktop:build"
+    "quality": "npm run format:check && npm run lint && npm run contracts:check && npm run licenses:check && npm run typecheck && npm run web:build && npm run test:go && npm run test:release-key && npm run test:desktop && npm run test -w apps/web && npm run test -w packages/ui && npm run desktop:build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.6",

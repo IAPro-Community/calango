@@ -98,6 +98,8 @@ jobs:
         run: go test -race ./internal/conversations -run '^Test(SteerQueuedRunStopsItAndQueuesGuidedContinuation|SteerRunningRunInterruptsAndContinuesWithPartialOutput|AgentQueuedRunsResumeInFIFOOrderAcrossDMs|CancelingQueuedAgentRunDoesNotStarveNext)$' -count=20 -timeout 5m
       - run: go test ./... -count=1
       - run: go test -race ./... -count=1 -timeout 5m
+      - name: Validar chave embutida e transição de licença (#331)
+        run: npm run test:release-key
       - name: Validar backup offline entre binários Linux (#63)
         timeout-minutes: 5
         run: |
@@ -208,6 +210,10 @@ jobs:
         run: npm run web:build
       - run: npm run desktop:package:linux
       - run: npm run desktop:package:linux:test
+      - name: Validar licença no payload desktop temporário (#331)
+        env:
+          CALANGO_LICENSE_TEST_DESKTOP: "1"
+        run: npm run test:release-key
       - name: Validar AppImage x64 e gerar checksums do beta interno
         shell: bash
         run: |
@@ -582,9 +588,11 @@ jobs:
           }
           function Install-Calango {
             Invoke-Nsis $env:INSTALLER @('/S', "/D=$dir")
-            foreach ($f in 'Calango.exe', 'resources\bin\calango.exe', 'resources\legal\LICENSE', 'resources\legal\NOTICE', 'resources\legal\third_party\iapro-sdk\LICENSE', 'resources\legal\third_party\agenticos\LICENSE') {
-              if (-not (Test-Path (Join-Path $dir $f))) { throw "missing from installed package: $f" }
+            if (-not (Test-Path -LiteralPath (Join-Path $dir 'Calango.exe') -PathType Leaf)) {
+              throw 'missing from installed package: Calango.exe'
             }
+            node scripts/verify-desktop-package.mjs --resources (Join-Path $dir 'resources') --daemon calango.exe
+            if ($LASTEXITCODE -ne 0) { throw 'installed package integrity check failed' }
           }
           function Uninstall-Calango {
             Invoke-Nsis $uninstaller @('/S')
