@@ -21,6 +21,8 @@ tags:
     description: Conversations and messages.
   - name: runs
     description: Execution state and control.
+  - name: tasks
+    description: Owner-scoped work spanning real runs. Editorial state is separate from execution state.
   - name: approvals
     description: Human decisions for sensitive actions.
   - name: routines
@@ -640,6 +642,124 @@ paths:
         "204": { description: Saved }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/tasks:
+    get:
+      operationId: listTasks
+      tags: [tasks]
+      summary: Active tasks owned by the authenticated node owner
+      description: Bearer/device API. Cookie sessions retain the existing pilot allowlist and cannot use the new Board routes.
+      responses:
+        "200":
+          description: Tasks, newest first, with the latest persisted run status when present
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Task" }
+    post:
+      operationId: createTask
+      tags: [tasks]
+      summary: Create work without dispatching an agent
+      description: A source run is an owned provenance reference, not proof that submitted text was authored by an agent. Reusing a creation key cannot revive a deleted task.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskCreate" }
+      responses:
+        "201":
+          description: Created, or the same existing task for this owner and key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/tasks/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getTask
+      tags: [tasks]
+      summary: Read one live task and its latest real run status
+      responses:
+        "200":
+          description: Task
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: replaceTask
+      tags: [tasks]
+      summary: Replace editable fields using an expected editorial revision
+      description: Revision is a decimal string to avoid JavaScript precision loss. Runs never complete the editorial task automatically. Closing or reassigning a task with queued/running/waiting-approval work is refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskReplace" }
+      responses:
+        "200":
+          description: Updated task
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteTask
+      tags: [tasks]
+      summary: Tombstone an idle task without removing run or audit history
+      parameters:
+        - name: revision
+          in: query
+          required: true
+          description: Expected positive signed-64-bit editorial revision, encoded as a decimal string.
+          schema: { type: string, pattern: "^[1-9][0-9]{0,18}$" }
+      responses:
+        "204": { description: Deleted or already tombstoned }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/tasks/{id}/runs:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listTaskRuns
+      tags: [tasks]
+      summary: Actual runs of a task, including historical runs after deletion
+      responses:
+        "200":
+          description: Runs in admission order
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Run" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/tasks/{id}/history:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getTaskHistory
+      tags: [tasks]
+      summary: Append-only task audit history, retained after deletion
+      responses:
+        "200":
+          description: Mutations and run admissions in durable audit order; no title or description in facts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TaskHistoryEntry" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/conversations:
     get:
       operationId: listConversations
@@ -707,6 +827,9 @@ paths:
               required: [body]
               properties:
                 body: { type: string }
+                task_id:
+                  type: string
+                  description: Optional owned open task. Its association and audit are committed atomically with message/run admission before the existing gateway dispatches.
       responses:
         "201":
           description: Created
@@ -1467,6 +1590,62 @@ components:
       properties:
         skill: { $ref: "#/components/schemas/ImportedSkill" }
         result: { type: string, enum: [created, unchanged, replaced] }
+    TaskState:
+      type: string
+      description: Editorial state, independent of the status of any individual run.
+      enum: [open, done, cancelled]
+    TaskCreate:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200, description: "Trimmed title; the daemon enforces a 200-byte UTF-8 bound." }
+        description: { type: string, maxLength: 65536, description: "Optional text, bounded to 64 KiB of UTF-8." }
+        agent_id: { type: string, description: "Optional owned assignee; empty means unassigned." }
+        source_run_id: { type: string, description: "Optional owned provenance reference; not an authorship attestation." }
+    TaskReplace:
+      type: object
+      required: [title, state, revision]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 65536 }
+        agent_id: { type: string, description: "Empty clears the assignee when no run is active." }
+        state: { $ref: "#/components/schemas/TaskState" }
+        revision: { type: string, pattern: "^[1-9][0-9]{0,18}$", description: "Expected editorial revision, never a JavaScript number." }
+    Task:
+      type: object
+      required: [id, title, description, origin, state, revision, created_at, updated_at]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        agent_id: { type: string }
+        origin: { type: string, enum: [manual, run_reference] }
+        source_run_id: { type: string }
+        source_agent_id: { type: string, description: "Agent of the referenced run, not proof of submitted text authorship." }
+        state: { $ref: "#/components/schemas/TaskState" }
+        revision: { type: string, pattern: "^[1-9][0-9]{0,18}$" }
+        latest_run_id: { type: string }
+        latest_run_status: { type: string, enum: [queued, running, waiting_approval, done, failed, stopped] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TaskHistoryEntry:
+      type: object
+      required: [id, at, actor_kind, actor_id, action, facts]
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        actor_kind: { type: string }
+        actor_id: { type: string }
+        action: { type: string }
+        facts:
+          type: object
+          properties:
+            revision: { type: string }
+            state: { $ref: "#/components/schemas/TaskState" }
+            agent_id: { type: string }
+            origin: { type: string, enum: [manual, run_reference] }
+            source_run_id: { type: string }
+            run_id: { type: string }
     Conversation:
       type: object
       required: [id, kind, title, created_at]
@@ -1493,6 +1672,7 @@ components:
         agent_id: { type: string }
         conversation_id: { type: string }
         source_message_id: { type: string }
+        task_id: { type: string, description: "Durable task association, preserved across retry and steer." }
         trigger: { type: string, enum: [message, routine, task] }
         status: { type: string, enum: [queued, running, waiting_approval, done, failed, stopped] }
         instructions: { type: string }

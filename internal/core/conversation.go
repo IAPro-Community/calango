@@ -101,6 +101,7 @@ type Run struct {
 	Instructions    string
 	RetryOf         string
 	SteerOf         string
+	TaskID          string
 	TokensIn        int64
 	TokensOut       int64
 	StartedAt       *time.Time

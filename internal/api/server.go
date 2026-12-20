@@ -28,6 +28,7 @@ import (
 	"calango/internal/pty"
 	"calango/internal/routines"
 	"calango/internal/skills"
+	"calango/internal/tasks"
 	"calango/internal/tools"
 	"calango/internal/usage"
 )
@@ -52,6 +53,8 @@ type Config struct {
 	Routines *routines.Service
 	// Tools manages connector routes and agent grants.
 	Tools *tools.Service
+	// Tasks manages persistent work and references real conversation runs.
+	Tasks *tasks.Service
 	// Maestro manages the isolated official CLI. Nil disables its API routes.
 	Maestro *maestro.Manager
 	// Terminal runs integrated terminal sessions for /v1/pty. Nil disables its routes.
@@ -93,6 +96,7 @@ type handler struct {
 	events        *events.Hub
 	routines      *routines.Service
 	tools         *tools.Service
+	tasks         *tasks.Service
 	maestro       *maestro.Manager
 	terminal      *pty.Manager
 	skills        *skills.Library
@@ -109,8 +113,8 @@ type handler struct {
 // NewHandler validates cfg and returns the node's HTTP handler.
 func NewHandler(cfg Config) (http.Handler, error) {
 	switch {
-	case cfg.Agents == nil, cfg.Memories == nil, cfg.Approvals == nil, cfg.Devices == nil, cfg.Usage == nil, cfg.Vault == nil, cfg.Audit == nil, cfg.Conversations == nil, cfg.Events == nil, cfg.Accounts == nil, cfg.Routines == nil, cfg.Tools == nil, cfg.License == nil:
-		return nil, errors.New("api: agents, memories, approvals, devices, usage, vault, audit, conversations, events, provider accounts, routines, tools and license services are required")
+	case cfg.Agents == nil, cfg.Memories == nil, cfg.Approvals == nil, cfg.Devices == nil, cfg.Usage == nil, cfg.Vault == nil, cfg.Audit == nil, cfg.Conversations == nil, cfg.Events == nil, cfg.Accounts == nil, cfg.Routines == nil, cfg.Tools == nil, cfg.Tasks == nil, cfg.License == nil:
+		return nil, errors.New("api: agents, memories, approvals, devices, usage, vault, audit, conversations, events, provider accounts, routines, tasks, tools and license services are required")
 	case cfg.Token == nil:
 		return nil, errors.New("api: bearer token is required")
 	case cfg.OwnerID == "", cfg.DeviceID == "":
@@ -121,7 +125,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		agents: cfg.Agents, memories: cfg.Memories, accounts: cfg.Accounts,
 		approvals: cfg.Approvals, devices: cfg.Devices, usage: cfg.Usage,
 		vault: cfg.Vault, audit: cfg.Audit, license: cfg.License, conversations: cfg.Conversations,
-		events: cfg.Events, routines: cfg.Routines, tools: cfg.Tools,
+		events: cfg.Events, routines: cfg.Routines, tools: cfg.Tools, tasks: cfg.Tasks,
 		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, localToken: cfg.Token, ownerID: cfg.OwnerID,
 		deviceID: cfg.DeviceID, pairLimit: newAttemptLimiter(pairAttemptsPerWindow, pairWindow, time.Now),
 		trusted: cfg.TrustedProxies, loc: cfg.Timezone, webSessions: newWebSessionStore(time.Now),
@@ -138,6 +142,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	h.registerAuth(v1)
 	h.registerAudit(v1)
 	h.registerConversations(v1)
+	h.registerTasks(v1)
 	h.registerEvents(v1)
 	h.registerWebSessions(v1)
 	h.registerProviderAccounts(v1)

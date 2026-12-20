@@ -36,6 +36,8 @@ type Repository interface {
 	GetAgent(ctx context.Context, ownerID, id string) (core.Agent, error)
 	GlobalPaused(ctx context.Context) (bool, error)
 	AdmitRun(ctx context.Context, msg *core.Message, run core.Run) error
+	AdmitTaskRun(ctx context.Context, msg *core.Message, run core.Run, audit core.AuditEvent) error
+	AdmitSteeredRun(ctx context.Context, run core.Run, audit *core.AuditEvent, at time.Time) error
 	GetMessage(ctx context.Context, id string) (core.Message, error)
 	ListMessages(ctx context.Context, conversationID string) ([]core.Message, error)
 	GetRun(ctx context.Context, id string) (core.Run, error)
@@ -178,6 +180,19 @@ func (s *Service) ListConversations(ctx context.Context, ownerID string) ([]core
 // agent. Repeating the same idempotency key returns the stored message and run.
 // A paused node stores the message and records a run failed with agent_paused.
 func (s *Service) SendMessage(ctx context.Context, ownerID, conversationID, body, idempotencyKey string) (core.Message, core.Run, error) {
+	return s.sendMessage(ctx, ownerID, conversationID, body, idempotencyKey, "")
+}
+
+// SendTaskMessage admits through the same gateway and queue, with the task link
+// committed before dispatch. Replaying a key must match both conversation and task.
+func (s *Service) SendTaskMessage(ctx context.Context, ownerID, taskID, conversationID, body, idempotencyKey string) (core.Message, core.Run, error) {
+	if taskID == "" {
+		return core.Message{}, core.Run{}, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
+	}
+	return s.sendMessage(ctx, ownerID, conversationID, body, idempotencyKey, taskID)
+}
+
+func (s *Service) sendMessage(ctx context.Context, ownerID, conversationID, body, idempotencyKey, taskID string) (core.Message, core.Run, error) {
 	if err := validateKey(idempotencyKey); err != nil {
 		return core.Message{}, core.Run{}, err
 	}
@@ -191,8 +206,8 @@ func (s *Service) SendMessage(ctx context.Context, ownerID, conversationID, body
 	existing, err := s.cfg.Repo.GetRunByIdempotencyKey(ctx, idempotencyKey)
 	switch {
 	case err == nil:
-		if existing.ConversationID != conversationID {
-			return core.Message{}, core.Run{}, fmt.Errorf("%w: idempotency key belongs to another conversation", core.ErrConflict)
+		if existing.ConversationID != conversationID || existing.TaskID != taskID {
+			return core.Message{}, core.Run{}, fmt.Errorf("%w: idempotency key belongs to another conversation or task", core.ErrConflict)
 		}
 		if _, err := s.authorize(ctx, ownerID, conversationID); err != nil {
 			return core.Message{}, core.Run{}, err
@@ -223,6 +238,10 @@ func (s *Service) SendMessage(ctx context.Context, ownerID, conversationID, body
 	run := core.Run{
 		ID: runID, AgentID: agent.ID, ConversationID: conversationID, SourceMessageID: msgID,
 		IdempotencyKey: idempotencyKey, Trigger: core.TriggerMessage, Status: core.RunQueued,
+		TaskID: taskID,
+	}
+	if taskID != "" {
+		run.Trigger = core.TriggerTask
 	}
 	run, err = s.admitLocked(ctx, &msg, run, now)
 	return msg, run, err
@@ -308,6 +327,10 @@ func (s *Service) Retry(ctx context.Context, ownerID, runID, instructions, idemp
 		SourceMessageID: old.SourceMessageID, IdempotencyKey: idempotencyKey,
 		Trigger: core.TriggerMessage, Status: core.RunQueued,
 		Instructions: strings.TrimSpace(instructions), RetryOf: old.ID,
+		TaskID: old.TaskID,
+	}
+	if run.TaskID != "" {
+		run.Trigger = core.TriggerTask
 	}
 	return s.admitLocked(ctx, nil, run, now)
 }
@@ -365,19 +388,27 @@ func (s *Service) Steer(ctx context.Context, ownerID, runID, guidance, idempoten
 		if err != nil {
 			return core.Run{}, err
 		}
+		cont, err = s.persistRunLocked(ctx, nil, cont, now)
+		if err != nil {
+			return core.Run{}, err
+		}
 		a.steer = &cont
 		a.cancel()
 		return cont, nil
 	case old.Status == core.RunQueued:
-		if err := s.cfg.Repo.FinishRun(ctx, runID, core.RunStopped, now, "", 0, 0); err != nil {
-			return core.Run{}, err
-		}
-		s.publishRun(events.TypeRunFinished, runID, old.AgentID)
 		cont, err := s.continuation(old, guidance, idempotencyKey, now)
 		if err != nil {
 			return core.Run{}, err
 		}
-		return s.admitLocked(ctx, nil, cont, now)
+		cont, err = s.persistRunLocked(ctx, nil, cont, now)
+		if err != nil {
+			return core.Run{}, err
+		}
+		s.publishRun(events.TypeRunFinished, runID, old.AgentID)
+		if err := s.pumpAgentLocked(ctx, old.AgentID); err != nil {
+			return core.Run{}, err
+		}
+		return s.cfg.Repo.GetRun(ctx, cont.ID)
 	default:
 		return core.Run{}, fmt.Errorf("%w: only queued or running runs can be steered, run %s is %s",
 			core.ErrConflict, runID, old.Status)
@@ -391,12 +422,17 @@ func (s *Service) continuation(old core.Run, guidance, key string, now time.Time
 	if err != nil {
 		return core.Run{}, fmt.Errorf("generate run id: %w", err)
 	}
-	return core.Run{
+	run := core.Run{
 		ID: id, AgentID: old.AgentID, ConversationID: old.ConversationID,
 		SourceMessageID: old.SourceMessageID, IdempotencyKey: key,
 		Trigger: core.TriggerMessage, Status: core.RunQueued,
 		Instructions: strings.TrimSpace(guidance), SteerOf: old.ID,
-	}, nil
+		TaskID: old.TaskID,
+	}
+	if run.TaskID != "" {
+		run.Trigger = core.TriggerTask
+	}
+	return run, nil
 }
 
 // ListMessages returns a conversation's messages if ownerID owns its agent.
@@ -409,11 +445,8 @@ func (s *Service) ListMessages(ctx context.Context, ownerID, conversationID stri
 
 // GetRun returns a run with its steps if ownerID owns its agent.
 func (s *Service) GetRun(ctx context.Context, ownerID, runID string) (RunDetail, error) {
-	run, err := s.cfg.Repo.GetRun(ctx, runID)
+	run, err := s.GetRunRecord(ctx, ownerID, runID)
 	if err != nil {
-		return RunDetail{}, err
-	}
-	if _, err := s.authorize(ctx, ownerID, run.ConversationID); err != nil {
 		return RunDetail{}, err
 	}
 	steps, err := s.cfg.Repo.ListSteps(ctx, runID)
@@ -421,6 +454,18 @@ func (s *Service) GetRun(ctx context.Context, ownerID, runID string) (RunDetail,
 		return RunDetail{}, err
 	}
 	return RunDetail{Run: run, Steps: steps}, nil
+}
+
+// GetRunRecord authorizes the run without loading its potentially large step history.
+func (s *Service) GetRunRecord(ctx context.Context, ownerID, runID string) (core.Run, error) {
+	run, err := s.cfg.Repo.GetRun(ctx, runID)
+	if err != nil {
+		return core.Run{}, err
+	}
+	if _, err := s.authorize(ctx, ownerID, run.ConversationID); err != nil {
+		return core.Run{}, err
+	}
+	return run, nil
 }
 
 // waitPollInterval is how often WaitRun checks a run's status.
@@ -529,16 +574,8 @@ func (s *Service) authorize(ctx context.Context, ownerID, conversationID string)
 // paused node stores the run as failed with agent_paused instead, so a repeated
 // request with the same key still returns the same resource.
 func (s *Service) admitLocked(ctx context.Context, msg *core.Message, run core.Run, now time.Time) (core.Run, error) {
-	paused, err := s.cfg.Repo.GlobalPaused(ctx)
+	run, err := s.persistRunLocked(ctx, msg, run, now)
 	if err != nil {
-		return core.Run{}, err
-	}
-	if paused {
-		run.Status = core.RunFailed
-		run.EndedAt = &now
-		run.ErrorCode = core.ErrCodeAgentPaused
-	}
-	if err := s.cfg.Repo.AdmitRun(ctx, msg, run); err != nil {
 		return core.Run{}, err
 	}
 	if msg != nil {
@@ -550,6 +587,36 @@ func (s *Service) admitLocked(ctx context.Context, msg *core.Message, run core.R
 		}
 	}
 	return s.cfg.Repo.GetRun(ctx, run.ID)
+}
+
+func (s *Service) persistRunLocked(ctx context.Context, msg *core.Message, run core.Run, now time.Time) (core.Run, error) {
+	paused, err := s.cfg.Repo.GlobalPaused(ctx)
+	if err != nil {
+		return core.Run{}, err
+	}
+	if paused {
+		run.Status, run.EndedAt, run.ErrorCode = core.RunFailed, &now, core.ErrCodeAgentPaused
+	}
+	var taskAudit *core.AuditEvent
+	if run.TaskID != "" {
+		id, err := s.cfg.NewID(now)
+		if err != nil {
+			return core.Run{}, fmt.Errorf("generate task run audit id: %w", err)
+		}
+		taskAudit = &core.AuditEvent{ID: id, At: now}
+	}
+	switch {
+	case run.SteerOf != "":
+		err = s.cfg.Repo.AdmitSteeredRun(ctx, run, taskAudit, now)
+	case taskAudit != nil:
+		err = s.cfg.Repo.AdmitTaskRun(ctx, msg, run, *taskAudit)
+	default:
+		err = s.cfg.Repo.AdmitRun(ctx, msg, run)
+	}
+	if err != nil {
+		return core.Run{}, err
+	}
+	return run, nil
 }
 
 // pumpAgentLocked starts the oldest queued run for an agent when neither the
@@ -604,19 +671,17 @@ func (s *Service) execute(ctx context.Context, run core.Run) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var steer *core.Run
 	if a := s.active[run.ID]; a != nil {
 		delete(s.active, run.ID)
 		a.cancel()
-		steer = a.steer
-		if (a.stopRequested || steer != nil) && status != core.RunDone {
+		if (a.stopRequested || a.steer != nil) && status != core.RunDone {
 			status, errCode = core.RunStopped, ""
 		}
 	}
 
 	finishedAt := s.cfg.Now().UTC()
 	var reply *core.Message
-	if status == core.RunDone && run.Trigger == core.TriggerMessage {
+	if status == core.RunDone && (run.Trigger == core.TriggerMessage || run.Trigger == core.TriggerTask) {
 		var err error
 		reply, err = s.agentReply(run, finishedAt)
 		switch {
@@ -635,11 +700,6 @@ func (s *Service) execute(ctx context.Context, run core.Run) {
 		s.publishAgentMessage(*reply)
 	}
 	s.publishRun(events.TypeRunFinished, run.ID, run.AgentID)
-	if steer != nil {
-		if _, err := s.admitLocked(context.Background(), nil, *steer, s.cfg.Now().UTC()); err != nil {
-			slog.Error("queue steered run", "run", run.ID, "err", err)
-		}
-	}
 	if err := s.pumpAgentLocked(context.Background(), run.AgentID); err != nil {
 		slog.Error("dispatch queued runs", "agent", run.AgentID, "err", err)
 	}

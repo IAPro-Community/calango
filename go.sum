@@ -4,6 +4,12 @@ github.com/IAPro-Community/IAPro-SDK v0.0.0-20261218215205-14b4a614ed68 h1:+5TuF
 github.com/IAPro-Community/IAPro-SDK v0.0.0-20261218215205-14b4a614ed68/go.mod h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=
 github.com/IAPro-Community/IAPro-SDK v0.0.0-20261218220022-b4440015577f h1:XeTjUeQ1URq6C+fwGyl1ru8+Qjxd0/urMCt7Vz1AHms=
 github.com/IAPro-Community/IAPro-SDK v0.0.0-20261218220022-b4440015577f/go.mod h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=
+github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220011453-a6edea9f64db h1:REfHnzo/z6Pm8vmPDiZ8Umig+n/JPgd0y82+q+96eh8=
+github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220011453-a6edea9f64db/go.mod h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=
+github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220024423-f80482b3b1ae h1:3KFu8Dv3OAMbfmwlawuSEausew3fLgqI0Tz2dbLFamA=
+github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220024423-f80482b3b1ae/go.mod h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=
+github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220025351-5ba01c737781 h1:g1AxdpPJW3ytbXql0fDKdlDBSBTIwEkhJFMtNamFdxY=
+github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220025351-5ba01c737781/go.mod h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
 github.com/creack/pty v1.1.24/go.mod h1:08sCNb52WyoAwi2QDyzUCTgcvVFhUzewun7wtTfvcwE=
 github.com/danieljoos/wincred v1.2.3 h1:v7dZC2x32Ut3nEfRH+vhoZGvN72+dQ/snVXo/vMFLdQ=

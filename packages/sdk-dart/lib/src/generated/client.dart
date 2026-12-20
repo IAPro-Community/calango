@@ -417,6 +417,84 @@ final class CalangoClient {
     );
   }
 
+  /// Active tasks owned by the authenticated node owner
+  ///
+  /// Bearer/device API. Cookie sessions retain the existing pilot allowlist and cannot use the new Board routes.
+  Future<List<Task>> listTasks() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/tasks',
+    );
+    return (response as List<Object?>).map((e) => Task.fromJson(e as Map<String, Object?>)).toList();
+  }
+
+  /// Create work without dispatching an agent
+  ///
+  /// A source run is an owned provenance reference, not proof that submitted text was authored by an agent. Reusing a creation key cannot revive a deleted task.
+  Future<Task> createTask(TaskCreate body, {required String idempotencyKey}) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/tasks',
+      headers: <String, String>{
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: body.toJson(),
+    );
+    return Task.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Read one live task and its latest real run status
+  Future<Task> getTask(String id) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/tasks/${Uri.encodeComponent(id)}',
+    );
+    return Task.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Replace editable fields using an expected editorial revision
+  ///
+  /// Revision is a decimal string to avoid JavaScript precision loss. Runs never complete the editorial task automatically. Closing or reassigning a task with queued/running/waiting-approval work is refused.
+  Future<Task> replaceTask(String id, TaskReplace body) async {
+    final response = await _transport.sendJson(
+      'PUT',
+      '/v1/tasks/${Uri.encodeComponent(id)}',
+      body: body.toJson(),
+    );
+    return Task.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Tombstone an idle task without removing run or audit history
+  ///
+  /// [revision]: Expected positive signed-64-bit editorial revision, encoded as a decimal string.
+  Future<void> deleteTask(String id, {required String revision}) async {
+    await _transport.sendJson(
+      'DELETE',
+      '/v1/tasks/${Uri.encodeComponent(id)}',
+      query: <String, String?>{
+        'revision': revision,
+      },
+    );
+  }
+
+  /// Actual runs of a task, including historical runs after deletion
+  Future<List<Run>> listTaskRuns(String id) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/tasks/${Uri.encodeComponent(id)}/runs',
+    );
+    return (response as List<Object?>).map((e) => Run.fromJson(e as Map<String, Object?>)).toList();
+  }
+
+  /// Append-only task audit history, retained after deletion
+  Future<List<TaskHistoryEntry>> getTaskHistory(String id) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/tasks/${Uri.encodeComponent(id)}/history',
+    );
+    return (response as List<Object?>).map((e) => TaskHistoryEntry.fromJson(e as Map<String, Object?>)).toList();
+  }
+
   /// List conversations
   Future<List<Conversation>> listConversations() async {
     final response = await _transport.sendJson(
@@ -450,8 +528,10 @@ final class CalangoClient {
 
   /// Send a message; starts a run for the agent
   ///
+  /// [taskId]: Optional owned open task. Its association and audit are committed atomically with message/run admission before the existing gateway dispatches.
+  ///
   /// [idempotencyKey]: Client key. Repeating it returns the same message and run.
-  Future<CreateMessageResponse> createMessage(String id, {required String body, required String idempotencyKey}) async {
+  Future<CreateMessageResponse> createMessage(String id, {required String body, String? taskId, required String idempotencyKey}) async {
     final response = await _transport.sendJson(
       'POST',
       '/v1/conversations/${Uri.encodeComponent(id)}/messages',
@@ -460,6 +540,7 @@ final class CalangoClient {
       },
       body: <String, Object?>{
         'body': body,
+        'task_id': ?taskId,
       },
     );
     return CreateMessageResponse.fromJson(response as Map<String, Object?>);
