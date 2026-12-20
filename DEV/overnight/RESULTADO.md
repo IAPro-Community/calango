@@ -1,10 +1,10 @@
 # Candidato Linux — estado técnico e homologação
 
-Atualização20/12/2026. Branch dos dois clones: `integration/overnight-linux`. Par final publicado: Calango **84a3a68dbddc82a5462dd1a6c233132d5419685a** e SDK **acdcf596f235a07ddd7224ed416873258a20b5cb**; gate integral, CI e instaladores desta rodada abaixo.
+Atualização20/12/2026. Branch dos dois clones: `integration/overnight-linux`. Par final publicado: Calango **6ad7414ccc214cf3d5f37260c87da2087d88c1fc** e SDK **acdcf596f235a07ddd7224ed416873258a20b5cb**; gate integral, CI e instaladores desta rodada abaixo.
 
 ## Decisão corrente
 
-O par final passou gate integral local (`scripts/overnight/run.sh all`, 14/14 estágios exit 0, árvores limpas), CI principal/nativa/scan e as duas repetições frias E2E sem retries. Instaladores próprios deste source estão em `.overnight/entrega/84a3a68dbddc82a5462dd1a6c233132d5419685a/`. PR332 continua OPEN para develop: o GOAL proíbe integrar PR no GitHub, então a promoção é humana. A entrega congelada f4f16e6 continua histórica (schema19/SDKb444); os novos pacotes têm schema20 e SDK acdc.
+O par final passou gate integral local (`scripts/overnight/run.sh all`, 14/14 estágios exit 0, árvores limpas), CI principal/nativa/scan e as duas repetições frias E2E sem retries. Instaladores próprios deste source estão em `.overnight/entrega/6ad7414ccc214cf3d5f37260c87da2087d88c1fc/`. PR332 continua OPEN para develop: o GOAL proíbe integrar PR no GitHub, então a promoção é humana. A entrega congelada f4f16e6 continua histórica (schema19/SDKb444); os novos pacotes têm schema20 e SDK acdc.
 
 | Área | Prova observada | Limite / próximo gate |
 |---|---|---|
@@ -15,30 +15,30 @@ O par final passou gate integral local (`scripts/overnight/run.sh all`, 14/14 es
 | Quality / race Calango | Gate final: quality, race, harness, e2e, smoke, package, checksums, upgrade todos exit 0 | — |
 | Licença |14/14 daemon e payload Electron real, zero skip/falha | Chaves legítimas descartáveis; sem custódia/variável/release de produção |
 | Isolamento do payload | SIGTERM antes alterava origem normal do daemon; depois mantém o hash idêntico | — |
-| Backup / keyring |30checks entre schemas18/19 e **4/4 casos nativos schema20** em Secret Service real privado com daemons extraídos dos debs (anterior29446d2→atual84a3a68), sem recompilar | Issue63 encerrada por seus critérios; Pop!_OS/hardware pessoal permanece validação de Kiver |
+| Backup / keyring |30checks entre schemas18/19 e **4/4 casos nativos schema20** em Secret Service real privado com daemons extraídos dos debs (anterior29446d2→atual6ad7414), sem recompilar | Issue63 encerrada por seus critérios; Pop!_OS/hardware pessoal permanece validação de Kiver |
 | Electron / Web / pacotes | Gate final: E2E32/32 sem retries; duas frias32/32 em4,7min cada; deb+AppImage payload idêntico ao linux-unpacked | AppImage nativa não homologada neste host; `.deb` é o caminho recomendado |
 
 Revisões independentes: SDK/lifecycle, Tasks/JSON e configuração/payload isolado APPROVE. O líder mantém análise de PRs, integração e decisão final. Não é revisão humana/jurídica fictícia. Dois subagentes nativos foram utilizados; não se afirma modelo que a ferramenta recusou selecionar.
 
-Revisão independente adicional do delta final (`f4f16e6..84a3a68` + SDK `acdcf59`), duas lanes read-only: backend Go/SDK e superfície desktop/pacotes/docs. Convergiram em **um defeito alto**: `Daemon.stop` havia perdido a escalada para SIGKILL (o timer de 5s chamava apenas SIGTERM), podendo pendurar o "Sair" com daemon wedged. Corrigido em [`killGroup(child, signal)`](apps/desktop/src/main/daemon.ts) com SIGTERM→SIGKILL no timeout, SIGKILL de grupo no health-timeout, `EPERM` tratado como não fatal e listener de `exit` removido no stop; regressão nova `Daemon.stop escalates to SIGKILL` usa fixture `daemon-stdio-holder-ignore-term` (daemon e filho ignoram SIGTERM). Prova negativa: com o SIGKILL removido o teste trava até o timeout do harness, confirmando que a regressão captura o defeito. Também documentado que os pacotes são builds de dev sem chave de licença embutida (achado médio de contrato de release). Nenhum bloqueador de integridade de pacote/checksum/licença legal/CI.
+Revisão independente adicional do delta final (`f4f16e6..6ad7414` + SDK `acdcf59`), duas lanes read-only (backend Go/SDK e superfície desktop/pacotes/docs): acharam **um defeito alto** e um residual. O alto: `Daemon.stop` havia perdido a escalada para SIGKILL (o timer de 5 s chamava só SIGTERM), podendo pendurar o "Sair" com daemon wedged — corrigido em `e4dd912` (`signalGroup(child, signal)` com SIGKILL no timeout, health-timeout de grupo, `EPERM` não fatal, listener de `exit` removido). O residual (líder morre no SIGTERM e descendente que ignora sobrevive segurando o stdio) foi corrigido em `6ad7414`: o sweep pós-exit sinaliza o grupo pelo pid do líder sem a guarda de reaped. Regressões reais: `daemon-stdio-holder-ignore-term` (líder e filho ignoram SIGTERM → SIGKILL em ~5 s) e `daemon-stdio-holder-child-ignores-term` (líder sai, filho ignorando é varrido); provas negativas falham/travam sem cada correção. Os revisores reajustaram e aprovaram o fix (APPROVE). Também documentado que os pacotes são builds de dev sem chave de licença embutida. Nenhum bloqueador de integridade de pacote/checksum/licença legal/CI.
 
 ## Fontes e integração
 
-- Calango:57d2cd5 (Tasks/JSON/lifecycle), 8c54b37 (licença/gate Windows), 5a3c174 (checkpoint documental), f748740 (daemon líder de grupo POSIX encerra descendentes) e 84a3a68 (fixture resolve node pelo PATH). Checkpoint documental e validação integral têm identidades próprias, sem reetiquetar os pacotes antigos.
+- Calango:57d2cd5 (Tasks/JSON/lifecycle), 8c54b37 (licença/gate Windows), 5a3c174 (checkpoint documental), f748740 (daemon líder de grupo POSIX encerra descendentes) e 84a3a68 (fixture resolve node pelo PATH), e4dd912 (escalada SIGKILL) e 6ad7414 (sweep do grupo pós-exit). Checkpoint documental e validação integral têm identidades próprias, sem reetiquetar os pacotes antigos.
 - SDK de código consumido: `acdcf596f235a07ddd7224ed416873258a20b5cb` (Windows Job Object KILL_ON_JOB_CLOSE); checkpoint documental publicado `81df32bc66e23b2d4b6ad13ff9cbf763743a0ab0`. Atualizar documentação não exige trocar o pin de código.
 - SDK Sum `h1:rU8sioj+lFxji4AwTxWta2joqg0EIWS90vfRw8Bs45g=`; GoModSum `h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=`.
 - PR310: port dos commits31535c56/29322d41 de Kyoto e ampliação do [comentário7879367696](https://github.com/IAPro-Community/calango/pull/310#issuecomment-7879367696), seguida pela correção de isolamento/merge. Branch original preservada. PR283headfadec8: integridade legal no pacote Windows instalado/reinstalado, CI nova ainda não reivindicada.
-- CI do par final 84a3a68: [ci50610688416](https://github.com/IAPro-Community/calango/actions/runs/50610688416), [ci-nativa50610688344](https://github.com/IAPro-Community/calango/actions/runs/50610688344) e [scan50610684710](https://github.com/IAPro-Community/calango/actions/runs/50610684710), todos SUCCESS. CI SDK acdc: push50582437857/PR50582434992/scan50582435068 SUCCESS; Windows/macOS vet/test executados, race Windows skipped por condição preexistente.
+- CI do par final 6ad7414: [ci50651323803](https://github.com/IAPro-Community/calango/actions/runs/50651323803), [ci-nativa50651323866](https://github.com/IAPro-Community/calango/actions/runs/50651323866) e [scan50651319505](https://github.com/IAPro-Community/calango/actions/runs/50651319505), todos SUCCESS. CI SDK acdc: push50582437857/PR50582434992/scan50582435068 SUCCESS; Windows/macOS vet/test executados, race Windows skipped por condição preexistente.
 
 ## Evidências locais
 
 Raiz `/home/desenvolvedor/calango-night/.overnight/`:
 
-- `run-aJVcUTDK/`: gate integral final do par 84a3a68/acdcf59, 14/14 estágios exit 0 (sdk-1.23/1.25/1.26, sdk-race, sdk-react, pin, quality, race, harness, e2e, smoke, package, checksums, upgrade), dirty vazio, heads==end; duração1056.53s. Logs e SHA256SUMS copiados para a entrega.
-- `cold-final-EzV28sti/`: duas repetições frias `desktop:e2e -- --retries=0` sobre 84a3a68/acdc, 32/32 em4,7min cada, zero skips/retries.
-- `native-packaged-schema20-g7idi5q3/`: 4/4 casos nativos schema20 (seed com daemon do deb 29446d27, recusa sem keyring, restore e rollback com daemon do deb final 84a3a68) em Secret Service real privado, UID/PID verificados, backups imutáveis, sem segredo em claro.
-- `entrega/84a3a68dbddc82a5462dd1a6c233132d5419685a/`: deb, AppImage, SHA256SUMS, `run-final/`, `cold-final/`, `schema20-native/` e inventário final (`calango-issues-open.json` 94 issues/8 PRs, `IAPro-SDK-issues-open.json` 13 issues/4 PRs).
-- `ralph-sdk36-95an6bil/ci-nativa-{ubuntu,macos}-failed.log`: falha anterior do fixture `CALANGO_TEST_NODE`, corrigida em 84a3a68 e confirmada verde na CI.
+- `run-JJnC0sOS/`: gate integral final do par 6ad7414/acdcf59, 14/14 estágios exit 0 (sdk-1.23/1.25/1.26, sdk-race, sdk-react, pin, quality, race, harness, e2e, smoke, package, checksums, upgrade), dirty vazio, heads==end; duração1002.33s. Logs e SHA256SUMS copiados para a entrega.
+- `cold-final-bb4uf4xe/`: duas repetições frias `desktop:e2e -- --retries=0` sobre 6ad7414/acdc, 32/32 em4,7min cada, zero skips/retries.
+- `native-packaged-schema20-g7idi5q3/`: 4/4 casos nativos schema20 (seed com daemon do deb 29446d27, recusa sem keyring, restore e rollback com daemon do deb final 6ad7414) em Secret Service real privado, UID/PID verificados, backups imutáveis, sem segredo em claro.
+- `entrega/6ad7414ccc214cf3d5f37260c87da2087d88c1fc/`: deb, AppImage, SHA256SUMS, `run-final/`, `cold-final/`, `schema20-native/` e inventário final (`calango-issues-open.json` 94 issues/8 PRs, `IAPro-SDK-issues-open.json` 13 issues/4 PRs).
+- `ralph-sdk36-95an6bil/ci-nativa-{ubuntu,macos}-failed.log`: falha anterior do fixture `CALANGO_TEST_NODE`, corrigida em 6ad7414 e confirmada verde na CI.
 - `ralph-sdk-capacity-epj3bac0/`, `ralph-sdk-nonturn-yxhudd6f/`, `ralph-tasks-vd7kkzza/`: provas dos lotes anteriores (SDK, Tasks, smoke24checks, shutdown Maestro).
 - `ralph-sdk36-95an6bil/calango-quality-consolidated-after.log`: quality completo antes do último ajuste do fixture.
 - `ralph-sdk36-95an6bil/calango-license-desktop-flat-config-after.log`:14/14 no payload privado correto.
@@ -51,16 +51,16 @@ Nexusdd2 e seis outras fontes foram inventariadas por AST Go/TS/JS sem executar 
 
 OpenCode foi tentado duas vezes em perfil privado sem auth: HTTP429, nenhuma opinião obtida. Não houve troca de modelo para contornar quota, assinatura paga ou credencial pessoal.
 
-## Artefatos do candidato final (84a3a68 / acdcf59)
+## Artefatos do candidato final (6ad7414 / acdcf59)
 
-Diretório `/home/desenvolvedor/calango-night/.overnight/entrega/84a3a68dbddc82a5462dd1a6c233132d5419685a/`, schema20, SDK acdc:
+Diretório `/home/desenvolvedor/calango-night/.overnight/entrega/6ad7414ccc214cf3d5f37260c87da2087d88c1fc/`, schema20, SDK acdc:
 
 | Arquivo | SHA256 |
 |---|---|
-| `Calango-0.1.0-linux-amd64.deb` | `7dc9de0364bc0045f6ae8b12422e7f0ac902b2428124de586472d447db85e5d0` |
-| `Calango-0.1.0-linux-x86_64.AppImage` | `2cf7258c5fdc5e5f4622c5621971bb752db33fb57a058545eb45e7e743488e93` |
+| `Calango-0.1.0-linux-amd64.deb` | `c1c0e3aa1ec2a462ed2798ed5ec9521a34f0bec736cbfab67813ac7180530997` |
+| `Calango-0.1.0-linux-x86_64.AppImage` | `9af931ceb00181d2f11b91e79dbe1ed8c78e085d96e2960ec551432d97987445` |
 
-`SHA256SUMS` verificado com `sha256sum -c`. Payload idêntico nos três formatos: `app.asar` `3ded442060e4ba5235a693b51f09b669f6cb91599b9b4f7eba29bb2cf32958ba`, daemon `851dc7dab718b2c733c6f4066448e2edea8f3d0a591a76eb09bd2166d86f4c85` (estampado `vcs.revision=84a3a68`, `vcs.modified=false`, Go1.26.12). AppRun sem bypass de sandbox.
+`SHA256SUMS` verificado com `sha256sum -c`. Payload idêntico nos três formatos: `app.asar` `cdcf462aec5c7162926beda9251ea281422f5d3457ffceb4ec9db51a649b0524`, daemon `e0535e8e6e4bd81a20b54a73e8a9737a27eaaf868173a1ad7e4b6586dfaed155` (estampado `vcs.revision=6ad7414`, `vcs.modified=false`, Go1.26.12). AppRun sem bypass de sandbox.
 
 **Estes instaladores são builds de desenvolvimento:** o executor não define `CALANGO_LICENSE_PUBLIC_KEY_EMBED` (o log de pacote não traz a linha "chave pública de licença embutida"), o mesmo comportamento dos jobs `desktop-linux-package`/`desktop-windows-package` da CI e do build de dev documentado em `DEV/SPECS/modules/licensing-billing.md`. Nesse modo o daemon honra `CALANGO_LICENSE_PUBLIC_KEY` do ambiente, o que permite autoemitir licença Pro; a imagem Docker de release já recusa tag/sem chave (`release-image.yml`), mas o pacote desktop **não** tem guard equivalente. Não usar estes binários como artefato de distribuição paga; antes de release é preciso aplicar o mesmo guard em `desktop:package:linux|win` e gerar pacotes com chave embutida. Verificado no artefato: daemon sobe com `/v1/license` = `{"state":"none","plan":"free"}` sem chave de ambiente.
 
