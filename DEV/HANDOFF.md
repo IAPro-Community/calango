@@ -1,8 +1,19 @@
 # Handoff
 
-- Updated: 2026-11-25.
+- Updated: 2026-12-20. O bloco corrente abaixo prevalece sobre os registros históricos restantes.
 
-## Confirmed state
+## Ralph Linux — retomada corrente
+
+- Ambos os clones usam `integration/overnight-linux`. SDK de código5ba01c7 com CI aprovada; head documental81df32b publicado, pin preservado. Calango está commitado em57d2cd5 (núcleo/lifecycle) e8c54b37 (licença/pacote); concluir checkpoint/publicação/gate limpo desta rodada.
+- Inventário atual117itens, classificação individual em `overnight/STATUS.md`. Sete issues foram fechadas concorrentemente por mantenedores; nova331 e novo headfadec8 do PR283 foram reconciliados. Não fechar épicos por recortes equivalentes.
+- Licença PR310: dois commits de Kyoto portados, sem mudar a branch original ou configurar chave real/release.14/14 no daemon/payload real, configuração privada sem merge indevido; Docker minimal/maestro/development0 também sob umask077 após corrigir somente o modo das licenças sintéticas. Fixture nunca substitui daemon normal, inclusive sob interrupção; falhas anteriores preservadas.
+- Backend Tasks tem revisão independente APPROVE; estado editorial não equivale a conclusão do run e run_reference não atesta autoria de texto livre. Não existe Board visual novo aprovado, nem ativação de Remote/Nexus.
+- Quality e race completos passaram antes do último ajuste exclusivo do fixture; teste14/14 passou após esse ajuste e revisão final do payload APPROVE. Próximo: logs completos do executor em árvores limpas, E2Es sem retries, novos pacotes/checksums e publicação autorizada. Não usar os pacotes f4f16e6 como se contivessem o source atual.
+- Evidências e estado durável: `../.overnight/ralph-sdk36-95an6bil/`, `../.overnight/checkpoint.md` e `../.omx/state/pendencias-linux/ralph-progress.json`. Dois agentes readonly já utilizados; líder mantém PRs/integração/revisão final. OpenCode retornou429 duas vezes, sem opinião nem fallback pago.
+- Não repetir a exceção de main321, já consumida/restaurada; não promover SDKmain, criar release, instalar no host, usar conta paga/pessoal ou contornar sandbox. Hardware, providers autorizados, jurídico e piloto humano têm critérios separados.
+
+
+## Histórico anterior à rodada Linux
 
 - Go 1.27.4 installed in `~/.local/opt/go` (link at `~/.local/bin/go`). Project minimum is Go 1.23.
 - Phase 0: configuration and CI for six builds implemented. `go test`, `go test -race`, `go vet`, `gofmt`, six cross builds and a local health check passed (details in `DEV/VERIFY.md`).

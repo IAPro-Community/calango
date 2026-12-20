@@ -1,157 +1,73 @@
-# Candidato Linux — resultado técnico e homologação
+# Candidato Linux — estado técnico e homologação
 
-Data: 18/12/2026. Branch dos dois projetos: `integration/overnight-linux`.
+Atualização20/12/2026. Branch dos dois clones: `integration/overnight-linux`. Esta rodada Ralph ainda está em execução; não confundir evidência anterior com pacote do source atual.
 
-## Decisão de entrega
+## Decisão corrente
 
-O conjunto abaixo foi integrado, publicado e exercitado em Linux. É um **candidato interno com bloqueio específico da AppImage neste host**, não uma release, aceite da V1 inteira ou homologação de providers reais. O sandbox não foi desativado para transformar esse bloqueio em verde.
+O código novo passou as provas descritas abaixo e as revisões técnicas delimitadas. Lotes congelados em57d2cd5 e `8c54b37a287de45c8d60cc69c54cf94d14e7597f`; falta concluir publicação, gate integral sobre par limpo, E2Es e instaladores próprios para o aceite final. A última entrega congelada f4f16e6 continua histórica e não contém automaticamente Tasks/schema20/SDK5ba.
 
-| Área | Resultado | Limite da evidência |
+| Área | Prova observada | Limite / próximo gate |
 |---|---|---|
-| IAPro-SDK e consumidor Calango | Matriz Go, race, React, CI do SDK e resolução externa do pin passaram | Não certifica paridade com Nexus nem conformance de contas reais |
-| Núcleo, persistência, recuperação e segurança Web | Testes, race e smoke passaram | Chaves, contas, conectores e efeitos de teste controlados; não foram usadas credenciais reais |
-| Electron e Chromium | Gate E2E31/31 e duas execuções frias adicionais31/31, sem retries; navegação Web real em Chromium gerenciado | Xvfb/ambiente controlado não substituem bandeja, keyring, GPU e leitor de tela na sessão pessoal |
-| Pacote .deb amd64 | Instalação, atualização, reinstalação de duas builds reais, reinício, preservação do cofre e remoção passaram em Debian12/Ubuntu24.04 | Smoke gráfico do script de contêiner usa bypass de sandbox preexistente; **não prova sandbox nativo** |
-| AppImage x86_64 | Compilada, checksum, conteúdo legal, daemon e launcher efetivo verificados | **Abertura segura bloqueada neste host**: namespaces negados e helper SUID sem configuração adequada |
-| Design e acessibilidade | Kit, contraste de foco, axe, teclado,11 telas, zoom200% e forced-colors emulado exercitados | Sem aceite Figma, leitor de tela físico ou aceite humano do piloto |
+| SDK | Código5ba publicado; vet/test Go1.23/1.25, vet/race1.26, CI Linux/macOS/Windows SUCCESS | Novo head81df32b é somente documentação; pin permanece no código5ba. Não promove SDKmain |
+| Consumo remoto | `v0.0.0-20261220025351-5ba01c737781`, go/pkg/mod, sem replace/workspace, mod verify aprovado | Não é prova de contas reais ou paridade Nexus |
+| Tasks e recuperação | Backend, migration20, CAS/tombstone/audit, correlação de runs, steer durável e recovery; smoke real daemon+TS+SDK24checks | Backend não é Board visual aprovado nem autoria garantida de texto livre |
+| Conversas e Maestro | JSON inválido400 em vez de200 vazio; `{}` Maestro válido; filho real encerrado após SIGTERM e join antes DB.Close | Não garante SIGKILL, prazo global2s ou autorização de comandos nativos |
+| Quality / race Calango | Quality completo e race30pacotes passaram; contratos11, main46, renderer78, Web64, UI47 | Quality anterior ao último ajuste exclusivo do fixture; gate final limpo ainda obrigatório |
+| Licença |14/14 daemon e payload Electron real, zero skip/falha após correção final; Docker minimal/maestro/development0 | Chaves legítimas descartáveis; não configurada custódia/variável/release de produção |
+| Isolamento do payload | SIGTERM antes alterava origem normal do daemon; depois mantém o hash idêntico. YAML real completo com array Linux substituído | Falha intermediária13/14 por concatenação de recursos preservada; assertions não enfraquecidas |
+| Backup / keyring |30checks entre schemas18/19 e8casos nativos em Secret Service real privado, incluindo daemons extraídos dos pacotes | Issue63 encerrada por seus critérios; não certifica schema20 sem nova prova nem sessão pessoal Pop!_OS |
+| Electron / Web / pacotes | Entrega f4f16e6 tem E2E32, Debian/Ubuntu e evidências próprias | E2Es/pacotes do source novo não foram presumidos |
 
-### Bloqueio da AppImage, sem contorno inseguro
+Revisões independentes: SDK/lifecycle, Tasks/JSON e configuração/payload isolado APPROVE. O líder mantém análise de PRs, integração e decisão final. Não é revisão humana/jurídica fictícia. Dois subagentes nativos foram utilizados; não se afirma modelo que a ferramenta recusou selecionar.
 
-`unshare -Ur true` falhou com `uid_map: Operation not permitted`. A AppImage final, extraída e aberta sem flags de bypass, recusou o helper de sandbox não configurado como root/4755 e terminou com exit133. O launcher herdado acrescentava automaticamente `--no-sandbox` nessa condição; o comportamento foi reproduzido e removido em `2257fe9`.
+## Fontes e integração
 
-O launcher rastreado agora preserva argumentos e código de saída, sem relaxar a proteção. A entrada desktop final é `Exec=AppRun %U`. Não alterar permissões do host, política de namespaces ou flags para esconder essa falha. O .deb instalado normalmente é o primeiro caminho de homologação; seu sandbox na sessão gráfica pessoal ainda precisa ser observado. Nenhuma instalação privilegiada foi feita no host pessoal.
+- Calango:57d2cd5 (Tasks/JSON/lifecycle) e `8c54b37a287de45c8d60cc69c54cf94d14e7597f` (licença/gate Windows, autoria dos PRs preservada). Checkpoint documental e validação integral têm identidades próprias, sem reetiquetar os pacotes antigos.
+- SDK de código consumido: `5ba01c737781893c62fb7bad732a84ef9c2211e5`; checkpoint documental publicado `81df32bc66e23b2d4b6ad13ff9cbf763743a0ab0`. Atualizar documentação não exige trocar o pin de código.
+- SDK Sum `h1:g1AxdpPJW3ytbXql0fDKdlDBSBTIwEkhJFMtNamFdxY=`; GoModSum `h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=`.
+- PR310: port dos commits31535c56/29322d41 de Kyoto e ampliação do [comentário7879367696](https://github.com/IAPro-Community/calango/pull/310#issuecomment-7879367696), seguida pela correção de isolamento/merge. Branch original preservada. PR283headfadec8: integridade legal no pacote Windows instalado/reinstalado, CI nova ainda não reivindicada.
+- CI exata do SDK5ba: [push50572718039](https://github.com/IAPro-Community/IAPro-SDK/actions/runs/50572718039), [PR50572720792](https://github.com/IAPro-Community/IAPro-SDK/actions/runs/50572720792), [scan50572717986](https://github.com/IAPro-Community/IAPro-SDK/actions/runs/50572717986). Windows/macOS vet/test executados; race Windows skipped por condição preexistente.
 
-## Fontes congeladas
+## Evidências locais
 
-| Componente | Identidade verificada |
-|---|---|
-| Calango: árvore limpa do gate e origem dos artefatos | `29446d27e419cba2e7ece9d4142e8d099077e9bf` |
-| SDK: head publicado e testado, última alteração somente documental | `d5fa43732bb334ccc68e734c75143705035da388` |
-| SDK: código consumido pelo Calango | `b4440015577fcc47f12d74fbe39b391f507d6a71` |
-| Pin Go externo | `v0.0.0-20261218220022-b4440015577f` |
+Raiz `/home/desenvolvedor/calango-night/.overnight/`:
 
-A resolução do módulo remoto e `go mod verify` passaram, sem `replace` ou workspace publicado. O commit de fechamento posterior no Calango modifica somente documentação; não redefine a identidade dos binários acima. Os códigos permanecem nas branches de trabalho; main/develop, releases e tags não foram alterados.
+- `ralph-sdk-capacity-epj3bac0/`: controle antes/depois do limite de discovery e matriz SDK.
+- `ralph-sdk-nonturn-yxhudd6f/`: filhos reais non-turn, fixture Windows corrigida, CI e pin remoto.
+- `ralph-tasks-vd7kkzza/`: Tasks/steer/cookie/JSON, HTTP/MCP e smoke24checks, shutdown Maestro. O raw de uma rodada intermediária expirou; recibo observado é identificado como tal, não recriado como raw.
+- `ralph-sdk36-95an6bil/calango-quality-consolidated-after.log`: quality completo antes do último ajuste do fixture.
+- `ralph-sdk36-95an6bil/calango-license-desktop-flat-config-after.log`:14/14 no payload privado correto.
+- `ralph-sdk36-95an6bil/license-interrupt-before.json` e `license-interrupt-after.json`: mesma interrupção, origem normal alterada antes/imutável depois, original restaurado no laboratório.
+- `ralph-sdk36-95an6bil/calango-license-docker-result.json`: exit0, Docker local sem auth/publicação.
+- `ralph-sdk36-95an6bil/calango-license-docker-umask077-before.log` e `calango-license-docker-umask077-after.log`: reproduzido invalid/unreadable sob o umask privado do executor; somente licenças sintéticas montadas ganham0644, sementes e diretório continuam privados. Ambas as variantes e desenvolvimento passaram depois, exit0; produção não foi alterada.
+- `run-eibJoLDd/`: snapshot117itens. Coleta terminou, mas captura da invocação foi interrompida; não é apresentado como executor integral aprovado.
 
-CI do SDK aprovado no head indicado: <https://github.com/IAPro-Community/IAPro-SDK/actions/runs/50399762786>. O workflow do Calango filtra pushes main/develop ou PR; o push da branch de integração não disparou um gate remoto equivalente. O executor local integral é a evidência desta entrega, não um CI inventado.
+Nexusdd2 e seis outras fontes foram inventariadas por AST Go/TS/JS sem executar ou editar o produto. Inventário completo de arquivos/símbolos não equivale a paridade semântica. Gate SDK36 permanece separado; o pin Nexuse386 inclui Remote ausente do canonical e não pode ser trocado por aparente equivalência.
 
-### Integração e correções relevantes
+OpenCode foi tentado duas vezes em perfil privado sem auth: HTTP429, nenhuma opinião obtida. Não houve troca de modelo para contornar quota, assinatura paga ou credencial pessoal.
 
-- Alterações recentes já integradas foram examinadas antes dos ports. #315 foi incorporado preservando autoria; não se reaplicou uma implementação paralela de Provider Manager.
-- Calango #269/#270: TLS com CA verificada e isolamento entre instâncias; revogação de WebSocket aberto sem renovar a sessão por idle. A reconciliação preservou a fronteira do proprietário.
-- Calango #313 substitui a stack antiga #262: journal durável antes do dispatch; tentativas de efeito incerto não são reenviadas automaticamente após restart. #306 cobre falha agendada, recuperação e próxima ocorrência.
-- Calango #282/#308/#309: foco compartilhado, aviso do home estável Maestro nos três idiomas e acessibilidade das11 telas. #307 atualiza guias; #277 incorpora apenas o opt-in Web/TLS compatível, sem deployment externo.
-- Calango #294: script de reinstalação de builds distintas integrado sem workflow experimental. A prova final usou dois .deb reais0.1.0, sem fabricar uma versão anterior para esse ensaio.
-- Calango #319: catálogo MCP consultado só por clique. Reproduzidos nome inválido do conector e incompatibilidade de descoberta; fixture corrigida em `71aa6c0` para slug e resposta protocolar -32601 em `server/discover`, permitindo fallback `initialize`. `tools/call` continua recusado. Head remoto final `06bc35c` foi revisado: ajuste equivalente, mais auditoria de discover; não se duplicou o patch.
-- SDK #41: aliases argv atômicos e argumentos literais após `--`. #32: catálogo vinculado à fonte e identidade integral da conta. #33: runtime OpenCode JSONL experimental conservador, sem habilitá-lo no host. A alteração `b444001` evita construir mapa a cada evento.
-- SDK: teste de permissão da lease tornou a condição0755 explícita, independente de umask077; a validação de produção não foi enfraquecida.
-- Executor: o `env` pessoal no PATH não executava seus argumentos e produzia falsos verdes. Wrappers agora usam `command -p env` ou `/usr/bin/env`, sem alterar o helper pessoal. Falhas de inotify/GPU foram investigadas; somente o snapshot E2E dispensa watchers de hot reload. Timeouts/retries, CSP e sandbox não foram relaxados para aprovar a suíte.
+## Últimos artefatos congelados — históricos, não o source desta rodada
 
-## Evidências executadas
-
-Raiz privada dos logs: `/home/desenvolvedor/calango-night/.overnight/`. Eles não foram publicados, pois podem conter perfis e detalhes do laboratório. O inventário público é [STATUS.md](STATUS.md).
-
-### Gate final limpo
-
-`run-8bYwyHUk/`: `bash scripts/overnight/run.sh all`, **exit0**, ambos os repositórios limpos e heads inalterados. Todos os14 estágios retornaram0:
-
-| Verificação | Resultado observado |
-|---|---|
-| SDK vet/test completos | Go1.23.12,1.25.14 e1.26.12 aprovados |
-| SDK race e React | Race1.26 aprovado; React4/4, typecheck e pack dry-run aprovados |
-| Pin do consumidor | Download externo/checksums/mod verify aprovados |
-| Quality Calango | Formato, lint, contratos, licenças e builds aprovados |
-| Testes frontend | Contratos11/11; main46/46; renderer78/78; Web64/64; UI47/47 |
-| Race Calango | Aprovado |
-| Electron + Web E2E |31/31, sem retries |
-| Smoke do daemon |15/15 |
-| Pacotes e checksums | .deb e AppImage Linux x64 gerados e verificados |
-| Instalação/upgrade/remoção | Debian12 e Ubuntu24.04 aprovados |
-
-Contagem adicional por `go test -json -count=1 ./...` no Go1.26, em `go-counts-3xdvHtAi/`: SDK373 testes/subtestes aprovados, zero skip/falha,30 pacotes; Calango709 aprovados,3 skips, zero falha,29 pacotes. São contagens de uma execução, não a soma repetida da matriz. Skips explícitos: helper process do Maestro e dois ensaios de keyring nativo que exigem autorização/sessão interativa. Não foi ativado o chaveiro pessoal.
-
-### Provas complementares
-
-- `cold-release-ynrRZuBb/`: duas execuções nativas independentes31/31 sobre o par final, zero retries. Cópia em `entrega/<sha>/e2e-cold/`.
-- `entrega/<sha>/reinstall-distinct.log`: final contra `intermediario-e8a4773`, com `--same-version-distinct-builds`; Debian12 e Ubuntu24.04 passaram. Arquivos, licenças integrais, dependências, daemon instalado, segredo/metadados do cofre e token após restart, app instalado e purge foram exercitados. O limite de sandbox do contêiner está declarado acima.
-- Restore/rewrap/snapshot/migration passaram com race nos testes existentes, incluindo chave incorreta. Não foi duplicado o teste já presente em `internal/store/vault_backup_restore_test.go`. Não se afirma restore manual entre versões distintas de esquema ou keyring real.
-- Chromium gerenciado, sem usar navegador pessoal: pareamento real do perfil sintético, pt-BR, Hoje/Conversas/Aprovações, larguras320/390/768/1440, dark/solar, sem overflow ou erros de navegador. Evidências visuais também em `e2e-container-evidence/e2e-results/`. Sessões e daemons manuais foram encerrados.
-- `entrega/<sha>/web-packaged.json`: daemon extraído do pacote final em perfil novo; `/healthz`200, `/web/`200 e `/v1/agents` sem token401 em `127.0.0.1:7317`. Serviço encerrado para liberar a porta.
-- `performance-linux.json`:30 amostras do daemon; cold start49ms, pico RSS29464KiB, primeiro texto sintético28.17ms, reconexão3.847ms. Não é benchmark de Electron ou provider real.
-- `entrega/<sha>/electron-performance.json`: três perfis novos Electron/daemon em Xvfb, prontidão conjunta de tela e API1540/1320/1480ms; RSS somado da árvore812480/805428/801432KiB. Soma inclui páginas compartilhadas mais de uma vez, **não PSS**. Ambiente Linux x64/KVM, Xeon Gold5318Y2.10GHz,16 CPUs lógicas, Node22.24.0, Electron45.4.1. Não é medição da GPU/sessão pessoal nem de execução de modelo. O teste temporário foi removido.
-
-Falhas anteriores não são aceite: primeiro E2E e primeiras invocações da matriz afetados por `env` eram falsos verdes; falhas posteriores de inotify/GPU estão nos logs históricos. `run-gutSAZhc` terminou1 por mudança documental durante a execução, apesar de14 estágios0. A primeira instrumentação de performance consultou o daemon antes do boot em uma amostra; foi corrigida para aguardar prontidão de GET somente no teste descartável, sem alterar o produto (`electron-performance-initial-failure.log`). A prova final limpa não reutiliza nenhum desses resultados como sucesso.
-
-## Artefatos para homologação
-
-Diretório absoluto:
-
-`/home/desenvolvedor/calango-night/.overnight/entrega/29446d27e419cba2e7ece9d4142e8d099077e9bf/`
+Diretório `/home/desenvolvedor/calango-night/.overnight/entrega/f4f16e658f0a1ce09a364e4054cb7651b06d9bfb/`, schema19/SDKb444:
 
 | Arquivo | SHA256 |
 |---|---|
-| `Calango-0.1.0-linux-amd64.deb` | `9d9a36400df1c86aeba4034c626e59dea5d02af7acd3d08782ad0faa6cd0372c` |
-| `Calango-0.1.0-linux-x86_64.AppImage` | `6c2e0c39e2be8f747601e03450bdaf323e475750a053a6464e4af53bb4e1d370` |
+| `Calango-0.1.0-linux-amd64.deb` | `136ef9fe69671a26070649b3f9f1c131fbb169fb30b7e07a1974a21cf95f7a21` |
+| `Calango-0.1.0-linux-x86_64.AppImage` | `946aba388472edbf130cbadd9ec45252763b460b486944fc6fc040bf505a7b3e` |
 
-`SHA256SUMS`, heads, resultados do executor, smoke, métricas e provas adicionais acompanham a entrega local. O .deb identifica `calango-desktop`, versão0.1.0, arquiteturaamd64. Não há release publicada nem atualização automática assinada configurada.
+Não renomear nem sobrescrever essa entrega como se contivesse Tasks/schema20/SDK5ba. Novos artefatos terão fonte, gate, checksums e diretório próprios.
 
-## Roteiro pessoal de homologação Linux
+## Homologação pessoal e limites preservados
 
-Você não precisa recompilar nem repetir os testes de desenvolvimento. Instalação privilegiada e sessão gráfica pessoal ficam para sua validação; esta execução não pediu sudo nem ocupou seu display.
+O roteiro final será vinculado aos novos artefatos após a geração/verificação; o diretório histórico acima já contém seu roteiro e evidências. Não é preciso instalar ferramentas de desenvolvimento para usar um pacote pronto.
 
-### 1. Conferir e instalar o candidato
+- Antes de atualizar dados importantes, seguir [BACKUP_RESTORE.md](../BACKUP_RESTORE.md). Snapshot SQLite sem a chave correspondente não restaura o cofre. Não executar binário antigo sobre banco migrado sem compatibilidade comprovada; rollback por snapshot em diretório novo.
+- O alvo é .deb na sessão Linux real, sem `--no-sandbox`. Neste host, user namespaces são negados e a AppImage segura recusa helper SUID não configurado. Não alterar a proteção para gerar verde. Nenhuma instalação privilegiada foi feita no host.
+- Com desktop aberto, gerar pareamento pela interface Dispositivos e abrir `http://127.0.0.1:7317/web/` no Chromium. Não iniciar um segundo daemon sobre o mesmo banco/porta nem colar tokens em ferramentas externas. Revogação deve cortar também a conexão aberta.
+- Conferir Agentes, Conversas, Rotinas, Aprovações, Uso, Auditoria, Dispositivos e Configurações, tema/foco/zoom, bandeja e atalhos. Board novo não foi anunciado.
+- Conversa/probe/custo real exige conta dedicada e orçamento autorizado. Os testes desta missão usam fixtures próprias, não certificam login/saldo/cobrança. CLI nativa pode agir fora do gateway MCP; aprovação MCP não é sandbox universal.
+- Conectores: catálogo somente por clique; cadastro/permissões continuam pela API, sem promessa de OAuth completo. Rotina Web Executar agora pode esperar tick até30s; no desktop não foi inventado botão correspondente.
 
-Feche uma instância anterior do Calango antes de trocar o pacote. Não use perfil E2E como perfil pessoal nem mantenha dois daemons sobre o mesmo banco/porta.
+[STATUS.md](STATUS.md) classifica todos os117itens atuais. Sete fechamentos concorrentes foram respeitados; epics, fases móveis/híbridas, custódia de produção, jurídico, Figma/leitor físico e piloto humano não foram encerrados por fixtures. Não houve release, force push, deploy externo, conta paga ou uso da sessão pessoal. A exceção única main321 já foi consumida/restaurada e não será repetida; SDKmain não será promovida nesta missão.
 
-```bash
-cd /home/desenvolvedor/calango-night/.overnight/entrega/29446d27e419cba2e7ece9d4142e8d099077e9bf
-sha256sum -c SHA256SUMS
-sudo apt install --reinstall ./Calango-0.1.0-linux-amd64.deb
-calango-desktop
-```
-
-Os dois checksums devem retornar `OK`. O aplicativo deve abrir e iniciar seu daemon embutido. Se houver falha de keyring, desbloqueie o cofre da sessão; não use segredo em texto puro como correção. Se houver falha de sandbox, registre-a como bloqueio, sem `--no-sandbox`. A AppImage está entregue para inspeção, mas sua abertura segura neste host permanece bloqueada conforme descrito acima.
-
-### 2. Conferência visual e persistência, sem gastar
-
-1. Percorra Agentes, Conversas, Rotinas, Aprovações, Uso e custos, Auditoria, Dispositivos e Configurações. Confira dark/solar, navegação por Tab, foco visível e zoom200%.
-2. Em Agentes, confira **Conectar um modelo** e os estados de CLI/conta ausentes. Não forneci credenciais reais nem habilitei OpenCode experimental. Um CLI ausente deve produzir orientação, não um processo falso.
-3. Confira a criação/edição de agente com conta de teste autorizada, política **Sempre perguntar**, e a persistência após fechar/reabrir. Não habilite ações externas ou reutilize uma conta pessoal por acidente.
-4. Confira bandeja e atalhos na sua sessão. Se optar por testar **Iniciar com o sistema**, volte ao estado inicial após a conferência. Esta parte não foi declarada aprovada por Xvfb.
-
-### 3. Web no mesmo nó
-
-1. Com o desktop aberto, entre em Dispositivos e gere um código de pareamento de uso único para seu navegador, com o escopo desejado.
-2. Abra `http://127.0.0.1:7317/web/` no Chromium e pareie com esse código. Não cole token do daemon, cookie ou chave de provedor em ferramentas externas. Não é necessário iniciar um segundo daemon ou um servidor Vite.
-3. Confira Hoje, Conversas e Aprovações; estreite a janela e altere o tema. Atualize a página e confira o histórico existente.
-4. Revogue o dispositivo pelo desktop: a sessão Web deve perder acesso, inclusive conexão aberta. Novo acesso exige novo código. Restart do nó também invalida a sessão Web.
-
-### 4. Conversa, rotinas e aprovações com autorização de uso
-
-Estas etapas podem invocar um modelo. Execute somente após escolher uma conta de teste e autorizar seu próprio orçamento; **nenhuma conta/chave paga foi usada nesta missão**. O verde automatizado desses fluxos usa providers sintéticos, não comprova login, saldo ou cobrança reais.
-
-- Envie uma solicitação sem dados sensíveis; confira streaming, cancelamento e histórico após reload/reabertura. Não reenvie automaticamente uma ação de efeito incerto.
-- Crie uma rotina, confira fuso e agenda, pause/retome. No Web, **Executar agora** entra na fila e pode aguardar até30s. No desktop não há esse botão; não procurar uma ação inexistente.
-- Confira custo calculado, estimado e desconhecido separadamente. Desconhecido não significa grátis nem quota disponível.
-- Em um conector local de teste previamente autorizado, confira o catálogo por clique e revise aprovar/negar. Cadastro de conectores/permissões ainda é pela API; a tela não promete cadastro/OAuth. Comandos nativos de CLI não passam necessariamente pelo gateway MCP: aprovação MCP não é sandbox universal.
-
-Não é necessário configurar VPS, billing, celular ou Nexus para esta homologação individual. Registre versão, passo, resultado esperado/observado e log sem segredos caso encontre falha.
-
-## Inventário, fronteiras e retomada
-
-[STATUS.md](STATUS.md) classifica individualmente148 entradas: Calango102 issues/26 PRs, SDK14 issues/6 PRs. Snapshot final `run-93pzwmD5` não contém inclusão, remoção ou mudança de head/updated_at em relação ao gate integral. Nenhuma issue foi encerrada ou PR incorporado remotamente na base principal.
-
-Pendências não são funcionalidades disfarçadas:
-
-- Board #207 **não entregue**: falta frame desktop oficial/validação da proposta exigidos pelo contrato de design. Rotinas não foram renomeadas como Board.
-- Atualização automática assinada #125, exclusão/retenção #46, OAuth #122, mídia #286, remoto/híbrido, billing e colaboração não foram anunciados como prontos. Dependências e decisões estão na classificação individual.
-- SDK Remote Connect #34/#35 não integrado por gate #36/Nexus não autorizado. #37 declara auditoria incompleta; não houve importação de AGENTS nem remoção de componentes do outro consumidor.
-- Windows/macOS/mobile, keyring real, providers reais, hardware, Figma, jurídico e piloto humano de cinco pessoas/sete dias permanecem fora da comprovação técnica desta rodada. Nenhum aceite foi inventado.
-- Nenhuma release, force push, deploy externo, alteração em main/develop ou uso de recursos pagos foi realizado.
-
-Checkpoint local autoritativo: `/home/desenvolvedor/calango-night/.overnight/checkpoint.md`. Preserva SHAs, decisões, evidências e bloqueio remanescente. Instalador/executor preparados foram utilizados: `scripts/overnight/setup.sh` sem instalação privilegiada e `scripts/overnight/run.sh all`. Artefatos não são recompilados pelo roteiro pessoal.
-
-### Recuperação segura
-
-Antes de atualizar um perfil com dados importantes, siga [BACKUP_RESTORE.md](../BACKUP_RESTORE.md): snapshot consistente do banco mais a chave correspondente, mantidos locais e protegidos. Cópia apenas do SQLite não substitui o segredo do cofre. Preserve o perfil que falhou; faça a restauração em diretório novo e valide antes da troca. Não execute um binário antigo sobre banco já migrado sem compatibilidade comprovada.
-
-Para código, rollback é por reversão explícita dos commits de integração na branch de trabalho, sem reset destrutivo, force push ou movimento de main/develop. A reinstalação da build anterior não é autorização para downgrade de esquema; a prova automatizada aqui preservou dados entre builds0.1.0, não garantiu downgrade arbitrário.
+Checkpoint autoritativo: `/home/desenvolvedor/calango-night/.overnight/checkpoint.md`; estado Ralph em `../.omx/state/pendencias-linux/ralph-progress.json`.
