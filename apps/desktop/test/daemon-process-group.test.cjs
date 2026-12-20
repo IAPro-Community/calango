@@ -135,3 +135,29 @@ test(
     assert.ok(await waitGone(descendant), 'a descendant outlived Daemon.stop after its leader exited');
   },
 );
+
+test(
+  'Daemon.stop resolves within the deadline even when no exit event arrives',
+  { skip: !canSignalProcessGroups },
+  async () => {
+    // A child that was never observed alive (no exit/close/error) must not block Quit:
+    // the deadline is the last line of defense for the whole shutdown path.
+    const daemon = new Daemon({
+      binary: daemonFixture,
+      addr: `127.0.0.1:${await freePort()}`,
+      onState: () => {},
+      output: new PassThrough({ autoDestroy: true }),
+    });
+    daemon.child = {
+      pid: 2_147_480_000,
+      exitCode: null,
+      signalCode: null,
+      once: () => {},
+      kill: () => true,
+    };
+    const began = Date.now();
+    await daemon.stop();
+    const elapsed = Date.now() - began;
+    assert.ok(elapsed < 9_000, `stop waited ${elapsed}ms for an event that never comes`);
+  },
+);

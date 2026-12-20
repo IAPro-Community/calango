@@ -44,7 +44,14 @@ export class Daemon {
   private restartTimer: NodeJS.Timeout | null = null;
   private startedAt = 0;
 
-  private readonly onProcessExit = (): void => signalGroup(this.child);
+  private readonly onProcessExit = (): void => {
+    // Best effort only: an unexpected errno must never turn the final exit hook into a throw.
+    try {
+      signalGroup(this.child);
+    } catch {
+      // The process is going away; nothing useful to do with a failed signal.
+    }
+  };
 
   constructor(private readonly opts: DaemonOptions) {
     // POSIX has no parent-death signal. Make an owned daemon group self-terminate when
@@ -85,17 +92,26 @@ export class Daemon {
       exited.resolve();
     } else {
       // Graceful SIGTERM first; a daemon or descendant that ignores it must still die
-      // when the stop deadline expires, otherwise "Quit" could hang forever.
-      const force = setTimeout(() => signalGroup(child, 'SIGKILL'), STOP_KILL_MS);
-      child.once('exit', () => {
-        clearTimeout(force);
+      // when the stop deadline expires, otherwise "Quit" could hang forever. The deadline
+      // also ends the wait: a child that was never observed alive must not block Quit.
+      let deadline: NodeJS.Timeout | undefined;
+      const finish = (): void => {
+        clearTimeout(deadline);
         exited.resolve();
-      });
+      };
+      deadline = setTimeout(() => {
+        signalGroup(child, 'SIGKILL');
+        finish();
+      }, STOP_KILL_MS);
+      child.once('exit', finish);
+      child.once('close', finish);
+      child.once('error', finish);
       signalGroup(child);
     }
     await exited.promise;
     // The leader may have exited while descendants that ignore SIGTERM still hold its
-    // stdio; the group id stays the leader's pid, so sweep what is left shortly after.
+    // stdio; the group id stays the leader's pid, so sweep what is left. A recycled pgid
+    // is the residual risk this cannot rule out; the window is a single syscall.
     signalGroup(child, 'SIGKILL');
   }
 
