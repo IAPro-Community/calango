@@ -44,7 +44,21 @@ export class Daemon {
   private restartTimer: NodeJS.Timeout | null = null;
   private startedAt = 0;
 
-  constructor(private readonly opts: DaemonOptions) {}
+  private readonly onProcessExit = (): void => {
+    // Best effort only: an unexpected errno must never turn the final exit hook into a throw.
+    try {
+      signalGroup(this.child);
+    } catch {
+      // The process is going away; nothing useful to do with a failed signal.
+    }
+  };
+
+  constructor(private readonly opts: DaemonOptions) {
+    // POSIX has no parent-death signal. Make an owned daemon group self-terminate when
+    // the Electron owner runs a normal exit path (e.g. an uncaught error in main) without
+    // before-quit; a hard signal death bypasses this hook, so it is best-effort only.
+    process.once('exit', this.onProcessExit);
+  }
 
   getState(): DaemonState {
     return this.state;
@@ -77,14 +91,28 @@ export class Daemon {
     if (child.exitCode !== null || child.signalCode !== null) {
       exited.resolve();
     } else {
-      const force = setTimeout(() => child.kill('SIGKILL'), STOP_KILL_MS);
-      child.once('exit', () => {
-        clearTimeout(force);
+      // Graceful SIGTERM first; a daemon or descendant that ignores it must still die
+      // when the stop deadline expires, otherwise "Quit" could hang forever. The deadline
+      // also ends the wait: a child that was never observed alive must not block Quit.
+      let deadline: NodeJS.Timeout | undefined;
+      const finish = (): void => {
+        clearTimeout(deadline);
         exited.resolve();
-      });
-      child.kill('SIGTERM');
+      };
+      deadline = setTimeout(() => {
+        signalGroup(child, 'SIGKILL');
+        finish();
+      }, STOP_KILL_MS);
+      child.once('exit', finish);
+      child.once('close', finish);
+      child.once('error', finish);
+      signalGroup(child);
     }
     await exited.promise;
+    // The leader may have exited while descendants that ignore SIGTERM still hold its
+    // stdio; the group id stays the leader's pid, so sweep what is left. A recycled pgid
+    // is the residual risk this cannot rule out; the window is a single syscall.
+    signalGroup(child, 'SIGKILL');
   }
 
   private async launch(): Promise<void> {
@@ -108,6 +136,9 @@ export class Daemon {
       .join(path.delimiter);
     const child = spawn(this.opts.binary, [], {
       env: { ...process.env, CALANGO_ADDR: this.opts.addr, PATH: daemonPath },
+      // One owner for the daemon and everything it starts: a normal Stop terminates
+      // the group, and an abrupt Electron exit gets one last SIGTERM in the exit hook.
+      detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     this.child = child;
@@ -133,7 +164,7 @@ export class Daemon {
     const healthy = await waitHealthy(baseUrl, () => this.child === child);
     if (!healthy) {
       if (this.child === child) {
-        child.kill('SIGKILL');
+        signalGroup(child, 'SIGKILL');
       }
       return;
     }
@@ -190,4 +221,27 @@ function delay(ms: number): Promise<void> {
   const { promise, resolve } = Promise.withResolvers<void>();
   setTimeout(resolve, ms);
   return promise;
+}
+
+// signalGroup signals the daemon's own POSIX process group; children that inherited its
+// stdio die with it, so their handles cannot delay shutdown. The group id stays the
+// leader's pid even after the leader is reaped, which is what lets the post-exit sweep
+// reach a descendant that ignores SIGTERM. Windows lacks process groups here and
+// child.kill terminates only the direct daemon. Signals are best-effort: a group that is
+// already gone (or not ours anymore) must never abort the stop/exit path.
+function signalGroup(child: ChildProcess | null, signal: NodeJS.Signals = 'SIGTERM'): void {
+  const pid = child?.pid;
+  if (child === null || pid === undefined) {
+    return;
+  }
+  if (process.platform === 'win32') {
+    if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+    return;
+  }
+  try {
+    process.kill(-pid, signal);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ESRCH' && code !== 'EPERM') throw error;
+  }
 }

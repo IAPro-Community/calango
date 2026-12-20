@@ -39,6 +39,7 @@ import (
 	"calango/internal/providers"
 	"calango/internal/routines"
 	"calango/internal/store"
+	"calango/internal/tasks"
 	"calango/internal/tools"
 	"calango/internal/usage"
 	"calango/internal/vault"
@@ -70,6 +71,14 @@ type proofProvider struct {
 	// failNext makes the next N calls fail before any output; failed counts them.
 	failNext atomic.Int64
 	failed   atomic.Int64
+	gate     atomic.Pointer[proofProviderGate]
+}
+
+// proofProviderGate holds a real gateway turn open for approval/cancellation
+// assertions. Cleanup releases it even when an assertion fails.
+type proofProviderGate struct {
+	started chan struct{}
+	release chan struct{}
 }
 
 // failNextCalls arms the fake to fail the next n calls with a transient error.
@@ -92,6 +101,18 @@ func (p *proofProvider) Complete(ctx context.Context, _ gateway.Request, stream 
 		}
 	}
 	p.calls.Add(1)
+	if gate := p.gate.Load(); gate != nil {
+		select {
+		case gate.started <- struct{}{}:
+		case <-ctx.Done():
+			return gateway.Usage{}, ctx.Err()
+		}
+		select {
+		case <-gate.release:
+		case <-ctx.Done():
+			return gateway.Usage{}, ctx.Err()
+		}
+	}
 	if stream != nil {
 		stream(gateway.Chunk{Text: "Olá"})
 		stream(gateway.Chunk{Text: ", tudo bem?"})
@@ -283,10 +304,15 @@ func newProofEnv(t *testing.T, dir string, clock *proofClock, seed bool) *proofE
 	if err != nil {
 		t.Fatalf("license: %v", err)
 	}
+	taskSvc, err := tasks.NewService(database, clock.Now, core.NewID)
+	if err != nil {
+		t.Fatalf("tasks: %v", err)
+	}
 	handler, err := NewHandler(Config{
 		Agents: agentSvc, Accounts: providerSvc, Memories: memorySvc, Approvals: approvalSvc,
 		Devices: devicesSvc, Usage: usageSvc, Vault: secrets, Audit: database,
 		Conversations: convSvc, Events: env.hub, Routines: routineSvc, Tools: toolsSvc,
+		Tasks:   taskSvc,
 		License: licenseMgr, Token: localToken, OwnerID: testOwner, DeviceID: testDeviceID,
 	})
 	if err != nil {
@@ -779,7 +805,8 @@ func waitProofRun(t *testing.T, env *proofEnv, id string) runDetailResponse {
 	for {
 		detail := proofDecode[runDetailResponse](t,
 			env.do(t, http.MethodGet, "/v1/runs/"+id, ""), http.StatusOK)
-		if detail.Status == string(core.RunDone) || detail.Status == string(core.RunFailed) {
+		switch core.RunStatus(detail.Status) {
+		case core.RunDone, core.RunFailed, core.RunStopped:
 			return detail
 		}
 		if time.Now().After(deadline) {

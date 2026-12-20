@@ -1248,6 +1248,258 @@ final class SkillImportResult {
   }
 }
 
+final class TaskCreate {
+  const TaskCreate({
+    required this.title,
+    this.description,
+    this.agentId,
+    this.sourceRunId,
+  });
+
+  factory TaskCreate.fromJson(Map<String, Object?> json) {
+    return TaskCreate(
+      title: json['title'] as String,
+      description: json['description'] as String?,
+      agentId: json['agent_id'] as String?,
+      sourceRunId: json['source_run_id'] as String?,
+    );
+  }
+
+  /// Trimmed title; the daemon enforces a 200-byte UTF-8 bound.
+  final String title;
+
+  /// Optional text, bounded to 64 KiB of UTF-8.
+  final String? description;
+
+  /// Optional owned assignee; empty means unassigned.
+  final String? agentId;
+
+  /// Optional owned provenance reference; not an authorship attestation.
+  final String? sourceRunId;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'title': title,
+      'description': ?description,
+      'agent_id': ?agentId,
+      'source_run_id': ?sourceRunId,
+    };
+  }
+}
+
+final class TaskReplace {
+  const TaskReplace({
+    required this.title,
+    this.description,
+    this.agentId,
+    required this.state,
+    required this.revision,
+  });
+
+  factory TaskReplace.fromJson(Map<String, Object?> json) {
+    return TaskReplace(
+      title: json['title'] as String,
+      description: json['description'] as String?,
+      agentId: json['agent_id'] as String?,
+      state: TaskState.fromJson(json['state'] as String),
+      revision: json['revision'] as String,
+    );
+  }
+
+  final String title;
+
+  final String? description;
+
+  /// Empty clears the assignee when no run is active.
+  final String? agentId;
+
+  final TaskState state;
+
+  /// Expected editorial revision, never a JavaScript number.
+  final String revision;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'title': title,
+      'description': ?description,
+      'agent_id': ?agentId,
+      'state': state.toJson(),
+      'revision': revision,
+    };
+  }
+}
+
+final class Task {
+  const Task({
+    required this.id,
+    required this.title,
+    required this.description,
+    this.agentId,
+    required this.origin,
+    this.sourceRunId,
+    this.sourceAgentId,
+    required this.state,
+    required this.revision,
+    this.latestRunId,
+    this.latestRunStatus,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory Task.fromJson(Map<String, Object?> json) {
+    return Task(
+      id: json['id'] as String,
+      title: json['title'] as String,
+      description: json['description'] as String,
+      agentId: json['agent_id'] as String?,
+      origin: TaskOrigin.fromJson(json['origin'] as String),
+      sourceRunId: json['source_run_id'] as String?,
+      sourceAgentId: json['source_agent_id'] as String?,
+      state: TaskState.fromJson(json['state'] as String),
+      revision: json['revision'] as String,
+      latestRunId: json['latest_run_id'] as String?,
+      latestRunStatus: json['latest_run_status'] == null ? null : TaskLatestRunStatus.fromJson(json['latest_run_status'] as String),
+      createdAt: DateTime.parse(json['created_at'] as String),
+      updatedAt: DateTime.parse(json['updated_at'] as String),
+    );
+  }
+
+  final String id;
+
+  final String title;
+
+  final String description;
+
+  final String? agentId;
+
+  final TaskOrigin origin;
+
+  final String? sourceRunId;
+
+  /// Agent of the referenced run, not proof of submitted text authorship.
+  final String? sourceAgentId;
+
+  final TaskState state;
+
+  final String revision;
+
+  final String? latestRunId;
+
+  final TaskLatestRunStatus? latestRunStatus;
+
+  final DateTime createdAt;
+
+  final DateTime updatedAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'title': title,
+      'description': description,
+      'agent_id': ?agentId,
+      'origin': origin.toJson(),
+      'source_run_id': ?sourceRunId,
+      'source_agent_id': ?sourceAgentId,
+      'state': state.toJson(),
+      'revision': revision,
+      'latest_run_id': ?latestRunId,
+      'latest_run_status': ?latestRunStatus?.toJson(),
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
+    };
+  }
+}
+
+final class TaskHistoryEntry {
+  const TaskHistoryEntry({
+    required this.id,
+    required this.at,
+    required this.actorKind,
+    required this.actorId,
+    required this.action,
+    required this.facts,
+  });
+
+  factory TaskHistoryEntry.fromJson(Map<String, Object?> json) {
+    return TaskHistoryEntry(
+      id: json['id'] as String,
+      at: DateTime.parse(json['at'] as String),
+      actorKind: json['actor_kind'] as String,
+      actorId: json['actor_id'] as String,
+      action: json['action'] as String,
+      facts: TaskHistoryEntryFacts.fromJson(json['facts'] as Map<String, Object?>),
+    );
+  }
+
+  final String id;
+
+  final DateTime at;
+
+  final String actorKind;
+
+  final String actorId;
+
+  final String action;
+
+  final TaskHistoryEntryFacts facts;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'at': at.toUtc().toIso8601String(),
+      'actor_kind': actorKind,
+      'actor_id': actorId,
+      'action': action,
+      'facts': facts.toJson(),
+    };
+  }
+}
+
+final class TaskHistoryEntryFacts {
+  const TaskHistoryEntryFacts({
+    this.revision,
+    this.state,
+    this.agentId,
+    this.origin,
+    this.sourceRunId,
+    this.runId,
+  });
+
+  factory TaskHistoryEntryFacts.fromJson(Map<String, Object?> json) {
+    return TaskHistoryEntryFacts(
+      revision: json['revision'] as String?,
+      state: json['state'] == null ? null : TaskState.fromJson(json['state'] as String),
+      agentId: json['agent_id'] as String?,
+      origin: json['origin'] == null ? null : TaskHistoryEntryFactsOrigin.fromJson(json['origin'] as String),
+      sourceRunId: json['source_run_id'] as String?,
+      runId: json['run_id'] as String?,
+    );
+  }
+
+  final String? revision;
+
+  final TaskState? state;
+
+  final String? agentId;
+
+  final TaskHistoryEntryFactsOrigin? origin;
+
+  final String? sourceRunId;
+
+  final String? runId;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'revision': ?revision,
+      'state': ?state?.toJson(),
+      'agent_id': ?agentId,
+      'origin': ?origin?.toJson(),
+      'source_run_id': ?sourceRunId,
+      'run_id': ?runId,
+    };
+  }
+}
+
 final class Conversation {
   const Conversation({
     required this.id,
@@ -1334,6 +1586,7 @@ final class Run {
     required this.agentId,
     required this.conversationId,
     required this.sourceMessageId,
+    this.taskId,
     required this.trigger,
     required this.status,
     this.instructions,
@@ -1352,6 +1605,7 @@ final class Run {
       agentId: json['agent_id'] as String,
       conversationId: json['conversation_id'] as String,
       sourceMessageId: json['source_message_id'] as String,
+      taskId: json['task_id'] as String?,
       trigger: RunTrigger.fromJson(json['trigger'] as String),
       status: RunStatus.fromJson(json['status'] as String),
       instructions: json['instructions'] as String?,
@@ -1372,6 +1626,9 @@ final class Run {
   final String conversationId;
 
   final String sourceMessageId;
+
+  /// Durable task association, preserved across retry and steer.
+  final String? taskId;
 
   final RunTrigger trigger;
 
@@ -1399,6 +1656,7 @@ final class Run {
       'agent_id': agentId,
       'conversation_id': conversationId,
       'source_message_id': sourceMessageId,
+      'task_id': ?taskId,
       'trigger': trigger.toJson(),
       'status': status.toJson(),
       'instructions': ?instructions,
@@ -1419,6 +1677,7 @@ final class RunDetail {
     required this.agentId,
     required this.conversationId,
     required this.sourceMessageId,
+    this.taskId,
     required this.trigger,
     required this.status,
     this.instructions,
@@ -1438,6 +1697,7 @@ final class RunDetail {
       agentId: json['agent_id'] as String,
       conversationId: json['conversation_id'] as String,
       sourceMessageId: json['source_message_id'] as String,
+      taskId: json['task_id'] as String?,
       trigger: RunTrigger.fromJson(json['trigger'] as String),
       status: RunStatus.fromJson(json['status'] as String),
       instructions: json['instructions'] as String?,
@@ -1459,6 +1719,9 @@ final class RunDetail {
   final String conversationId;
 
   final String sourceMessageId;
+
+  /// Durable task association, preserved across retry and steer.
+  final String? taskId;
 
   final RunTrigger trigger;
 
@@ -1488,6 +1751,7 @@ final class RunDetail {
       'agent_id': agentId,
       'conversation_id': conversationId,
       'source_message_id': sourceMessageId,
+      'task_id': ?taskId,
       'trigger': trigger.toJson(),
       'status': status.toJson(),
       'instructions': ?instructions,
@@ -3232,6 +3496,88 @@ enum SkippedSkillReason {
       if (candidate.value == value) return candidate;
     }
     throw FormatException('Unknown SkippedSkillReason value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TaskHistoryEntryFactsOrigin {
+  manual('manual'),
+  runReference('run_reference');
+
+  const TaskHistoryEntryFactsOrigin(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TaskHistoryEntryFactsOrigin fromJson(String value) {
+    for (final candidate in TaskHistoryEntryFactsOrigin.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TaskHistoryEntryFactsOrigin value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TaskLatestRunStatus {
+  queued('queued'),
+  running('running'),
+  waitingApproval('waiting_approval'),
+  done('done'),
+  failed('failed'),
+  stopped('stopped');
+
+  const TaskLatestRunStatus(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TaskLatestRunStatus fromJson(String value) {
+    for (final candidate in TaskLatestRunStatus.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TaskLatestRunStatus value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TaskOrigin {
+  manual('manual'),
+  runReference('run_reference');
+
+  const TaskOrigin(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TaskOrigin fromJson(String value) {
+    for (final candidate in TaskOrigin.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TaskOrigin value', value);
+  }
+
+  String toJson() => value;
+}
+
+/// Editorial state, independent of the status of any individual run.
+enum TaskState {
+  open('open'),
+  done('done'),
+  cancelled('cancelled');
+
+  const TaskState(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TaskState fromJson(String value) {
+    for (final candidate in TaskState.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TaskState value', value);
   }
 
   String toJson() => value;

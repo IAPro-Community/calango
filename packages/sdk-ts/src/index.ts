@@ -10,6 +10,10 @@ export type Conversation = Schemas['Conversation'];
 export type Message = Schemas['Message'];
 export type Run = Schemas['Run'];
 export type RunDetail = Schemas['RunDetail'];
+export type Task = Schemas['Task'];
+export type TaskCreate = Schemas['TaskCreate'];
+export type TaskReplace = Schemas['TaskReplace'];
+export type TaskHistoryEntry = Schemas['TaskHistoryEntry'];
 export type Approval = Schemas['Approval'];
 export type ApprovalStatus = NonNullable<Approval['status']>;
 export type ProviderKindDescriptor = Schemas['ProviderKindDescriptor'];
@@ -103,6 +107,22 @@ export interface CalangoClient {
   stopRun(runId: string): Promise<void>;
   /** Admits a new run for a stopped or failed one; the same key returns the same run. */
   retryRun(runId: string, instructions: string, idempotencyKey: string): Promise<Run>;
+
+  /** Board backend routes require bearer/device authorization, not the pilot cookie session. */
+  listTasks(): Promise<Task[]>;
+  createTask(input: TaskCreate, idempotencyKey: string): Promise<Task>;
+  getTask(taskId: string): Promise<Task>;
+  replaceTask(taskId: string, input: TaskReplace): Promise<Task>;
+  deleteTask(taskId: string, revision: string): Promise<void>;
+  listTaskRuns(taskId: string): Promise<Run[]>;
+  getTaskHistory(taskId: string): Promise<TaskHistoryEntry[]>;
+  /** Commits the task association before the existing conversation pipeline dispatches. */
+  sendTaskMessage(
+    taskId: string,
+    conversationId: string,
+    body: string,
+    idempotencyKey: string,
+  ): Promise<{ message: Message; run: Run }>;
 
   listApprovals(status?: ApprovalStatus): Promise<Approval[]>;
   decideApproval(approvalId: string, decision: 'approve' | 'deny', remember?: boolean): Promise<Approval>;
@@ -247,6 +267,23 @@ export function createClient(options: ClientOptions): CalangoClient {
         'POST',
         `/v1/runs/${encodeURIComponent(runId)}/retry`,
         { instructions },
+        { 'Idempotency-Key': idempotencyKey },
+      ),
+
+    listTasks: () => request<Task[]>('GET', '/v1/tasks'),
+    createTask: (input, idempotencyKey) =>
+      request<Task>('POST', '/v1/tasks', input, { 'Idempotency-Key': idempotencyKey }),
+    getTask: (taskId) => request<Task>('GET', `/v1/tasks/${encodeURIComponent(taskId)}`),
+    replaceTask: (taskId, input) => request<Task>('PUT', `/v1/tasks/${encodeURIComponent(taskId)}`, input),
+    deleteTask: (taskId, revision) =>
+      request<void>('DELETE', `/v1/tasks/${encodeURIComponent(taskId)}?revision=${encodeURIComponent(revision)}`),
+    listTaskRuns: (taskId) => request<Run[]>('GET', `/v1/tasks/${encodeURIComponent(taskId)}/runs`),
+    getTaskHistory: (taskId) => request<TaskHistoryEntry[]>('GET', `/v1/tasks/${encodeURIComponent(taskId)}/history`),
+    sendTaskMessage: (taskId, conversationId, body, idempotencyKey) =>
+      request<{ message: Message; run: Run }>(
+        'POST',
+        `/v1/conversations/${encodeURIComponent(conversationId)}/messages`,
+        { body, task_id: taskId },
         { 'Idempotency-Key': idempotencyKey },
       ),
 

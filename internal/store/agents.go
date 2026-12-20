@@ -175,13 +175,13 @@ func (s *Store) ReplaceAgent(ctx context.Context, a core.Agent) error {
 	return nil
 }
 
-// DeleteAgent removes an agent. It returns core.ErrConflict when the agent has runs or
-// usage, because history must stay attributable.
+// DeleteAgent removes an unreferenced agent. Tasks and execution/usage history
+// keep their attribution, so their foreign keys prevent deletion.
 func (s *Store) DeleteAgent(ctx context.Context, ownerID, id string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM agents WHERE id = ? AND owner_id = ?`, id, ownerID)
 	var sqliteErr *sqlite.Error
 	if errors.As(err, &sqliteErr) && strings.Contains(sqliteErr.Error(), "FOREIGN KEY constraint failed") {
-		return fmt.Errorf("%w: agent %s has runs or usage history", core.ErrConflict, id)
+		return fmt.Errorf("%w: agent %s has referenced history or tasks", core.ErrConflict, id)
 	}
 	if err != nil {
 		return fmt.Errorf("delete agent %s: %w", id, err)

@@ -342,3 +342,12 @@
 - `npm run web:build`: PASS; `npm run desktop:build`: PASS; E2E protegido pelo wrapper headless com Xvfb: 19/19.
 - `GOTOOLCHAIN=go1.26.0 npm run quality`: PASS após a atualização; lint apresentou duas sugestões informativas preexistentes em `scripts/performance-baseline.mjs`, sem falhas.
 - Pendente: revisão visual humana e frames Figma D1–D6; validação real em Windows/leitor de tela por Kyo pertence à #48; branch permanece draft até revisão/aceite.
+
+## 2026-12-20 — Ralph Linux, Tasks e lifecycle compartilhado
+
+- Backend Tasks: migration0020, API/OpenAPI/TS/Dart, CAS, tombstone, vínculo de runs e auditoria transacional. Reproduzidos e corrigidos steer perdido, cookie indireto e JSON200 vazio. Não representa Board visual nem prova de autoria de texto livre.
+- Calango resolve SDK5ba remotamente sem replace/workspace; discovery e subprocessos non-turn pertencem ao SDK, sem helpers locais duplicados. Shutdown Maestro reproduzido com filho vivo após SIGTERM e corrigido com cancel/join e lifecycle compartilhado.
+- PR310 portado a partir dos dois commits de Kyoto; ampliação conforme comentário7879367696, com isolamento de HOME/PATH.14/14 casos passaram no daemon/payload Electron e teste Docker minimal/maestro terminou0, sem publicação ou chave real.
+- Revisão encontrou mutação da origem normal do pacote sob interrupção. SIGTERM reproduziu mudança do hash; teste corrigido para daemon e configuração completos temporários. Interrupção posterior preservou o hash original. Falha intermediária13/14 revelou concatenação de recursos herdados pelo builder; substituição explícita do array no YAML carregado restabeleceu14/14 sem enfraquecer assertions.
+- Quality completo e Go-race30pacotes passaram antes desse último ajuste exclusivo do fixture;14/14 foi executado depois dele. Gate final limpo, pacotes atuais e publicação Calango ainda precisam evidência própria. Inventário corrente117itens em `overnight/STATUS.md`; checkpoint privado mantém falhas e próximos passos.
+

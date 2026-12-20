@@ -48,6 +48,17 @@ jobs:
             echo "version=${TAG#v}"
             echo "image=ghcr.io/$owner/calango"
           } >> "$GITHUB_OUTPUT"
+      - name: Exigir a chave pública de licença
+        # Variável do repositório (não segredo): a chave PÚBLICA que verifica as licenças. Sem ela, a
+        # imagem sairia com toda licença inválida. A privada fica só com o serviço de licenças.
+        env:
+          LICENSE_KEY: ${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}
+        run: |
+          [ -n "$LICENSE_KEY" ] || {
+            echo "::error::falta a variável do repositório CALANGO_LICENSE_PUBLIC_KEY_EMBED (chave pública de licença, base64 de 32 bytes); a publicação foi interrompida"; exit 1; }
+          printf '%s' "$LICENSE_KEY" | grep -Eq '^[A-Za-z0-9+/]{43}=$' &&
+            [ "$(printf '%s' "$LICENSE_KEY" | base64 -d | base64 -w0)" = "$LICENSE_KEY" ] || {
+            echo "::error::CALANGO_LICENSE_PUBLIC_KEY_EMBED não é uma chave pública Ed25519 em base64 de 32 bytes"; exit 1; }
 
   build:
     needs: prepare
@@ -76,6 +87,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ needs.prepare.outputs.tag }}
+      - name: Recusar tag sem suporte à chave de licença
+        # Uma tag anterior a #75 tem um Dockerfile que ignora o argumento: a imagem sairia sem chave.
+        run: |
+          grep -q '^ARG CALANGO_LICENSE_PUBLIC_KEY_EMBED' deploy/Dockerfile.node || {
+            echo "::error::a tag ${{ needs.prepare.outputs.tag }} é anterior à chave de licença embutida (#75): o Dockerfile dela ignoraria a chave e a imagem sairia sem licença válida"; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: "22.12.0"
@@ -107,6 +123,8 @@ jobs:
           file: deploy/Dockerfile.node
           target: ${{ matrix.variant }}
           platforms: ${{ matrix.platform }}
+          build-args: |
+            CALANGO_LICENSE_PUBLIC_KEY_EMBED=${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ needs.prepare.outputs.image }},push-by-digest=true,name-canonical=true,push=true
           provenance: mode=max

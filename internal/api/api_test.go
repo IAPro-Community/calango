@@ -27,6 +27,7 @@ import (
 	"calango/internal/providers"
 	"calango/internal/routines"
 	"calango/internal/store"
+	"calango/internal/tasks"
 	"calango/internal/tools"
 	"calango/internal/usage"
 	"calango/internal/vault"
@@ -139,6 +140,10 @@ func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversation
 		t.Fatalf("tools service: %v", err)
 	}
 	t.Cleanup(toolsSvc.Close)
+	tasksSvc, err := tasks.NewService(database, now, core.NewID)
+	if err != nil {
+		t.Fatalf("tasks service: %v", err)
+	}
 	// Cleanups run last-in first-out: release blocked runs, then wait for them to end.
 	t.Cleanup(convSvc.Wait)
 	if releaseGateway != nil {
@@ -160,6 +165,7 @@ func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversation
 		Conversations:  convSvc,
 		Events:         hub,
 		Routines:       routinesSvc,
+		Tasks:          tasksSvc,
 		Tools:          toolsSvc,
 		License:        licenseMgr,
 		Token:          localToken,

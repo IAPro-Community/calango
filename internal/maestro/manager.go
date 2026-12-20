@@ -2,6 +2,7 @@
 package maestro
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/IAPro-Community/IAPro-SDK/providers/process"
 )
 
 const (
@@ -614,11 +617,17 @@ func (execRunner) Run(ctx context.Context, dir string, env []string, executable 
 	// Only stdout is returned: npm writes notices to stderr, and callers parse stdout as JSON.
 	// Command output never reaches the error, since it can carry tokens or paths.
 	cmd.Stderr = io.Discard
-	out, err := cmd.Output()
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.WaitDelay = 2 * time.Second
+	command, err := process.Start(cmd, process.Options{ProcessGroup: true})
+	if err == nil {
+		err = command.Wait()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", runnerOperation(executable, args), runnerFailure(err))
 	}
-	return out, nil
+	return stdout.Bytes(), nil
 }
 
 // runnerOperation names the command without its arguments beyond the subcommand.
