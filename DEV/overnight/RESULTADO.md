@@ -4,7 +4,7 @@ Atualização20/12/2026. Branch dos dois clones: `integration/overnight-linux`. 
 
 ## Decisão corrente
 
-O par final passou gate integral local (`scripts/overnight/run.sh all`, 14/14 estágios exit 0, árvores limpas), CI principal/nativa/scan e as duas repetições frias E2E sem retries. Instaladores próprios deste source estão em `.overnight/entrega/873e923603473494c07009199fe2a50a7d71e169/`. PR332 continua OPEN para develop: o GOAL proíbe integrar PR no GitHub, então a promoção é humana. A entrega congelada f4f16e6 continua histórica (schema19/SDKb444); os novos pacotes têm schema20 e SDK acdc.
+O par final passou gate integral local (`scripts/overnight/run.sh all`, 14/14 estágios exit 0, árvores limpas), CI principal/nativa/scan e as duas repetições frias E2E sem retries. Instaladores próprios deste source estão em `.overnight/entrega/873e923603473494c07009199fe2a50a7d71e169/`. **Promovido por autorização explícita do mantenedor:** PR332 MERGED em develop como `3f914100f54d5cdbc463090be6d29789764f71c4` (squash, árvore idêntica ao candidato) e PR44 do SDK MERGED em main como `931e8709a4ab58abbe26e034318b9cf9f3e9d815`. CI pós-merge verde nos dois repositórios. A entrega congelada f4f16e6 continua histórica (schema19/SDKb444); os novos pacotes têm schema20 e SDK acdc.
 
 | Área | Prova observada | Limite / próximo gate |
 |---|---|---|
