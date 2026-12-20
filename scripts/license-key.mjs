@@ -38,3 +38,24 @@ export function keyFingerprint(key) {
 export function embedLdflag(key) {
   return key === '' ? '' : ` -X ${EMBED_SYMBOL}=${key}`;
 }
+
+// ALLOW_DEV_ENV libera explicitamente um pacote sem chave (build de desenvolvimento/homologação).
+export const ALLOW_DEV_ENV = 'CALANGO_ALLOW_DEV_PACKAGE';
+
+/**
+ * Chave para empacotar distribuível: exige CALANGO_LICENSE_PUBLIC_KEY_EMBED válida, salvo quando
+ * ALLOW_DEV_ENV=1 marca o pacote como build de desenvolvimento. Sem isso, um .deb/.exe/.dmg sairia
+ * aceitando CALANGO_LICENSE_PUBLIC_KEY do ambiente e qualquer um autoemitiria licença Pro — o
+ * mesmo risco que a imagem Docker de release já recusa.
+ */
+export function requirePackagingKey(raw, allowDev) {
+  if (allowDev === '1') {
+    return parseEmbeddedKey(raw);
+  }
+  if (raw === undefined || raw === '') {
+    throw new Error(
+      `${EMBED_ENV} é obrigatória para empacotar; para um build de desenvolvimento, defina ${ALLOW_DEV_ENV}=1 e o pacote não deve ser distribuído`,
+    );
+  }
+  return parseEmbeddedKey(raw);
+}

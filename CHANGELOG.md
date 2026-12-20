@@ -4,6 +4,7 @@ Alterações relevantes serão registradas por versão publicada.
 
 ## Não publicado
 
+- Empacotar desktop (`desktop:package:linux|win|mac`) agora exige a chave pública de licença embutida (`CALANGO_LICENSE_PUBLIC_KEY_EMBED` válida), com o mesmo guard da imagem Docker de release; sem ela o script recusa antes do build. Build de desenvolvimento/homologação só passa com `CALANGO_ALLOW_DEV_PACKAGE=1` explícito e não deve ser distribuído. A CI de pacote desktop passou a exigir `vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED`.
 - Encerrar o aplicativo não pode mais ficar pendurado: o daemon owned roda como líder do próprio grupo POSIX, o grupo inteiro recebe SIGTERM no Stop e, se algum processo ignorar o sinal, SIGKILL após o prazo de 5 s; o mesmo grupo é terminado quando o daemon não responde ao `/healthz` no início. Regressões usam daemon e descendente reais, inclusive um fixture que ignora SIGTERM. Próximo do pin acdcf59 do SDK, que encerra Jobs do Windows quando o dono fecha.
 
 - Backend persistente de tarefas com API/OpenAPI e clientes TS/Dart: criação idempotente, revisão CAS em string decimal, vínculo de execuções ao pipeline existente, histórico e exclusão por tombstone com auditoria atômica. Estado editorial não é inferido do resultado do run; nenhuma UI Board nova foi consolidada sem seu aceite visual.

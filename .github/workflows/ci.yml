@@ -208,7 +208,18 @@ jobs:
       - run: npm ci
       - name: Build the Web client for the embedded assets
         run: npm run web:build
+      - name: Exigir a chave pública de licença para empacotar
+        env:
+          LICENSE_KEY: ${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}
+        run: |
+          [ -n "$LICENSE_KEY" ] || {
+            echo "::error::falta a variável do repositório CALANGO_LICENSE_PUBLIC_KEY_EMBED; o pacote desktop sairia aceitando chave de ambiente"; exit 1; }
+          printf '%s' "$LICENSE_KEY" | grep -Eq '^[A-Za-z0-9+/]{43}=$' &&
+            [ "$(printf '%s' "$LICENSE_KEY" | base64 -d | base64 -w0)" = "$LICENSE_KEY" ] || {
+            echo "::error::CALANGO_LICENSE_PUBLIC_KEY_EMBED não é uma chave pública Ed25519 em base64 de 32 bytes"; exit 1; }
       - run: npm run desktop:package:linux
+        env:
+          CALANGO_LICENSE_PUBLIC_KEY_EMBED: ${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}
       - run: npm run desktop:package:linux:test
       - name: Validar licença no payload desktop temporário (#331)
         env:
@@ -547,7 +558,23 @@ jobs:
       - run: npm ci
       - name: Build the Web client for the embedded assets
         run: npm run web:build
+      - name: Exigir a chave pública de licença para empacotar
+        shell: pwsh
+        env:
+          LICENSE_KEY: ${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:LICENSE_KEY)) {
+            Write-Error 'falta a variável do repositório CALANGO_LICENSE_PUBLIC_KEY_EMBED; o pacote desktop sairia aceitando chave de ambiente'
+            exit 1
+          }
+          try { $bytes = [Convert]::FromBase64String($env:LICENSE_KEY) } catch { $bytes = $null }
+          if ($bytes -eq $null -or $bytes.Length -ne 32 -or [Convert]::ToBase64String($bytes) -ne $env:LICENSE_KEY) {
+            Write-Error 'CALANGO_LICENSE_PUBLIC_KEY_EMBED não é uma chave pública Ed25519 em base64 de 32 bytes'
+            exit 1
+          }
       - run: npm run desktop:package:win
+        env:
+          CALANGO_LICENSE_PUBLIC_KEY_EMBED: ${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}
       - name: Gerar checksum
         shell: pwsh
         run: |

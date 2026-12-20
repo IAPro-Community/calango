@@ -36,6 +36,8 @@ jobs:
       - run: npm ci
       - run: npm run web:build
       - run: npm run desktop:package:linux
+        env:
+          CALANGO_ALLOW_DEV_PACKAGE: "1"
       - name: Registrar procedência e checksum
         working-directory: apps/desktop/release
         run: |
