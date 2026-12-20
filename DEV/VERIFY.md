@@ -4,16 +4,16 @@ Updated: 2026-12-20. As seções antigas preservam seu ambiente/data; a prova co
 
 ## Ralph Linux — prova corrente
 
-- Par final 6ad7414/acdcf59: gate integral `run-JJnC0sOS` 14/14 exit0, árvores limpas, heads==end; E2E32/32 sem retries + duas frias32/32 (4,7min cada); schema20 nativo4/4 com daemons extraídos dos debs; smoke SIGTERM limpo; upgrade Debian12/Ubuntu24.04.
-- CI Calango head6ad7414: ci50651323803, ci-nativa50651323866, scan50651319505 SUCCESS. SDK acdc: push50582437857/PR50582434992/scan50582435068 SUCCESS.
-- Instaladores em `../.overnight/entrega/6ad7414.../` com SHA256SUMS verificado e payload idêntico nos três formatos (asar `3ded4420…`, daemon `851dc7da…`, vcs6ad7414). São builds de dev sem chave de licença embutida.
+- Par final 5a13a8f/acdcf59: gate integral `run-tnzUqO1c` 14/14 exit0, árvores limpas, heads==end; E2E32/32 sem retries + duas frias32/32 (4,7min e 4,8min); schema20 nativo4/4 com daemons extraídos dos debs; smoke SIGTERM limpo; upgrade Debian12/Ubuntu24.04.
+- CI Calango head5a13a8f: ci50659793514, ci-nativa50659793449, scan50659790429 SUCCESS. SDK acdc: push50582437857/PR50582434992/scan50582435068 SUCCESS.
+- Instaladores em `../.overnight/entrega/5a13a8f.../` com SHA256SUMS verificado e payload idêntico nos três formatos (asar `cdcf462a…`, daemon `85efb176…`, vcs5a13a8f). Builds de dev via opt-in explícito; pacote sem chave agora é recusado pelo guard.
 - Revisão independente final (2 lanes) achou e corrigiu a perda da escalada SIGKILL em `Daemon.stop`; regressão `escalates to SIGKILL` com prova negativa (trava sem a escalada). `npm run test:main` 48/48 após a correção.
 - Go-race completo30pacotes aprovado; API101.842s, store47.373s. Saída observada no job nativo; raw expirou antes do arquivamento e não foi reconstruído como raw. A próxima execução integral preparada terá seus próprios logs.
 - Quality completo aprovado e log preservado em `../.overnight/ralph-sdk36-95an6bil/calango-quality-consolidated-after.log`. Posteriormente mudou somente o fixture de licença; o gate final ainda deve cobrir essa revisão.
 - Licença com pares legítimos descartáveis:14/14, zero skip/falha, daemon e payload Electron reais. Tolerância/downgrade mantêm memória após restart. Log final `calango-license-desktop-flat-config-after.log`; falha intermediária13/14 mantida, asserts intactos.
 - Interrupção real: antes alterava a origem normal do pacote; depois da configuração privada manteve SHA79abc417ccc83dcb16e47e5ce6ce39bb8b0d54f91a0d4ce5100a8c84c9d48bc1 antes/depois. Teste Docker local de licença minimal/maestro/development terminou0 com DOCKER_CONFIG sem auth.
 - Revisões independentes aprovam backend Tasks/JSON e SDK/lifecycle; o recorte final de configuração privada foi reenviado ao revisor. Não há aceite de Board visual, providers reais, jurídico ou sessão pessoal Pop!_OS.
-- Gate final cobre esta revisão: quality, race, harness, e2e, smoke, package, checksums e upgrade todos exit0 em `run-JJnC0sOS`. Os pacotes f4f16e6/schema19 permanecem históricos; os do candidato atual estão na entrega 6ad7414.
+- Gate final cobre esta revisão: quality, race, harness, e2e, smoke, package, checksums e upgrade todos exit0 em `run-tnzUqO1c`. Os pacotes f4f16e6/schema19 permanecem históricos; os do candidato atual estão na entrega 5a13a8f.
 
 
 ## Go core (verified in this step)
