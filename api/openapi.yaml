@@ -1212,7 +1212,8 @@ paths:
         - name: confirm
           in: query
           required: true
-          schema: { type: string, enum: ["true", "1"] }
+          description: "Must be true or 1 to write; any other value is refused with 400."
+          schema: { type: string }
       requestBody:
         required: true
         content:

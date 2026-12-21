@@ -3699,7 +3699,8 @@ export interface operations {
     importTemplate: {
         parameters: {
             query: {
-                confirm: "true" | "1";
+                /** @description Must be true or 1 to write; any other value is refused with 400. */
+                confirm: string;
             };
             header?: never;
             path?: never;
