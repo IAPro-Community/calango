@@ -3642,25 +3642,6 @@ enum GetUsageGroupBy {
   String toJson() => value;
 }
 
-enum ImportTemplateConfirm {
-  trueValue('true'),
-  1('1');
-
-  const ImportTemplateConfirm(this.value);
-
-  /// Wire value in the API.
-  final String value;
-
-  static ImportTemplateConfirm fromJson(String value) {
-    for (final candidate in ImportTemplateConfirm.values) {
-      if (candidate.value == value) return candidate;
-    }
-    throw FormatException('Unknown ImportTemplateConfirm value', value);
-  }
-
-  String toJson() => value;
-}
-
 enum ImportedSkillLicenseSource {
   frontmatter('frontmatter'),
   file('file'),
