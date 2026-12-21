@@ -493,5 +493,11 @@
   "webRunErrorStoreError": "Falha ao guardar a execução",
   "webRunErrorNoProvider": "Nenhum provedor configurado",
   "webRunErrorMaestroUnavailable": "Maestro indisponível",
-  "webApprovalArgsNote": "Valores de token, senha ou chave são mascarados pelo servidor antes de aparecer aqui."
+  "webApprovalArgsNote": "Valores de token, senha ou chave são mascarados pelo servidor antes de aparecer aqui.",
+  "settingsLanguage": "Idioma",
+  "settingsLanguageHint": "Vale só para este computador.",
+  "settingsLanguageSystem": "Seguir o sistema",
+  "settingsLanguagePt": "Português (Brasil)",
+  "settingsLanguageEn": "English",
+  "settingsLanguageEs": "Español"
 }

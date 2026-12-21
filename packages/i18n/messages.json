@@ -494,7 +494,13 @@
     "webRunErrorStoreError": "Falha ao guardar a execução",
     "webRunErrorNoProvider": "Nenhum provedor configurado",
     "webRunErrorMaestroUnavailable": "Maestro indisponível",
-    "webApprovalArgsNote": "Valores de token, senha ou chave são mascarados pelo servidor antes de aparecer aqui."
+    "webApprovalArgsNote": "Valores de token, senha ou chave são mascarados pelo servidor antes de aparecer aqui.",
+    "settingsLanguage": "Idioma",
+    "settingsLanguageHint": "Vale só para este computador.",
+    "settingsLanguageSystem": "Seguir o sistema",
+    "settingsLanguagePt": "Português (Brasil)",
+    "settingsLanguageEn": "English",
+    "settingsLanguageEs": "Español"
   },
   "en": {
     "settingsConnectorHintStdio": "Check that the executable is installed on the node and that its configured arguments are correct.",
@@ -990,7 +996,13 @@
     "webRunErrorStoreError": "Could not store the run",
     "webRunErrorNoProvider": "No provider configured",
     "webRunErrorMaestroUnavailable": "Maestro unavailable",
-    "webApprovalArgsNote": "Token, password and key values are masked by the server before they appear here."
+    "webApprovalArgsNote": "Token, password and key values are masked by the server before they appear here.",
+    "settingsLanguage": "Language",
+    "settingsLanguageHint": "Applies to this computer only.",
+    "settingsLanguageSystem": "Follow the system",
+    "settingsLanguagePt": "Português (Brasil)",
+    "settingsLanguageEn": "English",
+    "settingsLanguageEs": "Español"
   },
   "es": {
     "settingsConnectorHintStdio": "Comprueba que el ejecutable esté instalado en el nodo y que los argumentos configurados sean correctos.",
@@ -1486,6 +1498,12 @@
     "webRunErrorStoreError": "No se pudo guardar la ejecución",
     "webRunErrorNoProvider": "No hay proveedor configurado",
     "webRunErrorMaestroUnavailable": "Maestro no disponible",
-    "webApprovalArgsNote": "Los valores de token, contraseña o clave los enmascara el servidor antes de aparecer aquí."
+    "webApprovalArgsNote": "Los valores de token, contraseña o clave los enmascara el servidor antes de aparecer aquí.",
+    "settingsLanguage": "Idioma",
+    "settingsLanguageHint": "Vale solo para esta computadora.",
+    "settingsLanguageSystem": "Seguir el sistema",
+    "settingsLanguagePt": "Português (Brasil)",
+    "settingsLanguageEn": "English",
+    "settingsLanguageEs": "Español"
   }
 }
