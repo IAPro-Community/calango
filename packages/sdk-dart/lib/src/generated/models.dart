@@ -2367,6 +2367,351 @@ final class SkillPatch {
   }
 }
 
+final class TemplateManifest {
+  const TemplateManifest({
+    required this.schemaVersion,
+    this.id,
+    this.title,
+    this.description,
+    this.skills,
+    required this.agents,
+  });
+
+  factory TemplateManifest.fromJson(Map<String, Object?> json) {
+    return TemplateManifest(
+      schemaVersion: json['schema_version'] as int,
+      id: json['id'] as String?,
+      title: json['title'] as String?,
+      description: json['description'] as String?,
+      skills: json['skills'] == null ? null : (json['skills'] as List<Object?>).map((e) => TemplateSkill.fromJson(e as Map<String, Object?>)).toList(),
+      agents: (json['agents'] as List<Object?>).map((e) => TemplateAgent.fromJson(e as Map<String, Object?>)).toList(),
+    );
+  }
+
+  final int schemaVersion;
+
+  final String? id;
+
+  final String? title;
+
+  final String? description;
+
+  final List<TemplateSkill>? skills;
+
+  final List<TemplateAgent> agents;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'schema_version': schemaVersion,
+      'id': ?id,
+      'title': ?title,
+      'description': ?description,
+      'skills': ?skills?.map((e) => e.toJson()).toList(),
+      'agents': agents.map((e) => e.toJson()).toList(),
+    };
+  }
+}
+
+final class TemplateSkill {
+  const TemplateSkill({
+    required this.name,
+    this.description,
+    required this.bodyMd,
+  });
+
+  factory TemplateSkill.fromJson(Map<String, Object?> json) {
+    return TemplateSkill(
+      name: json['name'] as String,
+      description: json['description'] as String?,
+      bodyMd: json['body_md'] as String,
+    );
+  }
+
+  final String name;
+
+  final String? description;
+
+  final String bodyMd;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'description': ?description,
+      'body_md': bodyMd,
+    };
+  }
+}
+
+final class TemplateAgent {
+  const TemplateAgent({
+    required this.name,
+    this.role,
+    required this.instructions,
+    required this.models,
+    this.reasoningEffort,
+    this.runOn,
+    required this.tokenLimitMonth,
+    this.approvalLevel,
+    this.skills,
+    this.routines,
+  });
+
+  factory TemplateAgent.fromJson(Map<String, Object?> json) {
+    return TemplateAgent(
+      name: json['name'] as String,
+      role: json['role'] as String?,
+      instructions: json['instructions'] as String,
+      models: (json['models'] as List<Object?>).map((e) => TemplateModel.fromJson(e as Map<String, Object?>)).toList(),
+      reasoningEffort: json['reasoning_effort'] == null ? null : TemplateAgentReasoningEffort.fromJson(json['reasoning_effort'] as String),
+      runOn: json['run_on'] == null ? null : TemplateAgentRunOn.fromJson(json['run_on'] as String),
+      tokenLimitMonth: json['token_limit_month'] as int,
+      approvalLevel: json['approval_level'] == null ? null : TemplateAgentApprovalLevel.fromJson(json['approval_level'] as String),
+      skills: json['skills'] == null ? null : (json['skills'] as List<Object?>).map((e) => e as String).toList(),
+      routines: json['routines'] == null ? null : (json['routines'] as List<Object?>).map((e) => TemplateRoutine.fromJson(e as Map<String, Object?>)).toList(),
+    );
+  }
+
+  final String name;
+
+  final String? role;
+
+  final String instructions;
+
+  final List<TemplateModel> models;
+
+  final TemplateAgentReasoningEffort? reasoningEffort;
+
+  final TemplateAgentRunOn? runOn;
+
+  final int tokenLimitMonth;
+
+  final TemplateAgentApprovalLevel? approvalLevel;
+
+  final List<String>? skills;
+
+  final List<TemplateRoutine>? routines;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'role': ?role,
+      'instructions': instructions,
+      'models': models.map((e) => e.toJson()).toList(),
+      'reasoning_effort': ?reasoningEffort?.toJson(),
+      'run_on': ?runOn?.toJson(),
+      'token_limit_month': tokenLimitMonth,
+      'approval_level': ?approvalLevel?.toJson(),
+      'skills': ?skills,
+      'routines': ?routines?.map((e) => e.toJson()).toList(),
+    };
+  }
+}
+
+final class TemplateModel {
+  const TemplateModel({
+    required this.providerKind,
+    required this.model,
+  });
+
+  factory TemplateModel.fromJson(Map<String, Object?> json) {
+    return TemplateModel(
+      providerKind: json['provider_kind'] as String,
+      model: json['model'] as String,
+    );
+  }
+
+  final String providerKind;
+
+  final String model;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'provider_kind': providerKind,
+      'model': model,
+    };
+  }
+}
+
+final class TemplateRoutine {
+  const TemplateRoutine({
+    required this.name,
+    required this.prompt,
+    required this.triggerKind,
+    required this.schedule,
+    this.runOn,
+    this.quietStart,
+    this.quietEnd,
+    this.maxRetries,
+    this.notifyOn,
+  });
+
+  factory TemplateRoutine.fromJson(Map<String, Object?> json) {
+    return TemplateRoutine(
+      name: json['name'] as String,
+      prompt: json['prompt'] as String,
+      triggerKind: TemplateRoutineTriggerKind.fromJson(json['trigger_kind'] as String),
+      schedule: json['schedule'] as String,
+      runOn: json['run_on'] == null ? null : TemplateRoutineRunOn.fromJson(json['run_on'] as String),
+      quietStart: json['quiet_start'] as int?,
+      quietEnd: json['quiet_end'] as int?,
+      maxRetries: json['max_retries'] as int?,
+      notifyOn: json['notify_on'] == null ? null : TemplateRoutineNotifyOn.fromJson(json['notify_on'] as String),
+    );
+  }
+
+  final String name;
+
+  final String prompt;
+
+  final TemplateRoutineTriggerKind triggerKind;
+
+  final String schedule;
+
+  final TemplateRoutineRunOn? runOn;
+
+  final int? quietStart;
+
+  final int? quietEnd;
+
+  final int? maxRetries;
+
+  final TemplateRoutineNotifyOn? notifyOn;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'prompt': prompt,
+      'trigger_kind': triggerKind.toJson(),
+      'schedule': schedule,
+      'run_on': ?runOn?.toJson(),
+      'quiet_start': ?quietStart,
+      'quiet_end': ?quietEnd,
+      'max_retries': ?maxRetries,
+      'notify_on': ?notifyOn?.toJson(),
+    };
+  }
+}
+
+final class TemplatePlanItem {
+  const TemplatePlanItem({
+    required this.name,
+    required this.action,
+    this.detail,
+  });
+
+  factory TemplatePlanItem.fromJson(Map<String, Object?> json) {
+    return TemplatePlanItem(
+      name: json['name'] as String,
+      action: TemplatePlanItemAction.fromJson(json['action'] as String),
+      detail: json['detail'] as String?,
+    );
+  }
+
+  final String name;
+
+  final TemplatePlanItemAction action;
+
+  final String? detail;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'action': action.toJson(),
+      'detail': ?detail,
+    };
+  }
+}
+
+final class TemplatePlan {
+  const TemplatePlan({
+    this.manifestId,
+    required this.agents,
+    required this.routines,
+    required this.skills,
+  });
+
+  factory TemplatePlan.fromJson(Map<String, Object?> json) {
+    return TemplatePlan(
+      manifestId: json['manifest_id'] as String?,
+      agents: (json['agents'] as List<Object?>).map((e) => TemplatePlanItem.fromJson(e as Map<String, Object?>)).toList(),
+      routines: (json['routines'] as List<Object?>).map((e) => TemplatePlanItem.fromJson(e as Map<String, Object?>)).toList(),
+      skills: (json['skills'] as List<Object?>).map((e) => TemplatePlanItem.fromJson(e as Map<String, Object?>)).toList(),
+    );
+  }
+
+  final String? manifestId;
+
+  final List<TemplatePlanItem> agents;
+
+  final List<TemplatePlanItem> routines;
+
+  final List<TemplatePlanItem> skills;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'manifest_id': ?manifestId,
+      'agents': agents.map((e) => e.toJson()).toList(),
+      'routines': routines.map((e) => e.toJson()).toList(),
+      'skills': skills.map((e) => e.toJson()).toList(),
+    };
+  }
+}
+
+final class TemplateResult {
+  const TemplateResult({
+    this.manifestId,
+    required this.createdAgents,
+    required this.createdRoutines,
+    required this.createdSkills,
+    required this.skippedAgents,
+    required this.skippedRoutines,
+    required this.skippedSkills,
+    this.agentIds,
+  });
+
+  factory TemplateResult.fromJson(Map<String, Object?> json) {
+    return TemplateResult(
+      manifestId: json['manifest_id'] as String?,
+      createdAgents: json['created_agents'] as int,
+      createdRoutines: json['created_routines'] as int,
+      createdSkills: json['created_skills'] as int,
+      skippedAgents: json['skipped_agents'] as int,
+      skippedRoutines: json['skipped_routines'] as int,
+      skippedSkills: json['skipped_skills'] as int,
+      agentIds: json['agent_ids'] == null ? null : (json['agent_ids'] as List<Object?>).map((e) => e as String).toList(),
+    );
+  }
+
+  final String? manifestId;
+
+  final int createdAgents;
+
+  final int createdRoutines;
+
+  final int createdSkills;
+
+  final int skippedAgents;
+
+  final int skippedRoutines;
+
+  final int skippedSkills;
+
+  final List<String>? agentIds;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'manifest_id': ?manifestId,
+      'created_agents': createdAgents,
+      'created_routines': createdRoutines,
+      'created_skills': createdSkills,
+      'skipped_agents': skippedAgents,
+      'skipped_routines': skippedRoutines,
+      'skipped_skills': skippedSkills,
+      'agent_ids': ?agentIds,
+    };
+  }
+}
+
 final class Memory {
   const Memory({
     required this.id,
@@ -3542,6 +3887,25 @@ enum GetUsageGroupBy {
   String toJson() => value;
 }
 
+enum ImportTemplateConfirm {
+  trueValue('true'),
+  1('1');
+
+  const ImportTemplateConfirm(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ImportTemplateConfirm fromJson(String value) {
+    for (final candidate in ImportTemplateConfirm.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ImportTemplateConfirm value', value);
+  }
+
+  String toJson() => value;
+}
+
 enum ImportedSkillLicenseSource {
   frontmatter('frontmatter'),
   file('file'),
@@ -4162,6 +4526,145 @@ enum TaskState {
       if (candidate.value == value) return candidate;
     }
     throw FormatException('Unknown TaskState value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateAgentApprovalLevel {
+  always('always'),
+  sensitive('sensitive'),
+  trusted('trusted');
+
+  const TemplateAgentApprovalLevel(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateAgentApprovalLevel fromJson(String value) {
+    for (final candidate in TemplateAgentApprovalLevel.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateAgentApprovalLevel value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateAgentReasoningEffort {
+  low('low'),
+  medium('medium'),
+  high('high'),
+  max('max');
+
+  const TemplateAgentReasoningEffort(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateAgentReasoningEffort fromJson(String value) {
+    for (final candidate in TemplateAgentReasoningEffort.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateAgentReasoningEffort value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateAgentRunOn {
+  pc('pc'),
+  vps('vps'),
+  auto('auto');
+
+  const TemplateAgentRunOn(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateAgentRunOn fromJson(String value) {
+    for (final candidate in TemplateAgentRunOn.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateAgentRunOn value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplatePlanItemAction {
+  create('create'),
+  skip('skip');
+
+  const TemplatePlanItemAction(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplatePlanItemAction fromJson(String value) {
+    for (final candidate in TemplatePlanItemAction.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplatePlanItemAction value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateRoutineNotifyOn {
+  always('always'),
+  news('news'),
+  failure('failure');
+
+  const TemplateRoutineNotifyOn(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateRoutineNotifyOn fromJson(String value) {
+    for (final candidate in TemplateRoutineNotifyOn.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateRoutineNotifyOn value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateRoutineRunOn {
+  pc('pc'),
+  vps('vps'),
+  auto('auto');
+
+  const TemplateRoutineRunOn(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateRoutineRunOn fromJson(String value) {
+    for (final candidate in TemplateRoutineRunOn.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateRoutineRunOn value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateRoutineTriggerKind {
+  cron('cron'),
+  interval('interval');
+
+  const TemplateRoutineTriggerKind(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateRoutineTriggerKind fromJson(String value) {
+    for (final candidate in TemplateRoutineTriggerKind.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateRoutineTriggerKind value', value);
   }
 
   String toJson() => value;

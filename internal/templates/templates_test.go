@@ -1,0 +1,297 @@
+package templates_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"calango/internal/agents"
+	"calango/internal/core"
+	"calango/internal/skills"
+	"calango/internal/store"
+	"calango/internal/templates"
+)
+
+type fixture struct {
+	t       *testing.T
+	st      *store.Store
+	now     time.Time
+	svc     *templates.Service
+	skillS  *skills.ProposalService
+	account map[string]string
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	st, err := store.OpenMemory(context.Background())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	now := time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)
+	f := &fixture{t: t, st: st, now: now, account: map[string]string{}}
+	f.svc, err = templates.NewService(templates.Config{
+		Repo: st, Now: func() time.Time { return now }, NewID: core.NewID,
+	})
+	if err != nil {
+		t.Fatalf("templates service: %v", err)
+	}
+	f.skillS, err = skills.NewProposalService(skills.ProposalConfig{Repo: st, Now: func() time.Time { return now }, NewID: core.NewID})
+	if err != nil {
+		t.Fatalf("skills service: %v", err)
+	}
+	f.account["owner-a"] = f.seedAccount("owner-a", "codex")
+	f.account["owner-b"] = f.seedAccount("owner-b", "codex")
+	return f
+}
+
+func (f *fixture) seedAccount(owner, kind string) string {
+	f.t.Helper()
+	id := fmt.Sprintf("acct-%s-%s", owner, kind)
+	for len(id) < 26 {
+		id += "0"
+	}
+	a := core.ProviderAccount{ID: id, OwnerID: owner, Kind: kind, Label: "default", CreatedAt: f.now, UpdatedAt: f.now}
+	if err := f.st.InsertProviderAccount(context.Background(), a); err != nil {
+		f.t.Fatalf("seed account %s/%s: %v", owner, kind, err)
+	}
+	return id
+}
+
+func validManifest() templates.Manifest {
+	return templates.Manifest{
+		SchemaVersion: 1,
+		ID:            "planejar-meu-dia",
+		Title:         "Planejar meu dia",
+		Skills: []templates.SkillTemplate{{
+			Name: "Revisar PR", Description: "Fluxo de revisão",
+			BodyMD: "Rode os testes antes de revisar o diff.",
+		}},
+		Agents: []templates.AgentTemplate{{
+			Name:            "Planejador",
+			Role:            "assistente diário",
+			Instructions:    "Organize o dia da pessoa com prioridades e próximos passos.",
+			Models:          []templates.ModelTemplate{{ProviderKind: "codex", Model: "gpt-5"}},
+			ReasoningEffort: "medium",
+			RunOn:           "pc",
+			TokenLimitMonth: 100000,
+			ApprovalLevel:   "sensitive",
+			Skills:          []string{"Revisar PR"},
+			Routines: []templates.RoutineTemplate{{
+				Name: "Plano da manhã", Prompt: "Liste as prioridades do dia.",
+				TriggerKind: "cron", Schedule: "0 9 * * *", RunOn: "pc",
+			}},
+		}},
+	}
+}
+
+func TestImportCreatesPausedRoutineAndInactiveSkillAndIsIdempotent(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	plan, err := f.svc.Preview(ctx, "owner-b", validManifest())
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	if len(plan.Agents) != 1 || plan.Agents[0].Action != "create" || plan.Routines[0].Action != "create" || plan.Skills[0].Action != "create" {
+		t.Fatalf("plan = %+v", plan)
+	}
+	// Preview wrote nothing.
+	if list, _ := f.st.ListAgents(ctx, "owner-b"); len(list) != 0 {
+		t.Fatalf("preview wrote agents: %v", list)
+	}
+
+	res, err := f.svc.Import(ctx, "owner-b", validManifest())
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if res.CreatedAgents != 1 || res.CreatedRoutines != 1 || res.CreatedSkills != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+	// Routines arrive paused; skills arrive inactive.
+	routines, err := f.st.ListRoutines(ctx, "owner-b")
+	if err != nil || len(routines) != 1 {
+		t.Fatalf("routines: %v len=%d", err, len(routines))
+	}
+	if !routines[0].Paused {
+		t.Fatalf("imported routine must be paused: %+v", routines[0])
+	}
+	skList, err := f.st.ListSkills(ctx, "owner-b", "", "")
+	if err != nil || len(skList) != 1 || skList[0].Status != core.SkillInactive {
+		t.Fatalf("skills: %v %+v", err, skList)
+	}
+	agList, err := f.st.ListAgents(ctx, "owner-b")
+	if err != nil || len(agList) != 1 {
+		t.Fatalf("agents: %v len=%d", err, len(agList))
+	}
+	if agList[0].TokenLimitMonth != 100000 || len(agList[0].Providers) != 1 || agList[0].Providers[0].Model != "gpt-5" {
+		t.Fatalf("agent = %+v", agList[0])
+	}
+
+	// Importing the identical manifest again is idempotent: nothing new is written.
+	again, err := f.svc.Import(ctx, "owner-b", validManifest())
+	if err != nil {
+		t.Fatalf("second import: %v", err)
+	}
+	if again.CreatedAgents != 0 || again.CreatedRoutines != 0 || again.CreatedSkills != 0 || again.SkippedAgents != 1 {
+		t.Fatalf("second import = %+v", again)
+	}
+	if agList, _ := f.st.ListAgents(ctx, "owner-b"); len(agList) != 1 {
+		t.Fatalf("duplicate agent created: %d", len(agList))
+	}
+}
+
+func TestExportRoundTripOmitsPrivateFields(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	acct := f.account["owner-a"]
+	agSvc, err := agents.NewService(f.st, func() time.Time { return f.now }, core.NewID)
+	if err != nil {
+		t.Fatalf("agents service: %v", err)
+	}
+	view, err := agSvc.Create(ctx, "owner-a", core.Agent{
+		Name: "Meu Agente", Role: "papel", Instructions: "Instruções privadas do agente.",
+		TokenLimitMonth: 5000, Providers: []core.ProviderRef{{AccountID: acct, Model: "gpt-5"}},
+	})
+	if err != nil {
+		t.Fatalf("create agent: %v", err)
+	}
+	// a skill and a routine owned by owner-a
+	if _, _, err := f.skillS.Propose(ctx, "owner-a", skills.ProposeInput{
+		Name: "Skill local", BodyMD: "Instruções da skill local válidas para o teste.", Source: core.SkillSourceUser,
+	}); err != nil {
+		t.Fatalf("propose skill: %v", err)
+	}
+	if err := f.st.InsertRoutine(ctx, core.Routine{
+		ID: mustID(t, f.now), OwnerID: "owner-a", AgentID: view.ID, Name: "Rotina X", Prompt: "Faça algo.",
+		TriggerKind: core.TriggerCron, Schedule: "0 9 * * *", RunOn: core.RunOnPC, NotifyOn: core.NotifyFailure, NextRunAt: f.now,
+		CreatedAt: f.now, UpdatedAt: f.now,
+	}); err != nil {
+		t.Fatalf("insert routine: %v", err)
+	}
+
+	m, err := f.svc.Export(ctx, "owner-a", view.ID)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("exported manifest invalid: %v", err)
+	}
+	raw, _ := json.Marshal(m)
+	text := string(raw)
+	for _, secret := range []string{acct, view.ID, "owner-a", mustID(t, f.now)} {
+		if strings.Contains(text, secret) {
+			t.Fatalf("export leaked %q: %s", secret, text)
+		}
+	}
+	if strings.Contains(text, "default") {
+		t.Fatalf("export leaked account label: %s", text)
+	}
+	if len(m.Agents) != 1 || m.Agents[0].Name != "Meu Agente" || len(m.Agents[0].Models) != 1 || m.Agents[0].Models[0].ProviderKind != "codex" {
+		t.Fatalf("manifest = %+v", m)
+	}
+	if len(m.Agents[0].Routines) != 1 || m.Agents[0].Routines[0].QuietStart != nil {
+		t.Fatalf("routines = %+v", m.Agents[0].Routines)
+	}
+	// Round-trip into another owner creates the same configuration.
+	res, err := f.svc.Import(ctx, "owner-b", m)
+	if err != nil {
+		t.Fatalf("import round-trip: %v", err)
+	}
+	if res.CreatedAgents != 1 {
+		t.Fatalf("round-trip result = %+v", res)
+	}
+}
+
+func mustID(t *testing.T, at time.Time) string {
+	t.Helper()
+	id, err := core.NewID(at)
+	if err != nil {
+		t.Fatalf("id: %v", err)
+	}
+	return id
+}
+
+func TestValidateRefusesTraversalLinksScriptsSecretsAndSize(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*templates.Manifest)
+		want   error
+	}{
+		{"path traversal in name", func(m *templates.Manifest) { m.Agents[0].Name = "../evil" }, core.ErrInvalidInput},
+		{"path traversal in instructions", func(m *templates.Manifest) { m.Agents[0].Instructions = "Leia ../segredo" }, templates.ErrBlocked},
+		{"external link", func(m *templates.Manifest) { m.Agents[0].Instructions = "Veja https://example.com" }, templates.ErrBlocked},
+		{"script tag", func(m *templates.Manifest) { m.Agents[0].Instructions = "Use <script>alert(1)</script>" }, templates.ErrBlocked},
+		{"template injection", func(m *templates.Manifest) { m.Agents[0].Instructions = "Valor ${HOME}" }, templates.ErrBlocked},
+		{"shebang", func(m *templates.Manifest) { m.Skills[0].BodyMD = "#!/bin/sh\nrm -rf /" }, templates.ErrBlocked},
+		{"secret in instructions", func(m *templates.Manifest) { m.Agents[0].Instructions = "Use sk-abcdefghijklmnopqrstuvwxyz123456" }, core.ErrInvalidInput},
+		{"bad schema version", func(m *templates.Manifest) { m.SchemaVersion = 99 }, core.ErrInvalidInput},
+		{"empty agents", func(m *templates.Manifest) { m.Agents = nil }, core.ErrInvalidInput},
+		{"unknown skill ref", func(m *templates.Manifest) { m.Agents[0].Skills = []string{"Inexistente"} }, core.ErrInvalidInput},
+		{"invalid token limit", func(m *templates.Manifest) { m.Agents[0].TokenLimitMonth = 0 }, core.ErrInvalidInput},
+	}
+	for _, tc := range cases {
+		m := validManifest()
+		tc.mutate(&m)
+		err := m.Validate()
+		if err == nil || !errors.Is(err, tc.want) {
+			t.Fatalf("%s: err=%v, want %v", tc.name, err, tc.want)
+		}
+	}
+}
+
+func TestDecodeManifestRefusesUnknownFieldsMalformedAndOversized(t *testing.T) {
+	good, _ := json.Marshal(validManifest())
+	if _, err := templates.DecodeManifest(good); err != nil {
+		t.Fatalf("decode valid: %v", err)
+	}
+	if _, err := templates.DecodeManifest([]byte(`{"schema_version":1,"agents":[],"extra":true}`)); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("unknown field: err=%v", err)
+	}
+	if _, err := templates.DecodeManifest([]byte(`{"schema_version":1,`)); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("malformed: err=%v", err)
+	}
+	if _, err := templates.DecodeManifest([]byte(`{"schema_version":1,"agents":[]} trailing`)); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("trailing: err=%v", err)
+	}
+	huge := make([]byte, templates.MaxManifestBytes+1)
+	for i := range huge {
+		huge[i] = ' '
+	}
+	if _, err := templates.DecodeManifest(huge); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("oversized: err=%v", err)
+	}
+}
+
+func TestConflictRollsBackTheWholeImport(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	agSvc, err := agents.NewService(f.st, func() time.Time { return f.now }, core.NewID)
+	if err != nil {
+		t.Fatalf("agents service: %v", err)
+	}
+	acctID := f.account["owner-a"]
+	// Existing agent with the same name as the manifest, different instructions.
+	if _, err := agSvc.Create(ctx, "owner-a", core.Agent{
+		Name: "Planejador", Instructions: "Outras instruções completamente diferentes.",
+		TokenLimitMonth: 1000, Providers: []core.ProviderRef{{AccountID: acctID, Model: "gpt-5"}},
+	}); err != nil {
+		t.Fatalf("create existing agent: %v", err)
+	}
+	if _, err := f.svc.Import(ctx, "owner-a", validManifest()); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("import conflict: err=%v", err)
+	}
+	// Nothing from the manifest may have been written: no skill, no extra routine.
+	if list, _ := f.st.ListSkills(ctx, "owner-a", "", ""); len(list) != 0 {
+		t.Fatalf("conflict leaked skills: %+v", list)
+	}
+	if list, _ := f.st.ListRoutines(ctx, "owner-a"); len(list) != 0 {
+		t.Fatalf("conflict leaked routines: %+v", list)
+	}
+	if list, _ := f.st.ListAgents(ctx, "owner-a"); len(list) != 1 {
+		t.Fatalf("conflict wrote agents: %d", len(list))
+	}
+}

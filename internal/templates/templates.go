@@ -1,0 +1,653 @@
+// Portable agent/team templates (issue #218). A manifest is a versioned JSON
+// declarative document with an allowlist of fields: no credentials, history,
+// personal memory, private ids, local paths, grants, tokens or permissions.
+// Import validates the whole manifest first and writes everything in one
+// transaction with rollback; routines arrive paused and skills inactive.
+package templates
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"calango/internal/core"
+	"calango/internal/skills"
+)
+
+// MaxManifestBytes bounds an imported manifest; larger payloads are refused.
+const MaxManifestBytes = 256 * 1024
+
+// SchemaVersion is the only manifest version this build accepts.
+const SchemaVersion = 1
+
+// Limits on the number of entries in one manifest.
+const (
+	MaxAgents   = 8
+	MaxRoutines = 32
+	MaxSkills   = 32
+)
+
+// ErrBlocked marks content refused for security reasons (links, traversal, scripts).
+var ErrBlocked = errors.New("template content refused")
+
+// Manifest is one portable template: skills, agents and suggested routines.
+type Manifest struct {
+	SchemaVersion int             `json:"schema_version"`
+	ID            string          `json:"id,omitempty"`
+	Title         string          `json:"title,omitempty"`
+	Description   string          `json:"description,omitempty"`
+	Skills        []SkillTemplate `json:"skills,omitempty"`
+	Agents        []AgentTemplate `json:"agents"`
+}
+
+// SkillTemplate is a skill carried by the manifest. On import it becomes an
+// inactive skill (never executable until the person activates it).
+type SkillTemplate struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	BodyMD      string `json:"body_md"`
+}
+
+// AgentTemplate is an agent configuration. Models name a provider kind and a
+// model, never a private account id: the host binds the first account of the
+// owner for that kind.
+type AgentTemplate struct {
+	Name            string            `json:"name"`
+	Role            string            `json:"role,omitempty"`
+	Instructions    string            `json:"instructions"`
+	Models          []ModelTemplate   `json:"models"`
+	ReasoningEffort string            `json:"reasoning_effort,omitempty"`
+	RunOn           string            `json:"run_on,omitempty"`
+	TokenLimitMonth int64             `json:"token_limit_month"`
+	ApprovalLevel   string            `json:"approval_level,omitempty"`
+	Skills          []string          `json:"skills,omitempty"`
+	Routines        []RoutineTemplate `json:"routines,omitempty"`
+}
+
+// ModelTemplate names a capability: a provider kind and the model to request.
+type ModelTemplate struct {
+	ProviderKind string `json:"provider_kind"`
+	Model        string `json:"model"`
+}
+
+// RoutineTemplate is a suggested routine. Imported routines are always paused.
+type RoutineTemplate struct {
+	Name        string `json:"name"`
+	Prompt      string `json:"prompt"`
+	TriggerKind string `json:"trigger_kind"`
+	Schedule    string `json:"schedule"`
+	RunOn       string `json:"run_on,omitempty"`
+	QuietStart  *int   `json:"quiet_start,omitempty"`
+	QuietEnd    *int   `json:"quiet_end,omitempty"`
+	MaxRetries  int    `json:"max_retries,omitempty"`
+	NotifyOn    string `json:"notify_on,omitempty"`
+}
+
+// DecodeManifest parses a manifest strictly: unknown fields, trailing data and
+// oversized payloads are refused.
+func DecodeManifest(data []byte) (Manifest, error) {
+	if len(data) > MaxManifestBytes {
+		return Manifest{}, fmt.Errorf("%w: manifest exceeds %d bytes", core.ErrInvalidInput, MaxManifestBytes)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var m Manifest
+	if err := dec.Decode(&m); err != nil {
+		return Manifest{}, fmt.Errorf("%w: invalid manifest: %v", core.ErrInvalidInput, err)
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return Manifest{}, fmt.Errorf("%w: trailing data after manifest", core.ErrInvalidInput)
+	}
+	return m, nil
+}
+
+var safeToken = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._@+:/-]{0,99}$`)
+
+// Validate checks the manifest's shape, size and safety. It performs no I/O.
+func (m Manifest) Validate() error {
+	if m.SchemaVersion != SchemaVersion {
+		return fmt.Errorf("%w: unsupported schema_version %d", core.ErrInvalidInput, m.SchemaVersion)
+	}
+	if len(m.Agents) == 0 {
+		return fmt.Errorf("%w: manifest needs at least one agent", core.ErrInvalidInput)
+	}
+	if len(m.Agents) > MaxAgents {
+		return fmt.Errorf("%w: manifest has more than %d agents", core.ErrInvalidInput, MaxAgents)
+	}
+	if len(m.Skills) > MaxSkills {
+		return fmt.Errorf("%w: manifest has more than %d skills", core.ErrInvalidInput, MaxSkills)
+	}
+	seenSkill := map[string]bool{}
+	for i, sk := range m.Skills {
+		name := strings.TrimSpace(sk.Name)
+		if name == "" || !validLabel(name) {
+			return fmt.Errorf("%w: skills[%d].name is invalid", core.ErrInvalidInput, i)
+		}
+		key := strings.ToLower(name)
+		if seenSkill[key] {
+			return fmt.Errorf("%w: duplicate skill %q", core.ErrInvalidInput, name)
+		}
+		seenSkill[key] = true
+		body := strings.TrimSpace(sk.BodyMD)
+		if body == "" || utf8.RuneCountInString(body) > core.MaxSkillBodyChars {
+			return fmt.Errorf("%w: skills[%d].body_md is invalid", core.ErrInvalidInput, i)
+		}
+		if utf8.RuneCountInString(sk.Description) > core.MaxSkillDescChars {
+			return fmt.Errorf("%w: skills[%d].description exceeds %d characters", core.ErrInvalidInput, i, core.MaxSkillDescChars)
+		}
+		if err := checkSafeText("skills.body_md", sk.BodyMD); err != nil {
+			return err
+		}
+		if err := skills.CheckContent(name, sk.Description, sk.BodyMD); err != nil {
+			return fmt.Errorf("skills[%d]: %w", i, err)
+		}
+	}
+
+	totalRoutines := 0
+	seenAgent := map[string]bool{}
+	for i, a := range m.Agents {
+		name := strings.TrimSpace(a.Name)
+		if name == "" || !validLabel(name) {
+			return fmt.Errorf("%w: agents[%d].name is invalid", core.ErrInvalidInput, i)
+		}
+		key := strings.ToLower(name)
+		if seenAgent[key] {
+			return fmt.Errorf("%w: duplicate agent %q", core.ErrInvalidInput, name)
+		}
+		seenAgent[key] = true
+		if strings.TrimSpace(a.Instructions) == "" || utf8.RuneCountInString(a.Instructions) > 20000 {
+			return fmt.Errorf("%w: agents[%d].instructions is invalid", core.ErrInvalidInput, i)
+		}
+		if err := checkSafeText("agents.instructions", a.Instructions); err != nil {
+			return err
+		}
+		if err := skills.CheckContent(name, a.Role, a.Instructions); err != nil {
+			return fmt.Errorf("agents[%d]: %w", i, err)
+		}
+		if len(a.Models) == 0 || len(a.Models) > 8 {
+			return fmt.Errorf("%w: agents[%d].models needs 1 to 8 entries", core.ErrInvalidInput, i)
+		}
+		for j, mod := range a.Models {
+			if !validLabel(mod.ProviderKind) || strings.TrimSpace(mod.Model) == "" || len(mod.Model) > 100 || !safeToken.MatchString(mod.Model) {
+				return fmt.Errorf("%w: agents[%d].models[%d] is invalid", core.ErrInvalidInput, i, j)
+			}
+		}
+		if a.TokenLimitMonth <= 0 {
+			return fmt.Errorf("%w: agents[%d].token_limit_month must be positive", core.ErrInvalidInput, i)
+		}
+		switch core.ReasoningEffort(a.ReasoningEffort) {
+		case "", core.EffortLow, core.EffortMedium, core.EffortHigh, core.EffortMax:
+		default:
+			return fmt.Errorf("%w: agents[%d].reasoning_effort is invalid", core.ErrInvalidInput, i)
+		}
+		switch core.RunOn(a.RunOn) {
+		case "", core.RunOnPC, core.RunOnVPS, core.RunOnAuto:
+		default:
+			return fmt.Errorf("%w: agents[%d].run_on is invalid", core.ErrInvalidInput, i)
+		}
+		switch core.ApprovalLevel(a.ApprovalLevel) {
+		case "", core.ApprovalSensitive, core.ApprovalAlways, core.ApprovalTrusted:
+		default:
+			return fmt.Errorf("%w: agents[%d].approval_level is invalid", core.ErrInvalidInput, i)
+		}
+		for _, ref := range a.Skills {
+			if !seenSkill[strings.ToLower(strings.TrimSpace(ref))] {
+				return fmt.Errorf("%w: agents[%d] references unknown skill %q", core.ErrInvalidInput, i, ref)
+			}
+		}
+		if len(a.Routines) > MaxRoutines {
+			return fmt.Errorf("%w: agents[%d] has too many routines", core.ErrInvalidInput, i)
+		}
+		totalRoutines += len(a.Routines)
+		seenRoutine := map[string]bool{}
+		for j, r := range a.Routines {
+			if strings.TrimSpace(r.Name) == "" || !validLabel(strings.TrimSpace(r.Name)) {
+				return fmt.Errorf("%w: agents[%d].routines[%d].name is invalid", core.ErrInvalidInput, i, j)
+			}
+			rkey := strings.ToLower(strings.TrimSpace(r.Name))
+			if seenRoutine[rkey] {
+				return fmt.Errorf("%w: duplicate routine %q in agent %q", core.ErrInvalidInput, r.Name, a.Name)
+			}
+			seenRoutine[rkey] = true
+			if strings.TrimSpace(r.Prompt) == "" || utf8.RuneCountInString(r.Prompt) > 10000 {
+				return fmt.Errorf("%w: agents[%d].routines[%d].prompt is invalid", core.ErrInvalidInput, i, j)
+			}
+			if err := checkSafeText("routines.prompt", r.Prompt); err != nil {
+				return err
+			}
+			if err := skills.CheckContent(r.Name, "", r.Prompt); err != nil {
+				return fmt.Errorf("agents[%d].routines[%d]: %w", i, j, err)
+			}
+			if !validSchedule(strings.TrimSpace(r.Schedule)) {
+				return fmt.Errorf("%w: agents[%d].routines[%d].schedule is invalid", core.ErrInvalidInput, i, j)
+			}
+		}
+	}
+	if totalRoutines > MaxRoutines {
+		return fmt.Errorf("%w: manifest has more than %d routines", core.ErrInvalidInput, MaxRoutines)
+	}
+	return nil
+}
+
+var safeSchedule = regexp.MustCompile(`^[0-9A-Za-z*/,: -]{1,100}$`)
+
+// validSchedule accepts cron expressions and Go durations without traversal or links.
+func validSchedule(s string) bool {
+	return s != "" && !strings.Contains(s, "..") && !strings.Contains(s, "://") && safeSchedule.MatchString(s)
+}
+
+func validLabel(s string) bool {
+	if strings.Contains(s, "..") || strings.ContainsAny(s, `/\`) || strings.Contains(s, "://") {
+		return false
+	}
+	return safeToken.MatchString(s)
+}
+
+// checkSafeText refuses path traversal, external links, inline scripts and
+// control characters in template text.
+func checkSafeText(field, text string) error {
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "://") || strings.Contains(lower, "file:") {
+		return fmt.Errorf("%w: %s contains a link", ErrBlocked, field)
+	}
+	if strings.Contains(text, "..") {
+		return fmt.Errorf("%w: %s contains path traversal", ErrBlocked, field)
+	}
+	if strings.Contains(lower, "<script") || strings.Contains(lower, "javascript:") || strings.Contains(lower, "${") {
+		return fmt.Errorf("%w: %s contains a script", ErrBlocked, field)
+	}
+	if strings.HasPrefix(strings.TrimSpace(text), "#!") {
+		return fmt.Errorf("%w: %s starts with a shebang", ErrBlocked, field)
+	}
+	for _, r := range text {
+		if r < 0x20 && r != '\n' && r != '\r' && r != '\t' {
+			return fmt.Errorf("%w: %s contains control characters", ErrBlocked, field)
+		}
+	}
+	return nil
+}
+
+// Plan is the preview of an import: what would be created, skipped or collided.
+type Plan struct {
+	ManifestID string     `json:"manifest_id,omitempty"`
+	Agents     []PlanItem `json:"agents"`
+	Routines   []PlanItem `json:"routines"`
+	Skills     []PlanItem `json:"skills"`
+}
+
+// PlanItem describes one item of an import plan.
+type PlanItem struct {
+	Name   string `json:"name"`
+	Action string `json:"action"` // create, skip (identical exists)
+	Detail string `json:"detail,omitempty"`
+}
+
+// Result reports what an import wrote.
+type Result struct {
+	ManifestID      string   `json:"manifest_id,omitempty"`
+	CreatedAgents   int      `json:"created_agents"`
+	CreatedRoutines int      `json:"created_routines"`
+	CreatedSkills   int      `json:"created_skills"`
+	SkippedAgents   int      `json:"skipped_agents"`
+	SkippedRoutines int      `json:"skipped_routines"`
+	SkippedSkills   int      `json:"skipped_skills"`
+	AgentIDs        []string `json:"agent_ids,omitempty"`
+}
+
+// Repository is the persistence the service needs. *store.Store implements it.
+type Repository interface {
+	ListAgents(ctx context.Context, ownerID string) ([]core.Agent, error)
+	GetAgent(ctx context.Context, ownerID, id string) (core.Agent, error)
+	ListProviderAccounts(ctx context.Context, ownerID string) ([]core.ProviderAccount, error)
+	ListRoutines(ctx context.Context, ownerID string) ([]core.Routine, error)
+	ListSkills(ctx context.Context, ownerID string, status core.SkillStatus, scope core.SkillScope) ([]core.Skill, error)
+	InsertTemplate(ctx context.Context, ownerID string, agents []core.TemplateAgent, routines []core.Routine, skills []core.Skill) (core.InsertedTemplate, error)
+}
+
+// Config wires the template service.
+type Config struct {
+	Repo  Repository
+	Now   func() time.Time
+	NewID func(time.Time) (string, error)
+	Loc   *time.Location
+	Audit func(ctx context.Context, action, subject string, facts map[string]any) error
+}
+
+// Service exports, previews and imports templates.
+type Service struct {
+	repo  Repository
+	now   func() time.Time
+	newID func(time.Time) (string, error)
+	loc   *time.Location
+	audit func(ctx context.Context, action, subject string, facts map[string]any) error
+}
+
+// NewService validates its dependencies.
+func NewService(cfg Config) (*Service, error) {
+	if cfg.Repo == nil || cfg.Now == nil || cfg.NewID == nil {
+		return nil, errors.New("templates service needs a repository, clock and id generator")
+	}
+	loc := cfg.Loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	return &Service{repo: cfg.Repo, now: cfg.Now, newID: cfg.NewID, loc: loc, audit: cfg.Audit}, nil
+}
+
+// Export builds a manifest from the owner's agents (all, or the id given). It
+// copies only allowlisted fields: never account ids, grants, tokens or paths.
+func (s *Service) Export(ctx context.Context, ownerID, agentID string) (Manifest, error) {
+	allAgents, err := s.repo.ListAgents(ctx, ownerID)
+	if err != nil {
+		return Manifest{}, err
+	}
+	agents := allAgents
+	if agentID != "" {
+		filtered := make([]core.Agent, 0, 1)
+		for _, a := range allAgents {
+			if a.ID == agentID {
+				filtered = append(filtered, a)
+			}
+		}
+		if len(filtered) == 0 {
+			return Manifest{}, fmt.Errorf("%w: agent %s", core.ErrNotFound, agentID)
+		}
+		agents = filtered
+	}
+	routines, err := s.repo.ListRoutines(ctx, ownerID)
+	if err != nil {
+		return Manifest{}, err
+	}
+	bookSkills, err := s.repo.ListSkills(ctx, ownerID, "", "")
+	if err != nil {
+		return Manifest{}, err
+	}
+
+	m := Manifest{SchemaVersion: SchemaVersion, ID: "export", Title: "Calango template"}
+	usedSkillNames := map[string]bool{}
+	addSkill := func(sk core.Skill) {
+		key := strings.ToLower(sk.Name)
+		if usedSkillNames[key] {
+			return
+		}
+		usedSkillNames[key] = true
+		m.Skills = append(m.Skills, SkillTemplate{Name: sk.Name, Description: sk.Description, BodyMD: sk.BodyMD})
+	}
+	for _, sk := range bookSkills {
+		if sk.Status == core.SkillRejected || sk.Status == core.SkillExpired {
+			continue
+		}
+		if sk.Scope == core.SkillScopeAccount {
+			addSkill(sk)
+		}
+	}
+
+	agentIDs := make(map[string]bool, len(agents))
+	for _, a := range agents {
+		agentIDs[a.ID] = true
+		at := AgentTemplate{
+			Name: a.Name, Role: a.Role, Instructions: a.Instructions,
+			ReasoningEffort: string(a.ReasoningEffort), RunOn: string(a.RunOn),
+			TokenLimitMonth: a.TokenLimitMonth, ApprovalLevel: string(a.ApprovalLevel),
+		}
+		for _, p := range a.Providers {
+			at.Models = append(at.Models, ModelTemplate{ProviderKind: p.Kind, Model: p.Model})
+		}
+		for _, sk := range bookSkills {
+			if sk.Scope == core.SkillScopeAgent && sk.AgentID == a.ID && sk.Status != core.SkillRejected && sk.Status != core.SkillExpired {
+				at.Skills = append(at.Skills, sk.Name)
+				addSkill(sk)
+			}
+		}
+		for _, r := range routines {
+			if r.AgentID != a.ID {
+				continue
+			}
+			at.Routines = append(at.Routines, RoutineTemplate{
+				Name: r.Name, Prompt: r.Prompt, TriggerKind: string(r.TriggerKind), Schedule: r.Schedule,
+				RunOn: string(r.RunOn), QuietStart: r.QuietStart, QuietEnd: r.QuietEnd,
+				MaxRetries: r.MaxRetries, NotifyOn: string(r.NotifyOn),
+			})
+		}
+		m.Agents = append(m.Agents, at)
+	}
+	return m, nil
+}
+
+type existing struct {
+	agents   []core.Agent
+	routines []core.Routine
+	skills   []core.Skill
+}
+
+func (s *Service) load(ctx context.Context, ownerID string) (existing, error) {
+	agents, err := s.repo.ListAgents(ctx, ownerID)
+	if err != nil {
+		return existing{}, err
+	}
+	routines, err := s.repo.ListRoutines(ctx, ownerID)
+	if err != nil {
+		return existing{}, err
+	}
+	bookSkills, err := s.repo.ListSkills(ctx, ownerID, "", "")
+	if err != nil {
+		return existing{}, err
+	}
+	return existing{agents: agents, routines: routines, skills: bookSkills}, nil
+}
+
+// resolve validates the manifest and builds the domain objects without writing.
+func (s *Service) resolve(ctx context.Context, ownerID string, m Manifest, ex existing) ([]core.TemplateAgent, []core.Routine, []core.Skill, Plan, error) {
+	if err := m.Validate(); err != nil {
+		return nil, nil, nil, Plan{}, err
+	}
+	accounts, err := s.repo.ListProviderAccounts(ctx, ownerID)
+	if err != nil {
+		return nil, nil, nil, Plan{}, err
+	}
+	byKind := map[string]core.ProviderAccount{}
+	for _, a := range accounts {
+		if _, ok := byKind[a.Kind]; !ok {
+			byKind[a.Kind] = a
+		}
+	}
+	now := s.now().UTC()
+	plan := Plan{ManifestID: m.ID}
+	var tAgents []core.TemplateAgent
+	var routines []core.Routine
+	var newSkills []core.Skill
+
+	// Skills arrive inactive. Identical content already owned is skipped.
+	for i, st := range m.Skills {
+		hash := skills.ContentHash(st.Name, st.BodyMD)
+		skip := false
+		for _, es := range ex.skills {
+			if es.ContentHash == hash {
+				skip = true
+				break
+			}
+		}
+		name := strings.TrimSpace(st.Name)
+		if skip {
+			plan.Skills = append(plan.Skills, PlanItem{Name: name, Action: "skip", Detail: "identical content exists"})
+			continue
+		}
+		id, err := s.newID(now)
+		if err != nil {
+			return nil, nil, nil, Plan{}, fmt.Errorf("skill id: %w", err)
+		}
+		sk := core.Skill{
+			ID: id, OwnerID: ownerID, Scope: core.SkillScopeAccount,
+			Name: name, Description: strings.TrimSpace(st.Description), BodyMD: strings.TrimSpace(st.BodyMD),
+			Source: core.SkillSourceImport, Status: core.SkillInactive, Version: 1, ContentHash: hash,
+			CreatedAt: now, UpdatedAt: now,
+		}
+		if err := sk.Validate(); err != nil {
+			return nil, nil, nil, Plan{}, fmt.Errorf("skills[%d]: %w", i, err)
+		}
+		newSkills = append(newSkills, sk)
+		plan.Skills = append(plan.Skills, PlanItem{Name: name, Action: "create", Detail: "inactive"})
+	}
+
+	for i, at := range m.Agents {
+		refs := make([]core.ProviderRef, 0, len(at.Models))
+		for j, mod := range at.Models {
+			acc, ok := byKind[mod.ProviderKind]
+			if !ok {
+				return nil, nil, nil, Plan{}, fmt.Errorf("%w: agents[%d].models[%d]: no account for provider kind %q", core.ErrInvalidInput, i, j, mod.ProviderKind)
+			}
+			refs = append(refs, core.ProviderRef{AccountID: acc.ID, Kind: acc.Kind, Label: acc.Label, Model: mod.Model})
+		}
+		a := core.Agent{
+			OwnerID: ownerID, Name: strings.TrimSpace(at.Name), Role: at.Role, Instructions: at.Instructions,
+			Providers: refs, ReasoningEffort: core.ReasoningEffort(at.ReasoningEffort),
+			RunOn: core.RunOn(at.RunOn), TokenLimitMonth: at.TokenLimitMonth, ApprovalLevel: core.ApprovalLevel(at.ApprovalLevel),
+		}
+		a.Normalize()
+		if err := a.Validate(); err != nil {
+			return nil, nil, nil, Plan{}, fmt.Errorf("agents[%d]: %w", i, err)
+		}
+		create := true
+		for _, ea := range ex.agents {
+			if !strings.EqualFold(ea.Name, a.Name) {
+				continue
+			}
+			if !sameAgentConfig(ea, a) {
+				return nil, nil, nil, Plan{}, fmt.Errorf("%w: agent %q already exists with different configuration", core.ErrConflict, a.Name)
+			}
+			create = false
+			a.ID = ea.ID
+			a.CreatedAt, a.UpdatedAt = ea.CreatedAt, ea.UpdatedAt
+			plan.Agents = append(plan.Agents, PlanItem{Name: a.Name, Action: "skip", Detail: "identical agent exists"})
+			break
+		}
+		if create {
+			id, err := s.newID(now)
+			if err != nil {
+				return nil, nil, nil, Plan{}, fmt.Errorf("agent id: %w", err)
+			}
+			a.ID = id
+			a.CreatedAt, a.UpdatedAt = now, now
+			plan.Agents = append(plan.Agents, PlanItem{Name: a.Name, Action: "create"})
+		}
+		tAgents = append(tAgents, core.TemplateAgent{Agent: a, Create: create})
+
+		for j, rt := range at.Routines {
+			rf := core.Routine{
+				OwnerID: ownerID, AgentID: a.ID, Name: strings.TrimSpace(rt.Name), Prompt: rt.Prompt,
+				TriggerKind: core.TriggerKind(rt.TriggerKind), Schedule: rt.Schedule, RunOn: core.RunOn(rt.RunOn),
+				QuietStart: rt.QuietStart, QuietEnd: rt.QuietEnd, MaxRetries: rt.MaxRetries,
+				NotifyOn: core.NotifyOn(rt.NotifyOn), Paused: true,
+			}
+			rf.Normalize()
+			rf.CreatedAt, rf.UpdatedAt = now, now
+			dup := false
+			for _, er := range ex.routines {
+				if er.OwnerID == ownerID && er.AgentID == a.ID && strings.EqualFold(er.Name, rf.Name) {
+					dup = true
+					break
+				}
+			}
+			if dup {
+				plan.Routines = append(plan.Routines, PlanItem{Name: rf.Name, Action: "skip", Detail: "routine exists"})
+				continue
+			}
+			if err := rf.Validate(s.loc); err != nil {
+				return nil, nil, nil, Plan{}, fmt.Errorf("agents[%d].routines[%d]: %w", i, j, err)
+			}
+			next, err := rf.NextAfter(now, s.loc)
+			if err != nil {
+				return nil, nil, nil, Plan{}, fmt.Errorf("agents[%d].routines[%d]: %w", i, j, err)
+			}
+			rf.ID, err = s.newID(now)
+			if err != nil {
+				return nil, nil, nil, Plan{}, fmt.Errorf("routine id: %w", err)
+			}
+			rf.NextRunAt = next
+			routines = append(routines, rf)
+			plan.Routines = append(plan.Routines, PlanItem{Name: rf.Name, Action: "create", Detail: "paused"})
+		}
+	}
+	return tAgents, routines, newSkills, plan, nil
+}
+
+func sameAgentConfig(ex, a core.Agent) bool {
+	if ex.Role != a.Role || ex.Instructions != a.Instructions || ex.TokenLimitMonth != a.TokenLimitMonth ||
+		ex.RunOn != a.RunOn || ex.ApprovalLevel != a.ApprovalLevel || ex.ReasoningEffort != a.ReasoningEffort {
+		return false
+	}
+	if len(ex.Providers) != len(a.Providers) {
+		return false
+	}
+	for i := range ex.Providers {
+		if ex.Providers[i].Kind != a.Providers[i].Kind || ex.Providers[i].Model != a.Providers[i].Model {
+			return false
+		}
+	}
+	return true
+}
+
+// Preview validates and resolves the manifest without writing anything.
+func (s *Service) Preview(ctx context.Context, ownerID string, m Manifest) (Plan, error) {
+	ex, err := s.load(ctx, ownerID)
+	if err != nil {
+		return Plan{}, err
+	}
+	_, _, _, plan, err := s.resolve(ctx, ownerID, m, ex)
+	return plan, err
+}
+
+// Import validates and writes the manifest in one transaction. Everything
+// arrives paused/inactive; nothing starts executing. Importing an already
+// present identical agent is idempotent (skipped); a different one conflicts.
+func (s *Service) Import(ctx context.Context, ownerID string, m Manifest) (Result, error) {
+	ex, err := s.load(ctx, ownerID)
+	if err != nil {
+		return Result{}, err
+	}
+	tAgents, routines, newSkills, plan, err := s.resolve(ctx, ownerID, m, ex)
+	if err != nil {
+		return Result{}, err
+	}
+	result := Result{ManifestID: m.ID}
+	for _, ta := range tAgents {
+		if ta.Create {
+			result.CreatedAgents++
+			result.AgentIDs = append(result.AgentIDs, ta.Agent.ID)
+		} else {
+			result.SkippedAgents++
+		}
+	}
+	inserted, err := s.repo.InsertTemplate(ctx, ownerID, tAgents, routines, newSkills)
+	if err != nil {
+		return Result{}, err
+	}
+	result.CreatedRoutines = inserted.CreatedRoutines
+	result.CreatedSkills = inserted.CreatedSkills
+	for _, p := range plan.Routines {
+		if p.Action == "skip" {
+			result.SkippedRoutines++
+		}
+	}
+	for _, p := range plan.Skills {
+		if p.Action == "skip" {
+			result.SkippedSkills++
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if s.audit != nil {
+		_ = s.audit(ctx, "template.imported", "template:"+m.ID, map[string]any{
+			"agents": result.CreatedAgents, "routines": result.CreatedRoutines, "skills": result.CreatedSkills,
+		})
+	}
+	return result, nil
+}
