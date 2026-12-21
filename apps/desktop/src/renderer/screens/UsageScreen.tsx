@@ -18,9 +18,16 @@ const GROUP_KEY: Record<GroupBy, MessageKey> = {
 };
 
 // Dates from <input type="date"> are local days; the API takes RFC 3339 instants.
-// from is inclusive and to is exclusive, as documented in openapi.yaml.
-function dayStart(day: string): string | undefined {
-  return day === '' ? undefined : new Date(`${day}T00:00:00`).toISOString();
+// Keep the selected end day inclusive in the UI while the API uses an exclusive end.
+function dayStart(day: string, nextDay = false): string | undefined {
+  if (day === '') return undefined;
+  const localMidnight = new Date(`${day}T00:00:00`);
+  if (nextDay) {
+    // Move by a civil day, not 24 hours, so DST does not shift the cutoff.
+    localMidnight.setDate(localMidnight.getDate() + 1);
+    localMidnight.setHours(0, 0, 0, 0);
+  }
+  return localMidnight.toISOString();
 }
 
 function formatCost(micros: number): string {
@@ -32,7 +39,10 @@ export function UsageScreen({ client, t }: ScreenProps) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
 
-  const query = useMemo<UsageQuery>(() => ({ groupBy, from: dayStart(from), to: dayStart(to) }), [groupBy, from, to]);
+  const query = useMemo<UsageQuery>(
+    () => ({ groupBy, from: dayStart(from), to: dayStart(to, true) }),
+    [groupBy, from, to],
+  );
   const load = useCallback(() => client.getUsage(query), [client, query]);
   const { data, error } = usePoll(load, 15_000);
   const rows = data ?? [];
