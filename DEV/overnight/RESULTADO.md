@@ -99,3 +99,26 @@ Checkpoint autoritativo: `/home/desenvolvedor/calango-night/.overnight/checkpoin
 - **Verificação no head e73506c:** `run.sh verify` — sdk-1.23/1.25/1.26, sdk-race, sdk-react, pin, quality, harness, e2e todos exit 0; `race` do Calango falhou uma vez em `TestPTYNeedsWriteScope` com `fork/exec /bin/sh: operation not permitted` (ambiente, não race); isolado passa e o race completo repetido (`go test -race -count=1 ./...`) passou 29 pacotes exit 0. `run.sh package` — smoke, package, checksums, upgrade exit 0 (`.overnight/run-PhausFMb/`). E2E web 2/2 após instalar o Chromium 1254 do Playwright via `playwright install` (cache tinha sido limpo; setup.sh prevê o passo).
 - **Pacote do head final:** `.overnight/entrega/e73506c3d0463fcc7b927b7ce9beed2139a6beff/` — deb `c672d3997384b054bb4e49c75bc97919ad005389d5914a83be822ba496026b94`, AppImage `7c3f43188ddd1f80f681d6acddbec765e619c7273c24fddddf190e14b989cec2`, `SHA256SUMS` confere, `results.tsv` 4/4.
 - **Pendente (não é código):** Orca/leitor de tela real, revisão visual/Figma (#175), piloto #188 (5 pessoas × 7 dias), homologação AppImage nativa e validação pessoal de Kiver; PR340 (#60, outra sessão) falha só em formatação — fora desta branch.
+
+### Roteiro exato de homologação do pacote final (head e73506c)
+
+Instaladores já verificados em `/home/desenvolvedor/calango-night/.overnight/entrega/e73506c3d0463fcc7b927b7ce9beed2139a6beff/`:
+
+```
+cd /home/desenvolvedor/calango-night/.overnight/entrega/e73506c3d0463fcc7b927b7ce9beed2139a6beff
+sha256sum -c SHA256SUMS
+sudo apt install ./Calango-0.1.0-linux-amd64.deb
+```
+
+Abrir o Calango pelo menu; conferir que o daemon sobe e a janela fica utilizável. Para abrir pelo terminal com o fonte local (desenvolvimento, `PATH` com Node/Go do laboratório):
+
+```
+cd /home/desenvolvedor/calango-night/calango
+export PATH="/home/desenvolvedor/calango-night/.overnight/tools/node/bin:/home/desenvolvedor/calango-night/.overnight/tools/1.26/go/bin:$PATH"
+export GOWORK=off GOTOOLCHAIN=local
+npm run desktop:build && npm run desktop:start
+```
+
+Endereço Web confirmado no código e nos testes: `http://127.0.0.1:7317/web/` (o daemon sobe em `127.0.0.1:7317` por padrão; `CALANGO_ADDR` só aceita loopback). Pareamento: com o desktop aberto, **Dispositivos → gerar código**, abrir `http://127.0.0.1:7317/web/` no Chromium e informar o código. Não iniciar segundo daemon no mesmo perfil/porta; parar com o fechamento da janela (o app encerra o daemon próprio) e não colar tokens em ferramentas externas.
+
+Roteiro de 5 minutos: Configurações → Aparência → Idioma → *Português (Brasil)* (troca imediata, permanece após recarregar); tema escuro/solar; Agentes (criar agente e conta sintética); Conversas (enviar mensagem, ver streaming e cancelar); Aprovações (aprovar/negar); Rotinas (criar, pausar, retomar); Uso (De/Até, agrupar); Auditoria, Dispositivos, Skills; Terminal e Navegador; zoom 200% e foco por Tab. Com fixtures falsas o provider simulado responde; conta real exige credencial dedicada e autorização (não feita nesta missão).
