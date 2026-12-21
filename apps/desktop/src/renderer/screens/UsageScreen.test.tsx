@@ -69,6 +69,36 @@ describe('UsageScreen', () => {
     );
   });
 
+  it.each([
+    ['2026-11-30', '2026-12-01'],
+    ['2026-12-31', '2027-01-01'],
+    // In America/New_York, these spring and fall days span 23 and 25 hours.
+    ['2026-03-08', '2026-03-09'],
+    ['2026-11-01', '2026-11-02'],
+  ])('inclui todo o dia %s quando De e Até são iguais', async (day, nextDay) => {
+    const user = userEvent.setup();
+    const client = fakeClient({ getUsage: async () => [] });
+    render(<UsageScreen client={client} t={t} />);
+    await screen.findByText(t('usageEmpty'));
+
+    await user.type(screen.getByLabelText(t('usageFrom')), day);
+    const end = screen.getByLabelText(t('usageTo'));
+    await user.type(end, day);
+    const from = new Date(`${day}T00:00:00`).toISOString();
+    await waitFor(() =>
+      expect(client.getUsage).toHaveBeenLastCalledWith({
+        groupBy: 'agent',
+        from,
+        to: new Date(`${nextDay}T00:00:00`).toISOString(),
+      }),
+    );
+
+    await user.clear(end);
+    await waitFor(() =>
+      expect(client.getUsage).toHaveBeenLastCalledWith({ groupBy: 'agent', from, to: undefined }),
+    );
+  });
+
   it('mostra o erro de carregamento', async () => {
     render(
       <UsageScreen client={fakeClient({ getUsage: async () => Promise.reject(new Error('sem ledger')) })} t={t} />,
