@@ -351,3 +351,9 @@
 - Revisão encontrou mutação da origem normal do pacote sob interrupção. SIGTERM reproduziu mudança do hash; teste corrigido para daemon e configuração completos temporários. Interrupção posterior preservou o hash original. Falha intermediária13/14 revelou concatenação de recursos herdados pelo builder; substituição explícita do array no YAML carregado restabeleceu14/14 sem enfraquecer assertions.
 - Quality completo e Go-race30pacotes passaram antes desse último ajuste exclusivo do fixture;14/14 foi executado depois dele. Gate final limpo, pacotes atuais e publicação Calango ainda precisam evidência própria. Inventário corrente117itens em `overnight/STATUS.md`; checkpoint privado mantém falhas e próximos passos.
 
+
+## 2026-12-21 — Retomada #46/#47 (PR #344) e PRs derivados
+
+- PR #344 ampliado com a descoberta de primeiro uso (`GET /v1/discovery`, `internal/privacy/discovery.go`, teste de não-exposição): disponibilidade e contagens de nó/provedores/vault/conectores/agentes, sem segredos, prompts, resultados ou caminhos brutos. OpenAPI e SDKs TS/Dart regenerados; `go test ./internal/privacy ./internal/api`, `go test ./...` e `npm run contracts:check` verdes.
+- PR #346 (branch que partia da linha overnight inteira) fechado como superseded; branch remota removida. A dependência é o próprio #344 (cria `internal/privacy` e o handler).
+- PRs irmãos abertos para develop: #343 (matriz de eventos #61), #345 (E2E recuperação de aprovação pendente #54, 13/13 no desktop). Pendências restantes são aceite físico, execução real autorizada, decisões de produto/jurídico e promoção humana.
