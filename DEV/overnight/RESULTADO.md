@@ -126,3 +126,9 @@ Roteiro de 5 minutos: Configurações → Aparência → Idioma → *Português 
 - **Verify final limpo (21/12, head 4e71d70 docs / código e73506c):** `scripts/overnight/run.sh verify` em `.overnight/.overnight/run-1mr5zS8m/` — 10/10 estágios exit 0 (sdk-1.23, sdk-1.25, sdk-1.26, sdk-race, sdk-react, pin, quality, race, harness, e2e), árvores limpas. Cópia em `.overnight/entrega/e73506c3d0463fcc7b927b7ce9beed2139a6beff/run-verify-clean/`.
 
 - **Duas repetições frias E2E no head final (21/12, `npm run desktop:e2e -- --retries=0`):** 32/32 em 5.0 min e 32/32 em 5.1 min, zero retries/skips; logs em `.overnight/entrega/e73506c3d0463fcc7b927b7ce9beed2139a6beff/cold-e2e/`.
+
+## Ciclo de fechamento issue por issue — 21/12 (continuação)
+
+- **#61 — implementada (PR #343 `feat/61-audit-event-matrix`)**: eventos de auditoria para agente (criar/alterar/remover), conta de provedor, memória, rotina e rotação de token; `AppendAudit` na `api.AuditLedger`; matriz completa em `DEV/AUDITORIA_EVENTOS.md`; testes `TestAdminActionsAppendAuditEvents` e `TestAdminAuditDoesNotLeakSecrets`. `go test ./...` verde.
+- **#46 — recorte de exportação (PR #344 `feat/46-privacy-export`)**: `GET /v1/privacy/export` JSON versionado com manifesto e contagens; sem digest de token, sem envelope do cofre, sem valor de segredo; `no-store` + attachment; pacote `internal/privacy` com testes unitários e de API. Exclusão/retenção seguem pendentes de aprovação do PO.
+- Ambos abertos para `develop`; nenhum merge feito sem revisão verde.
