@@ -26,6 +26,7 @@ import (
 	"calango/internal/maestro"
 	"calango/internal/mcpgw"
 	"calango/internal/memory"
+	"calango/internal/privacy"
 	"calango/internal/providers"
 	"calango/internal/pty"
 	"calango/internal/routines"
@@ -133,6 +134,10 @@ func main() {
 	memorySvc, err := memory.NewService(database, time.Now, core.NewID)
 	if err != nil {
 		log.Fatalf("memory service: %v", err)
+	}
+	privacySvc, err := privacy.NewService(database, time.Now)
+	if err != nil {
+		log.Fatalf("privacy service: %v", err)
 	}
 	go memorySvc.RunPurge(ctx, func(removed int64, err error) {
 		if err != nil {
@@ -373,6 +378,7 @@ func main() {
 		Usage:          usageSvc,
 		Vault:          secrets,
 		Audit:          database,
+		Privacy:        privacySvc,
 		Conversations:  convSvc,
 		Events:         hub,
 		Routines:       routinesSvc,
