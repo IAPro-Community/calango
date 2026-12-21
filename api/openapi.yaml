@@ -1083,6 +1083,90 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/RoutineOccurrence" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/skills:
+    get:
+      operationId: listSkills
+      tags: [skills]
+      summary: List proposed and approved skills
+      description: "Skills proposed by an agent or the person and approved before use (issue #124). Only active skills are eligible for runs. Imported Claude Code/Codex skills stay under /v1/skill-imports."
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [proposed, active, inactive, rejected, expired] }
+        - name: scope
+          in: query
+          schema: { type: string, enum: [account, agent] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Skill" }
+    post:
+      operationId: proposeSkill
+      tags: [skills]
+      summary: Propose a skill
+      description: "Creates a proposed skill (source agent or user). Identical content is deduplicated and returns 200 with the existing skill. Content carrying secrets or instruction-override attempts is refused with 400."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SkillInput" }
+      responses:
+        "200":
+          description: An equivalent skill already exists
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Skill" }
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Skill" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/skills/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getSkill
+      tags: [skills]
+      summary: Read one skill
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Skill" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: reviewSkill
+      tags: [skills]
+      summary: Edit or review a skill
+      description: "Edits bump the version and re-run the safety checks. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills cannot be approved."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SkillPatch" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Skill" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteSkill
+      tags: [skills]
+      summary: Delete a skill (logical)
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/memories:
     get:
       operationId: listMemories
@@ -1884,6 +1968,40 @@ components:
         next_attempt_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    Skill:
+      type: object
+      required: [id, scope, name, description, body_md, source, status, version, created_at, updated_at]
+      properties:
+        id: { type: string }
+        scope: { type: string, enum: [account, agent] }
+        scope_id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        body_md: { type: string }
+        source: { type: string, enum: [user, agent, import] }
+        status: { type: string, enum: [proposed, active, inactive, rejected, expired] }
+        version: { type: integer }
+        approved_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SkillInput:
+      type: object
+      required: [name, body_md]
+      properties:
+        scope: { type: string, enum: [account, agent] }
+        scope_id: { type: string }
+        name: { type: string, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+        body_md: { type: string, maxLength: 20000 }
+        source: { type: string, enum: [user, agent, import] }
+    SkillPatch:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        body_md: { type: string }
+        action: { type: string, enum: [approve, reject, deactivate] }
     Memory:
       type: object
       required: [id, scope, kind, text]

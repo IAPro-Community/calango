@@ -968,6 +968,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List proposed and approved skills
+         * @description Skills proposed by an agent or the person and approved before use (issue #124). Only active skills are eligible for runs. Imported Claude Code/Codex skills stay under /v1/skill-imports.
+         */
+        get: operations["listSkills"];
+        put?: never;
+        /**
+         * Propose a skill
+         * @description Creates a proposed skill (source agent or user). Identical content is deduplicated and returns 200 with the existing skill. Content carrying secrets or instruction-override attempts is refused with 400.
+         */
+        post: operations["proposeSkill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/skills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Read one skill */
+        get: operations["getSkill"];
+        put?: never;
+        post?: never;
+        /** Delete a skill (logical) */
+        delete: operations["deleteSkill"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit or review a skill
+         * @description Edits bump the version and re-run the safety checks. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills cannot be approved.
+         */
+        patch: operations["reviewSkill"];
+        trace?: never;
+    };
     "/v1/memories": {
         parameters: {
             query?: never;
@@ -1679,6 +1727,45 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        Skill: {
+            id: string;
+            /** @enum {string} */
+            scope: "account" | "agent";
+            scope_id?: string;
+            name: string;
+            description: string;
+            body_md: string;
+            /** @enum {string} */
+            source: "user" | "agent" | "import";
+            /** @enum {string} */
+            status: "proposed" | "active" | "inactive" | "rejected" | "expired";
+            version: number;
+            /** Format: date-time */
+            approved_at?: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SkillInput: {
+            /** @enum {string} */
+            scope?: "account" | "agent";
+            scope_id?: string;
+            name: string;
+            description?: string;
+            body_md: string;
+            /** @enum {string} */
+            source?: "user" | "agent" | "import";
+        };
+        SkillPatch: {
+            name?: string;
+            description?: string;
+            body_md?: string;
+            /** @enum {string} */
+            action?: "approve" | "reject" | "deactivate";
         };
         Memory: {
             id: string;
@@ -3342,6 +3429,137 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+        };
+    };
+    listSkills: {
+        parameters: {
+            query?: {
+                status?: "proposed" | "active" | "inactive" | "rejected" | "expired";
+                scope?: "account" | "agent";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"][];
+                };
+            };
+        };
+    };
+    proposeSkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillInput"];
+            };
+        };
+        responses: {
+            /** @description An equivalent skill already exists */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getSkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteSkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    reviewSkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     listMemories: {

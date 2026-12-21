@@ -686,8 +686,64 @@ final class CalangoClient {
     return (response as List<Object?>).map((e) => RoutineOccurrence.fromJson(e as Map<String, Object?>)).toList();
   }
 
+  /// List proposed and approved skills
+  ///
+  /// Skills proposed by an agent or the person and approved before use (issue #124). Only active skills are eligible for runs. Imported Claude Code/Codex skills stay under /v1/skill-imports.
+  Future<List<Skill>> listSkills({SkillStatus? status, ListSkillsScope? scope}) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/skills',
+      query: <String, String?>{
+        'status': status?.value,
+        'scope': scope?.value,
+      },
+    );
+    return (response as List<Object?>).map((e) => Skill.fromJson(e as Map<String, Object?>)).toList();
+  }
+
+  /// Propose a skill
+  ///
+  /// Creates a proposed skill (source agent or user). Identical content is deduplicated and returns 200 with the existing skill. Content carrying secrets or instruction-override attempts is refused with 400.
+  Future<Skill> proposeSkill(SkillInput body) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/skills',
+      body: body.toJson(),
+    );
+    return Skill.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Read one skill
+  Future<Skill> getSkill(String id) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/skills/${Uri.encodeComponent(id)}',
+    );
+    return Skill.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Edit or review a skill
+  ///
+  /// Edits bump the version and re-run the safety checks. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills cannot be approved.
+  Future<Skill> reviewSkill(String id, SkillPatch body) async {
+    final response = await _transport.sendJson(
+      'PATCH',
+      '/v1/skills/${Uri.encodeComponent(id)}',
+      body: body.toJson(),
+    );
+    return Skill.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Delete a skill (logical)
+  Future<void> deleteSkill(String id) async {
+    await _transport.sendJson(
+      'DELETE',
+      '/v1/skills/${Uri.encodeComponent(id)}',
+    );
+  }
+
   /// List memories
-  Future<List<Memory>> listMemories({MemoryScope? scope, String? scopeId}) async {
+  Future<List<Memory>> listMemories({ListMemoriesScope? scope, String? scopeId}) async {
     final response = await _transport.sendJson(
       'GET',
       '/v1/memories',
