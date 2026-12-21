@@ -1,0 +1,38 @@
+name: "Diagnóstico macOS Keychain (#55)"
+on:
+  push:
+    branches: [test/55-macos-native-keyring-diagnostic]
+permissions:
+  contents: read
+jobs:
+  isolated-macos-keyring:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Verificar ambiente descartável
+        shell: bash
+        env:
+          REPO_PRIVATE_JSON: '${{ toJSON(github.event.repository.private) }}'
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REPOSITORY" != "IAPro-Community/calango" || "$REPO_PRIVATE_JSON" != "false" ||
+                "$RUNNER_ENVIRONMENT" != "github-hosted" || "$RUNNER_OS" != "macOS" ]]; then
+            echo "Origem pública e runner padrão macOS GitHub-hosted são obrigatórios."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Exigir round-trip nativo com limpeza
+        shell: bash
+        env:
+          CALANGO_TEST_OS_KEYRING: '1'
+        run: |
+          set -euo pipefail
+          go test -json -count=1 -timeout=2m -run '^TestNativeKeyringRoundTrip$' ./internal/vault |
+            python3 -c 'import json, sys; from collections import Counter; c = Counter(o["Action"] for o in map(json.loads, sys.stdin) if o.get("Test") == "TestNativeKeyringRoundTrip"); sys.exit(0 if c["run"] == c["pass"] == 1 and c["skip"] == c["fail"] == 0 else "Round-trip nativo não comprovado.")'
+          echo 'PASS: macOS Keychain created, reloaded and deleted isolated test credential.'
