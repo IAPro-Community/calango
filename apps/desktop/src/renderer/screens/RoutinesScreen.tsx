@@ -25,7 +25,7 @@ export function RoutinesScreen({ client, t }: ScreenProps) {
   }
 
   return (
-    <section className="flex flex-col gap-md">
+    <section className="flex flex-col gap-md" aria-busy={data === null && error === null}>
       <PageHeader title={t('navRoutines')} />
       {error && (
         <p className="error" role="alert">

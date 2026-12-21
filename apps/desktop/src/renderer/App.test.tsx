@@ -64,7 +64,10 @@ describe('App', () => {
 
     const agents = screen.getByRole('button', { name: en('navAgents') });
     expect(agents).toHaveAttribute('aria-current', 'page');
-    // The menu follows the Figma sidebar: conversations come first.
+    // O primeiro Tab cai no link de pular para o conteúdo; o seguinte entra no menu, que
+    // segue a Figma sidebar: conversas primeiro.
+    await user.tab();
+    expect(screen.getByRole('link', { name: en('webSkipToContent') })).toHaveFocus();
     await user.tab();
     const conversations = screen.getByRole('button', { name: en('navConversations') });
     expect(conversations).toHaveFocus();
