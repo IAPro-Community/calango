@@ -1167,6 +1167,70 @@ paths:
       responses:
         "204": { description: Deleted }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/templates/export:
+    get:
+      operationId: exportTemplate
+      tags: [templates]
+      summary: Export agents as a portable template
+      description: "Builds a versioned JSON manifest from the owner's agents (all, or agent_id). Only allowlisted fields are exported: no credentials, history, memory, ids, paths, grants or tokens."
+      parameters:
+        - name: agent_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: The manifest.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TemplateManifest" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/templates/preview:
+    post:
+      operationId: previewTemplate
+      tags: [templates]
+      summary: Preview a template import without writing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TemplateManifest" }
+      responses:
+        "200":
+          description: Import plan.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TemplatePlan" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/templates/import:
+    post:
+      operationId: importTemplate
+      tags: [templates]
+      summary: Import a template (requires confirm=true)
+      description: "Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true. Identical existing items are skipped; a differently configured agent with the same name conflicts."
+      parameters:
+        - name: confirm
+          in: query
+          required: true
+          schema: { type: string, enum: ["true", "1"] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TemplateManifest" }
+      responses:
+        "200":
+          description: Idempotent import (nothing new)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TemplateResult" }
+        "201":
+          description: Imported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TemplateResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/memories:
     get:
       operationId: listMemories
@@ -1915,6 +1979,91 @@ components:
         description: { type: string }
         body_md: { type: string }
         action: { type: string, enum: [approve, reject, deactivate] }
+    TemplateManifest:
+      type: object
+      required: [schema_version, agents]
+      properties:
+        schema_version: { type: integer }
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        skills:
+          type: array
+          items: { $ref: "#/components/schemas/TemplateSkill" }
+        agents:
+          type: array
+          items: { $ref: "#/components/schemas/TemplateAgent" }
+    TemplateSkill:
+      type: object
+      required: [name, body_md]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        body_md: { type: string }
+    TemplateAgent:
+      type: object
+      required: [name, instructions, models, token_limit_month]
+      properties:
+        name: { type: string }
+        role: { type: string }
+        instructions: { type: string }
+        models:
+          type: array
+          items: { $ref: "#/components/schemas/TemplateModel" }
+        reasoning_effort: { type: string, enum: [low, medium, high, max] }
+        run_on: { type: string, enum: [pc, vps, auto] }
+        token_limit_month: { type: integer }
+        approval_level: { type: string, enum: [always, sensitive, trusted] }
+        skills: { type: array, items: { type: string } }
+        routines:
+          type: array
+          items: { $ref: "#/components/schemas/TemplateRoutine" }
+    TemplateModel:
+      type: object
+      required: [provider_kind, model]
+      properties:
+        provider_kind: { type: string }
+        model: { type: string }
+    TemplateRoutine:
+      type: object
+      required: [name, prompt, trigger_kind, schedule]
+      properties:
+        name: { type: string }
+        prompt: { type: string }
+        trigger_kind: { type: string, enum: [cron, interval] }
+        schedule: { type: string }
+        run_on: { type: string, enum: [pc, vps, auto] }
+        quiet_start: { type: integer }
+        quiet_end: { type: integer }
+        max_retries: { type: integer }
+        notify_on: { type: string, enum: [always, news, failure] }
+    TemplatePlanItem:
+      type: object
+      required: [name, action]
+      properties:
+        name: { type: string }
+        action: { type: string, enum: [create, skip] }
+        detail: { type: string }
+    TemplatePlan:
+      type: object
+      required: [agents, routines, skills]
+      properties:
+        manifest_id: { type: string }
+        agents: { type: array, items: { $ref: "#/components/schemas/TemplatePlanItem" } }
+        routines: { type: array, items: { $ref: "#/components/schemas/TemplatePlanItem" } }
+        skills: { type: array, items: { $ref: "#/components/schemas/TemplatePlanItem" } }
+    TemplateResult:
+      type: object
+      required: [created_agents, created_routines, created_skills, skipped_agents, skipped_routines, skipped_skills]
+      properties:
+        manifest_id: { type: string }
+        created_agents: { type: integer }
+        created_routines: { type: integer }
+        created_skills: { type: integer }
+        skipped_agents: { type: integer }
+        skipped_routines: { type: integer }
+        skipped_skills: { type: integer }
+        agent_ids: { type: array, items: { type: string } }
     Memory:
       type: object
       required: [id, scope, kind, text]
