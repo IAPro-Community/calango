@@ -1,0 +1,62 @@
+name: "Diagnóstico Linux: Codex oficial desconectado (#53)"
+'on':
+  push:
+    branches: [test/53-packaged-offline-codex]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  packaged-codex-signed-out:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      IMAGE: docker.io/library/python@sha256:493c6c74ffc9a9c235ac232846b1fef2820e08dcdf3ac3218b31a9ca074ff66d
+    steps:
+      - name: Exigir runner descartável e origem pública
+        shell: bash
+        env:
+          PRIVATE_JSON: '${{ toJSON(github.event.repository.private) }}'
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == IAPro-Community/calango && "$PRIVATE_JSON" == false ]]
+          [[ "$GITHUB_REF" == refs/heads/test/53-packaged-offline-codex ]]
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verificar e preparar os binários fixados
+        id: prepare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d "$RUNNER_TEMP/calango-53.XXXXXXXX")"
+          printf 'dir=%s\n' "$dir" >> "$GITHUB_OUTPUT"
+          endpoint='repos/IAPro-Community/calango/actions/artifacts/17389165203'
+          gh api "$endpoint" > "$dir/meta.json"
+          gh api "$endpoint/zip" > "$dir/calango.zip"
+          unset GH_TOKEN
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --max-time 180 --output "$dir/codex.tar.gz" \
+            'https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-x86_64-unknown-linux-musl.tar.gz'
+          python3 scripts/diagnostic-packaged-offline-codex.py prepare \
+            "$dir/meta.json" "$dir/calango.zip" "$dir/codex.tar.gz" "$dir/fixtures"
+      - name: Preparar imagem fixada
+        shell: bash
+        run: docker pull --platform linux/amd64 "$IMAGE"
+      - name: Testar daemon com CLI real desconectada
+        shell: bash
+        env:
+          DIAG_DIR: ${{ steps.prepare.outputs.dir }}
+        run: |
+          set -euo pipefail
+          [[ -n "$DIAG_DIR" && -d "$DIAG_DIR/fixtures" ]]
+          python3 scripts/diagnostic-packaged-offline-codex.py run "$DIAG_DIR/fixtures" "$IMAGE" gpt-fake
+      - name: Remover os arquivos temporários de teste
+        if: always()
+        shell: bash
+        env:
+          DIAG_DIR: ${{ steps.prepare.outputs.dir }}
+        run: |
+          python3 -c 'import os,pathlib,shutil; s=os.environ.get("DIAG_DIR"); p=pathlib.Path(s) if s else None; root=pathlib.Path(os.environ["RUNNER_TEMP"]).resolve(); ok=p is not None and p.is_dir() and not p.is_symlink() and p.resolve().parent==root and p.name.startswith("calango-53."); shutil.rmtree(p) if ok else None'
