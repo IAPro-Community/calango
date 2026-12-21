@@ -149,6 +149,10 @@ func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversation
 	if err != nil {
 		t.Fatalf("privacy service: %v", err)
 	}
+	discoverySvc, err := privacy.NewDiscoveryService(database)
+	if err != nil {
+		t.Fatalf("discovery service: %v", err)
+	}
 	// Cleanups run last-in first-out: release blocked runs, then wait for them to end.
 	t.Cleanup(convSvc.Wait)
 	if releaseGateway != nil {
@@ -172,6 +176,7 @@ func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversation
 		Routines:       routinesSvc,
 		Tasks:          tasksSvc,
 		Privacy:        privacySvc,
+		Discovery:      discoverySvc,
 		Tools:          toolsSvc,
 		License:        licenseMgr,
 		Token:          localToken,

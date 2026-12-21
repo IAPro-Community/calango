@@ -1234,6 +1234,93 @@ paths:
             text/csv:
               schema: { type: string }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/privacy/export:
+    get:
+      operationId: exportPrivacy
+      tags: [privacy]
+      summary: Export the owner's data
+      description: "Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values). Requires read scope. Deletion stays out of scope until the retention policy is approved."
+      responses:
+        "200":
+          description: The owner export document.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [manifest, agents, memories, conversations, provider_accounts, routines, tasks, devices, vault_items]
+                properties:
+                  manifest:
+                    type: object
+                    required: [schema_version, owner_id, generated_at, counts]
+                    properties:
+                      schema_version: { type: integer }
+                      owner_id: { type: string }
+                      generated_at: { type: string, format: date-time }
+                      counts:
+                        type: object
+                        required: [agents, memories, conversations, messages, provider_accounts, routines, tasks, devices, vault_items]
+                        properties:
+                          agents: { type: integer }
+                          memories: { type: integer }
+                          conversations: { type: integer }
+                          messages: { type: integer }
+                          provider_accounts: { type: integer }
+                          routines: { type: integer }
+                          tasks: { type: integer }
+                          devices: { type: integer }
+                          vault_items: { type: integer }
+                  agents: { type: array, items: { type: object } }
+                  memories: { type: array, items: { type: object } }
+                  conversations: { type: array, items: { type: object } }
+                  provider_accounts: { type: array, items: { type: object } }
+                  routines: { type: array, items: { type: object } }
+                  tasks: { type: array, items: { type: object } }
+                  devices: { type: array, items: { type: object } }
+                  vault_items: { type: array, items: { type: object } }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/discovery:
+    get:
+      operationId: getDiscovery
+      tags: [privacy]
+      summary: First-use availability report
+      description: "Reports what the node has (providers, vault items, connectors, agents) as availability and counts only; never secrets, prompts, results or raw paths. Requires read scope."
+      responses:
+        "200":
+          description: Availability and counts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [node, providers, vault, connectors, agents]
+                properties:
+                  node:
+                    type: object
+                    required: [up]
+                    properties:
+                      up: { type: boolean }
+                  providers:
+                    type: object
+                    required: [account_count, kinds]
+                    properties:
+                      account_count: { type: integer }
+                      kinds: { type: array, items: { type: string } }
+                  vault:
+                    type: object
+                    required: [item_count]
+                    properties:
+                      item_count: { type: integer }
+                  connectors:
+                    type: object
+                    required: [count, transports]
+                    properties:
+                      count: { type: integer }
+                      transports: { type: array, items: { type: string } }
+                  agents:
+                    type: object
+                    required: [count]
+                    properties:
+                      count: { type: integer }
+        "401": { $ref: "#/components/responses/Error" }
   /v1/license:
     get:
       operationId: getLicense

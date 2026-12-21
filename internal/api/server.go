@@ -67,6 +67,8 @@ type Config struct {
 	Audit AuditLedger
 	// Privacy builds the owner data export. Nil disables GET /v1/privacy/export.
 	Privacy PrivacyExporter
+	// Discovery builds the first-use report. Nil disables GET /v1/discovery.
+	Discovery DiscoveryReader
 	// License reports the evaluated node license for GET /v1/license.
 	License LicenseReader
 	// Token is the live local bearer token; it acts with full scope.
@@ -93,6 +95,7 @@ type handler struct {
 	usage         *usage.Service
 	audit         AuditLedger
 	privacy       PrivacyExporter
+	discovery     DiscoveryReader
 	license       LicenseReader
 	vault         VaultStore
 	conversations *conversations.Service
@@ -127,7 +130,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	h := &handler{
 		agents: cfg.Agents, memories: cfg.Memories, accounts: cfg.Accounts,
 		approvals: cfg.Approvals, devices: cfg.Devices, usage: cfg.Usage,
-		vault: cfg.Vault, audit: cfg.Audit, privacy: cfg.Privacy, license: cfg.License, conversations: cfg.Conversations,
+		vault: cfg.Vault, audit: cfg.Audit, privacy: cfg.Privacy, discovery: cfg.Discovery, license: cfg.License, conversations: cfg.Conversations,
 		events: cfg.Events, routines: cfg.Routines, tools: cfg.Tools, tasks: cfg.Tasks,
 		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, localToken: cfg.Token, ownerID: cfg.OwnerID,
 		deviceID: cfg.DeviceID, pairLimit: newAttemptLimiter(pairAttemptsPerWindow, pairWindow, time.Now),
