@@ -4,6 +4,8 @@ Snapshot20/12/2026, `../.overnight/entrega/873e923603473494c07009199fe2a50a7d71e
 
 ## Decisões e evidências correntes
 
+- **Atualização 21/12:** head Calango `e73506c` (idioma + a11y, PRs #338 e #339 abertos para develop, checks 17/17); SDK inalterado `acdcf59`. Verify com 9/10 estágios e race re-aprovado; package 4/4; entrega em `../.overnight/entrega/e73506c3d0463fcc7b927b7ce9beed2139a6beff/`.
+
 - **Par final:** Calango `873e923603473494c07009199fe2a50a7d71e169` e SDK `acdcf596f235a07ddd7224ed416873258a20b5cb`, ambos publicados em `integration/overnight-linux`. Gate integral `.overnight/run-FK2m69mk/` 14/14 exit 0, árvores limpas; E2E32/32 sem retries + duas frias32/32 em `.overnight/cold-final-bb4uf4xe/`; schema20 nativo4/4 em `.overnight/native-packaged-schema20-g7idi5q3/`. Instaladores finalizados: deb `10a5f9ff2bf0ee6f8ebf3e90b0345c26253aeeb45d8e5a270d5df990bbf94c68`, AppImage `1c4c62657dd31295da2bf460094b0279b3187ffee06bf6b2b642d384b00a8ee9`.
 - **CI do par final:** Calango ci50673863592, ci-nativa50673863604 e scan50673859885 SUCCESS; SDK acdc push50582437857/PR50582434992/scan50582435068 SUCCESS (Windows/macOS vet/test, Linux/race; race Windows skipped preexistente).
 - **PR332** (Tasks+SDK lifecycle → develop) OPEN, mergeable CLEAN, checks todos pass; GOAL proíbe integrar PR no GitHub, promoção humana. **PR44** SDK OPEN → main, sem promoção nesta missão.
