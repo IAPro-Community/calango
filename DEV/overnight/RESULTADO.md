@@ -137,3 +137,8 @@ Roteiro de 5 minutos: Configurações → Aparência → Idioma → *Português 
 
 - PRs abertos para develop por esta retomada, todos MERGEABLE e 34/34 checks SUCCESS: #342 (#341 idioma do sistema), #343 (#61 matriz de auditoria), #344 (#46/#47 export + descoberta de primeiro uso), #345 (#54 recuperação de aprovação pendente). Promoção é humana (GOAL proíbe integrar PR).
 - A discovery (`GET /v1/discovery`) foi portada para a branch do candidato `integration/overnight-linux` (commit 175fe11), com o teste de não-exposição; o teste de #54 já estava na branch. O candidato `e73506c` entregue anteriormente não incluía a discovery; o novo head da overnight a inclui.
+
+### Pacotes do head f690b4e5 (com discovery)
+
+- `run.sh verify` `.overnight/run-Zy42yrHA/` 10/10 exit 0; `run.sh package` `.overnight/run-jksj1SsN/` 4/4 exit 0 (smoke, package, checksums, upgrade).
+- Instaladores em `.overnight/entrega/f690b4e56ac8d1a1800f9b017e4bcb6a34a6cd86/`: deb `df904968e5e3681e4b214ab9fdb2233871d8d2274d00a861744f99fd9ac89188`, AppImage `5c761ea2055c13fedfb67217e3b9e3478a7460793d698b9d24ca9948eb4deded`; `sha256sum -c SHA256SUMS` OK.

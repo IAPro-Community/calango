@@ -351,3 +351,8 @@
 - Revisão encontrou mutação da origem normal do pacote sob interrupção. SIGTERM reproduziu mudança do hash; teste corrigido para daemon e configuração completos temporários. Interrupção posterior preservou o hash original. Falha intermediária13/14 revelou concatenação de recursos herdados pelo builder; substituição explícita do array no YAML carregado restabeleceu14/14 sem enfraquecer assertions.
 - Quality completo e Go-race30pacotes passaram antes desse último ajuste exclusivo do fixture;14/14 foi executado depois dele. Gate final limpo, pacotes atuais e publicação Calango ainda precisam evidência própria. Inventário corrente117itens em `overnight/STATUS.md`; checkpoint privado mantém falhas e próximos passos.
 
+
+## 2026-12-21 — candidato com discovery (f690b4e5)
+
+- Branch `integration/overnight-linux` avançou de 0d8fff1 para f690b4e5: 175fe11 traz `GET /v1/discovery` (implementação + teste de não-exposição); o teste #54 já estava presente (de3a3b3). SDK segue `acdcf59`.
+- `run.sh verify` 10/10 e `run.sh package` 4/4 exit 0; SHA256SUMS reconferido. Pacotes no diretório de entrega do head.
