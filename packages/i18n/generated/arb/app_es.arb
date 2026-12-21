@@ -493,5 +493,11 @@
   "webRunErrorStoreError": "No se pudo guardar la ejecución",
   "webRunErrorNoProvider": "No hay proveedor configurado",
   "webRunErrorMaestroUnavailable": "Maestro no disponible",
-  "webApprovalArgsNote": "Los valores de token, contraseña o clave los enmascara el servidor antes de aparecer aquí."
+  "webApprovalArgsNote": "Los valores de token, contraseña o clave los enmascara el servidor antes de aparecer aquí.",
+  "settingsLanguage": "Idioma",
+  "settingsLanguageHint": "Vale solo para esta computadora.",
+  "settingsLanguageSystem": "Seguir el sistema",
+  "settingsLanguagePt": "Português (Brasil)",
+  "settingsLanguageEn": "English",
+  "settingsLanguageEs": "Español"
 }

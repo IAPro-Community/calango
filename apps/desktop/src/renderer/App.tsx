@@ -3,7 +3,7 @@ import { createClient, type CalangoClient } from '@calango/sdk-ts';
 import { BrandMark, NavItem, NodePill, type NodeState } from '@';
 import type { DaemonState } from '../shared/ipc';
 import { bridge } from './bridge';
-import { detectLocale, translator, type Translate, type MessageKey } from './i18n';
+import { useTranslate, type Translate, type MessageKey } from './language';
 import { useDaemon } from './useDaemon';
 import { usePoll } from './usePoll';
 import { AgentsScreen } from './screens/AgentsScreen';
@@ -70,8 +70,7 @@ const NODE_STATE: Record<DaemonState['status'], { state: NodeState; key: Message
 };
 
 export function App() {
-  const [locale] = useState(detectLocale);
-  const t = useMemo(() => translator(locale), [locale]);
+  const { locale, t } = useTranslate();
   const [section, setSection] = useState<Section>('agents');
   const mainRef = useRef<HTMLElement>(null);
   const mainId = useId();

@@ -6,6 +6,7 @@ import type { ScreenProps } from './props';
 import { ConnectorCatalogCard } from './ConnectorCatalogCard';
 import { Button, Card, Field, Input, PageHeader, Select } from '@';
 import { setThemePreference, useThemePreference, type ThemePreference } from '../theme';
+import { setLanguagePreference, useLanguagePreference, type LanguagePreference } from '../language';
 
 export function SettingsScreen({ client, t }: ScreenProps) {
   const load = useCallback(() => client.listVaultItems(), [client]);
@@ -24,6 +25,7 @@ export function SettingsScreen({ client, t }: ScreenProps) {
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [launchBusy, setLaunchBusy] = useState(false);
   const theme = useThemePreference();
+  const language = useLanguagePreference();
 
   useEffect(() => {
     let active = true;
@@ -182,6 +184,17 @@ export function SettingsScreen({ client, t }: ScreenProps) {
               <option value="dark">{t('settingsThemeDark')}</option>
               <option value="light">{t('settingsThemeLight')}</option>
               <option value="system">{t('settingsThemeSystem')}</option>
+            </Select>
+          </Field>
+          <Field label={t('settingsLanguage')} hint={t('settingsLanguageHint')}>
+            <Select
+              value={language}
+              onChange={(event) => setLanguagePreference(event.target.value as LanguagePreference)}
+            >
+              <option value="system">{t('settingsLanguageSystem')}</option>
+              <option value="pt-BR">{t('settingsLanguagePt')}</option>
+              <option value="en">{t('settingsLanguageEn')}</option>
+              <option value="es">{t('settingsLanguageEs')}</option>
             </Select>
           </Field>
         </Card>
