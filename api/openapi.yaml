@@ -764,7 +764,12 @@ paths:
     get:
       operationId: listConversations
       tags: [conversations]
-      summary: List conversations
+      summary: List conversations with organization state
+      description: "Returns the owner's conversations with pinned/archived flags, the agent partner, unread agent message count and last_read_at. q filters by title or agent name (case-insensitive substring); archived conversations are included."
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 200 }
       responses:
         "200":
           description: OK
@@ -793,6 +798,27 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Conversation" }
+  /v1/conversations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      operationId: organizeConversation
+      tags: [conversations]
+      summary: Pin, archive or mark a conversation read
+      description: "Updates the owner's organization state. Nil fields keep their value. Archiving never cancels a run nor deletes history. read=true sets last_read_at to now, clearing the unread counter."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConversationOrganization" }
+      responses:
+        "200":
+          description: Updated conversation view
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversation" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/conversations/{id}/messages:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -1889,6 +1915,18 @@ components:
         kind: { type: string, enum: [dm, channel] }
         title: { type: string }
         created_at: { type: string, format: date-time }
+        agent_id: { type: string }
+        agent_name: { type: string }
+        pinned: { type: boolean }
+        archived: { type: boolean }
+        unread: { type: integer }
+        last_read_at: { type: string, format: date-time }
+    ConversationOrganization:
+      type: object
+      properties:
+        pinned: { type: boolean }
+        archived: { type: boolean }
+        read: { type: boolean }
     Message:
       type: object
       required: [id, conversation_id, author_kind, author_id, body, created_at]

@@ -1506,6 +1506,12 @@ final class Conversation {
     required this.kind,
     required this.title,
     required this.createdAt,
+    this.agentId,
+    this.agentName,
+    this.pinned,
+    this.archived,
+    this.unread,
+    this.lastReadAt,
   });
 
   factory Conversation.fromJson(Map<String, Object?> json) {
@@ -1514,6 +1520,12 @@ final class Conversation {
       kind: ConversationKind.fromJson(json['kind'] as String),
       title: json['title'] as String,
       createdAt: DateTime.parse(json['created_at'] as String),
+      agentId: json['agent_id'] as String?,
+      agentName: json['agent_name'] as String?,
+      pinned: json['pinned'] as bool?,
+      archived: json['archived'] as bool?,
+      unread: json['unread'] as int?,
+      lastReadAt: json['last_read_at'] == null ? null : DateTime.parse(json['last_read_at'] as String),
     );
   }
 
@@ -1525,12 +1537,60 @@ final class Conversation {
 
   final DateTime createdAt;
 
+  final String? agentId;
+
+  final String? agentName;
+
+  final bool? pinned;
+
+  final bool? archived;
+
+  final int? unread;
+
+  final DateTime? lastReadAt;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'id': id,
       'kind': kind.toJson(),
       'title': title,
       'created_at': createdAt.toUtc().toIso8601String(),
+      'agent_id': ?agentId,
+      'agent_name': ?agentName,
+      'pinned': ?pinned,
+      'archived': ?archived,
+      'unread': ?unread,
+      'last_read_at': ?lastReadAt?.toUtc().toIso8601String(),
+    };
+  }
+}
+
+final class ConversationOrganization {
+  const ConversationOrganization({
+    this.pinned,
+    this.archived,
+    this.read,
+  });
+
+  factory ConversationOrganization.fromJson(Map<String, Object?> json) {
+    return ConversationOrganization(
+      pinned: json['pinned'] as bool?,
+      archived: json['archived'] as bool?,
+      read: json['read'] as bool?,
+    );
+  }
+
+  final bool? pinned;
+
+  final bool? archived;
+
+  final bool? read;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'pinned': ?pinned,
+      'archived': ?archived,
+      'read': ?read,
     };
   }
 }

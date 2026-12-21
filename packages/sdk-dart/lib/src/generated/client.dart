@@ -495,11 +495,16 @@ final class CalangoClient {
     return (response as List<Object?>).map((e) => TaskHistoryEntry.fromJson(e as Map<String, Object?>)).toList();
   }
 
-  /// List conversations
-  Future<List<Conversation>> listConversations() async {
+  /// List conversations with organization state
+  ///
+  /// Returns the owner's conversations with pinned/archived flags, the agent partner, unread agent message count and last_read_at. q filters by title or agent name (case-insensitive substring); archived conversations are included.
+  Future<List<Conversation>> listConversations({String? q}) async {
     final response = await _transport.sendJson(
       'GET',
       '/v1/conversations',
+      query: <String, String?>{
+        'q': q,
+      },
     );
     return (response as List<Object?>).map((e) => Conversation.fromJson(e as Map<String, Object?>)).toList();
   }
@@ -513,6 +518,18 @@ final class CalangoClient {
         'agent_id': agentId,
         'title': ?title,
       },
+    );
+    return Conversation.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Pin, archive or mark a conversation read
+  ///
+  /// Updates the owner's organization state. Nil fields keep their value. Archiving never cancels a run nor deletes history. read=true sets last_read_at to now, clearing the unread counter.
+  Future<Conversation> organizeConversation(String id, ConversationOrganization body) async {
+    final response = await _transport.sendJson(
+      'PATCH',
+      '/v1/conversations/${Uri.encodeComponent(id)}',
+      body: body.toJson(),
     );
     return Conversation.fromJson(response as Map<String, Object?>);
   }
