@@ -135,7 +135,7 @@ def inside(a):
                     except OSError: time.sleep(.1)
                 else: raise DiagnosticFailure('daemon health deadline')
                 account=request('POST','/v1/provider-accounts',201,{'kind':'codex','label':'diagnostic'})['id']
-                agent=request('POST','/v1/agents',201,{'name':'Diagnostic','token_limit_month':1000,'providers':[{'account_id':account,'model':a.model}]})['id']
+                agent=request('POST','/v1/agents',201,{'name':'Diagnostic','token_limit_month':10000,'providers':[{'account_id':account,'model':a.model}]})['id']
                 conv=request('POST','/v1/conversations',201,{'agent_id':agent,'title':'Offline diagnostic'})['id']
                 msgs=f'/v1/conversations/{conv}/messages'
                 runid=request('POST',msgs,201,{'body':'Offline diagnostic'},uuid.uuid4().hex)['run']['id']
@@ -144,7 +144,11 @@ def inside(a):
                     if data['status'] not in ('queued','running'): break
                     time.sleep(.1)
                 check(data['status']=='failed','run terminal state mismatch')
-                check(data.get('error_code')=='harness_signed_out','run disconnect code mismatch')
+                code = data.get('error_code')
+                check(code != 'budget_exceeded','synthetic budget rejected before dispatch')
+                check(code != 'harness_not_installed','daemon did not find the Codex CLI')
+                check(code != 'model_not_supported','fixture model rejected before disconnect check')
+                check(code == 'harness_signed_out','run disconnect code mismatch')
                 check(data['tokens_in']==0 and data['tokens_out']==0,'nonzero token usage')
                 check(not any(x['author_kind']=='agent' for x in request('GET',msgs,200)),'unexpected agent message')
                 check((root/'official-disconnected').is_file() and not (root/'unexpected').exists(),'CLI invocation guard')
