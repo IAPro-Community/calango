@@ -1,0 +1,48 @@
+name: "Diagnóstico Windows Credential Manager (#55)"
+on:
+  push:
+    branches: [test/55-windows-native-keyring-diagnostic]
+permissions:
+  contents: read
+jobs:
+  isolated-windows-keyring:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verificar ambiente descartável
+        shell: pwsh
+        env:
+          REPO_PRIVATE_JSON: '${{ toJSON(github.event.repository.private) }}'
+        run: |
+          if ($env:GITHUB_REPOSITORY -cne 'IAPro-Community/calango' -or $env:REPO_PRIVATE_JSON -cne 'false' -or
+              $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') {
+            throw 'Origem pública e runner padrão Windows GitHub-hosted são obrigatórios.'
+          }
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Exigir round-trip nativo com limpeza
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $env:CALANGO_TEST_OS_KEYRING = '1'
+          try {
+            $lines = @(go test -json -count=1 -timeout=2m -run '^TestNativeKeyringRoundTrip$' ./internal/vault)
+            $exit = $LASTEXITCODE
+          } finally {
+            Remove-Item Env:CALANGO_TEST_OS_KEYRING -ErrorAction SilentlyContinue
+          }
+          if ($exit -ne 0) { throw "Falha no round-trip nativo (go exit $exit)." }
+          $events = @($lines | ForEach-Object { ConvertFrom-Json -InputObject $_ })
+          $test = @($events | Where-Object { $_.Test -eq 'TestNativeKeyringRoundTrip' })
+          if (@($test | Where-Object { $_.Action -eq 'run' }).Count -ne 1 -or
+              @($test | Where-Object { $_.Action -eq 'pass' }).Count -ne 1 -or
+              @($test | Where-Object { $_.Action -in @('skip', 'fail') }).Count -ne 0) {
+            throw 'Round-trip nativo não comprovado; ausência, skip ou duplicidade.'
+          }
+          Write-Output 'PASS: Windows Credential Manager created, reloaded and deleted isolated test credential.'
