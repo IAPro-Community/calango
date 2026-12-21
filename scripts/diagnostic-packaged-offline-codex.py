@@ -156,9 +156,10 @@ def inside(a):
                 check(code != 'harness_not_installed','daemon did not find the Codex CLI')
                 check(code != 'model_not_supported','fixture model rejected before disconnect check')
                 check(code == 'harness_signed_out','run disconnect code mismatch')
-                check(data['tokens_in']==0 and data['tokens_out']==0,'nonzero token usage')
                 check(not any(x['author_kind']=='agent' for x in request('GET',msgs,200)),'unexpected agent message')
                 check((root/'official-disconnected').is_file() and not (root/'unexpected').exists(),'CLI invocation guard')
+                print('CHECKPOINT: packaged daemon confirmed official Codex signed out; no model execution or agent output.',flush=True)
+                check(data['tokens_in']==0 and data['tokens_out']==0,'run accounting nonzero despite no model execution')
             finally:
                 proc.terminate()
                 try: proc.wait(timeout=6)
