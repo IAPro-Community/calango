@@ -127,7 +127,7 @@ export function SkillsScreen({ client, t }: ScreenProps) {
   }
 
   return (
-    <section className="flex flex-col gap-md">
+    <section className="flex flex-col gap-md" aria-busy={discovery === null && loadError === null}>
       <PageHeader
         title={t('skillsTitle')}
         actions={

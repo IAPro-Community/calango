@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { UsageRow } from '@calango/sdk-ts';
 import { describe, expect, it } from 'vitest';
 import { aUsageRow, fakeClient, tr } from '../test/fakes';
 import { UsageScreen } from './UsageScreen';
@@ -103,5 +104,24 @@ describe('UsageScreen', () => {
     );
     expect(await screen.findByText('sem ledger')).toBeInTheDocument();
     expect(screen.queryByText(t('usageTokensTotal'))).not.toBeInTheDocument();
+  });
+
+  it('anuncia aria-busy enquanto carrega e limpa ao receber os dados', async () => {
+    let rows: UsageRow[] | null = null;
+    let finish: () => void = () => {};
+    const waiting = new Promise<UsageRow[]>((resolve) => {
+      finish = () => resolve(rows ?? []);
+    });
+    const client = fakeClient({
+      getUsage: () => (rows === null ? waiting : Promise.resolve(rows)),
+    });
+    const { container, rerender } = render(<UsageScreen client={client} t={t} />);
+    const section = container.querySelector('section');
+    expect(section).toHaveAttribute('aria-busy', 'true');
+    rows = [];
+    finish();
+    rerender(<UsageScreen client={client} t={t} />);
+    expect(await screen.findByText(t('usageEmpty'))).toBeInTheDocument();
+    expect(section).toHaveAttribute('aria-busy', 'false');
   });
 });

@@ -109,7 +109,7 @@ export function SettingsScreen({ client, t }: ScreenProps) {
   }
 
   return (
-    <section className="flex flex-col gap-md">
+    <section className="flex flex-col gap-md" aria-busy={items === null && loadError === null}>
       <PageHeader title={t('navSettings')} />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-start gap-md">
         <Card title={t('settingsSecretAddTitle')}>

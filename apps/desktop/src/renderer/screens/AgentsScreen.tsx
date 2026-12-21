@@ -64,7 +64,7 @@ export function AgentsScreen({ client, t }: ScreenProps) {
   }
 
   return (
-    <section className="flex flex-col gap-md">
+    <section className="flex flex-col gap-md" aria-busy={data === null && error === null}>
       <PageHeader
         title={t('navAgents')}
         actions={

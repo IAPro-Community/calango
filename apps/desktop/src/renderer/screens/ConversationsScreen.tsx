@@ -50,7 +50,7 @@ export function ConversationsScreen({ client, t }: ScreenProps) {
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-col gap-md">
+    <section className="flex h-full min-h-0 flex-col gap-md" aria-busy={data === null && error === null}>
       <PageHeader title={t('navConversations')} />
       <div className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] gap-md">
         <Card className="self-start">
