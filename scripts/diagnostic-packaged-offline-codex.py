@@ -7,9 +7,12 @@ CLI_SHA = '8b465d21c85547983e2b4c789f5c05075b746fcff7cd67455b65481c78c93e74'
 COMMIT = '3f914100f54d5cdbc463090be6d29789764f71c4'
 DEB = 'Calango-0.1.0-linux-amd64.deb'
 BIN = 'codex-x86_64-unknown-linux-musl'
+class DiagnosticFailure(Exception):
+    pass
+
 def check(ok, label):
     if not ok:
-        raise RuntimeError(label)
+        raise DiagnosticFailure(label)
 def sha(path):
     with open(path,'rb') as stream:
         return hashlib.file_digest(stream,'sha256').hexdigest()
@@ -94,7 +97,8 @@ def inside(a):
     for n,digest in manifest.items():
         check(n in ('calango','codex-real') and sha(P('/fixtures')/n)==digest,'prepared file digest')
     codex=subprocess.run(['/fixtures/codex-real','--version'],capture_output=True,env={'HOME':'/tmp','PATH':'/usr/bin:/bin'},timeout=8)
-    check(codex.returncode==0 and codex.stdout.strip()==b'codex-cli 0.179.0','CLI version')
+    check(codex.returncode==0,'CLI version command exit')
+    check(codex.stdout.strip()==b'codex-cli 0.179.0','CLI version output mismatch')
     with tempfile.TemporaryDirectory() as tmp:
         root=P(tmp)
         for n in ('home','config','state','cache','cli-home','daemon-data','bin'):
@@ -118,7 +122,7 @@ def inside(a):
                 if key: h['Idempotency-Key']=key
                 conn.request(method,path,body=None if body is None else json.dumps(body),headers=h)
                 resp=conn.getresponse(); raw=resp.read(1048577)
-                check(resp.status==expected and len(raw)<=1048576,'HTTP '+path)
+                check(resp.status==expected and len(raw)<=1048576,'local API response status or size')
                 return json.loads(raw) if path.startswith('/v1/') and raw else None
             finally:
                 conn.close()
@@ -129,7 +133,7 @@ def inside(a):
                     try:
                         request('GET','/healthz',200,auth=False); break
                     except OSError: time.sleep(.1)
-                else: raise RuntimeError('health')
+                else: raise DiagnosticFailure('daemon health deadline')
                 account=request('POST','/v1/provider-accounts',201,{'kind':'codex','label':'diagnostic'})['id']
                 agent=request('POST','/v1/agents',201,{'name':'Diagnostic','token_limit_month':1000,'providers':[{'account_id':account,'model':a.model}]})['id']
                 conv=request('POST','/v1/conversations',201,{'agent_id':agent,'title':'Offline diagnostic'})['id']
@@ -139,8 +143,9 @@ def inside(a):
                     data=request('GET',f'/v1/runs/{runid}',200)
                     if data['status'] not in ('queued','running'): break
                     time.sleep(.1)
-                check(data['status']=='failed' and data.get('error_code')=='harness_signed_out'
-                      and data['tokens_in']==0 and data['tokens_out']==0,'disconnect contract')
+                check(data['status']=='failed','run terminal state mismatch')
+                check(data.get('error_code')=='harness_signed_out','run disconnect code mismatch')
+                check(data['tokens_in']==0 and data['tokens_out']==0,'nonzero token usage')
                 check(not any(x['author_kind']=='agent' for x in request('GET',msgs,200)),'unexpected agent message')
                 check((root/'official-disconnected').is_file() and not (root/'unexpected').exists(),'CLI invocation guard')
             finally:
@@ -148,7 +153,7 @@ def inside(a):
                 try: proc.wait(timeout=6)
                 except subprocess.TimeoutExpired:
                     proc.kill(); proc.wait(timeout=2)
-                    raise RuntimeError('daemon teardown')
+                    raise DiagnosticFailure('daemon teardown')
     print('PASS: packaged daemon classified official Codex CLI signed out, without model execution.')
 def main():
     p=argparse.ArgumentParser()
@@ -160,6 +165,9 @@ def main():
     a=p.parse_args()
     try:
         {'prepare':prepare,'run':run,'inside':inside}[a.cmd](a)
+    except DiagnosticFailure as e:
+        print('FAIL: '+str(e),file=sys.stderr)
+        return 1
     except Exception as e:
         print('FAIL: diagnostic precondition or assertion ('+type(e).__name__+')',file=sys.stderr)
         return 1
