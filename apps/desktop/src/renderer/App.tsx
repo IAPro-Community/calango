@@ -1,4 +1,4 @@
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createClient, type CalangoClient } from '@calango/sdk-ts';
 import { BrandMark, NavItem, NodePill, type NodeState } from '@';
 import type { DaemonState } from '../shared/ipc';
@@ -74,6 +74,7 @@ export function App() {
   const t = useMemo(() => translator(locale), [locale]);
   const [section, setSection] = useState<Section>('agents');
   const mainRef = useRef<HTMLElement>(null);
+  const mainId = useId();
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
@@ -108,6 +109,12 @@ export function App() {
 
   return (
     <div className="grid h-screen grid-cols-[248px_minmax(0,1fr)] bg-bg font-body text-ink">
+      <a
+        href={`#${mainId}`}
+        className="sr-only rounded-sm bg-card px-sm py-xs font-body text-[13px] text-ink focus:not-sr-only focus:fixed focus:top-xs focus:left-xs focus:z-50"
+      >
+        {t('webSkipToContent')}
+      </a>
       <nav
         className="flex flex-col gap-md overflow-y-auto border-r border-line bg-card px-md py-6"
         aria-label={t('appName')}
@@ -146,7 +153,7 @@ export function App() {
           </li>
         </NavGroup>
       </nav>
-      <main className="min-w-0 overflow-y-auto px-2xl py-6 focus:outline-none" ref={mainRef} tabIndex={-1}>
+      <main id={mainId} className="min-w-0 overflow-y-auto px-2xl py-6 focus:outline-none" ref={mainRef} tabIndex={-1}>
         {notice !== null ? (
           <output className="notice">
             {notice}
