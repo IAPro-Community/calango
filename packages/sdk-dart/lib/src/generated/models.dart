@@ -2207,6 +2207,166 @@ final class RoutineOccurrence {
   }
 }
 
+final class Skill {
+  const Skill({
+    required this.id,
+    required this.scope,
+    this.scopeId,
+    required this.name,
+    required this.description,
+    required this.bodyMd,
+    required this.source,
+    required this.status,
+    required this.version,
+    this.approvedAt,
+    this.expiresAt,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory Skill.fromJson(Map<String, Object?> json) {
+    return Skill(
+      id: json['id'] as String,
+      scope: SkillScope.fromJson(json['scope'] as String),
+      scopeId: json['scope_id'] as String?,
+      name: json['name'] as String,
+      description: json['description'] as String,
+      bodyMd: json['body_md'] as String,
+      source: SkillSource.fromJson(json['source'] as String),
+      status: SkillStatus.fromJson(json['status'] as String),
+      version: json['version'] as int,
+      approvedAt: json['approved_at'] == null ? null : DateTime.parse(json['approved_at'] as String),
+      expiresAt: json['expires_at'] == null ? null : DateTime.parse(json['expires_at'] as String),
+      createdAt: DateTime.parse(json['created_at'] as String),
+      updatedAt: DateTime.parse(json['updated_at'] as String),
+    );
+  }
+
+  final String id;
+
+  final SkillScope scope;
+
+  final String? scopeId;
+
+  final String name;
+
+  final String description;
+
+  final String bodyMd;
+
+  final SkillSource source;
+
+  final SkillStatus status;
+
+  final int version;
+
+  final DateTime? approvedAt;
+
+  final DateTime? expiresAt;
+
+  final DateTime createdAt;
+
+  final DateTime updatedAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'scope': scope.toJson(),
+      'scope_id': ?scopeId,
+      'name': name,
+      'description': description,
+      'body_md': bodyMd,
+      'source': source.toJson(),
+      'status': status.toJson(),
+      'version': version,
+      'approved_at': ?approvedAt?.toUtc().toIso8601String(),
+      'expires_at': ?expiresAt?.toUtc().toIso8601String(),
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
+    };
+  }
+}
+
+final class SkillInput {
+  const SkillInput({
+    this.scope,
+    this.scopeId,
+    required this.name,
+    this.description,
+    required this.bodyMd,
+    this.source,
+  });
+
+  factory SkillInput.fromJson(Map<String, Object?> json) {
+    return SkillInput(
+      scope: json['scope'] == null ? null : SkillScope.fromJson(json['scope'] as String),
+      scopeId: json['scope_id'] as String?,
+      name: json['name'] as String,
+      description: json['description'] as String?,
+      bodyMd: json['body_md'] as String,
+      source: json['source'] == null ? null : SkillSource.fromJson(json['source'] as String),
+    );
+  }
+
+  final SkillScope? scope;
+
+  final String? scopeId;
+
+  final String name;
+
+  final String? description;
+
+  final String bodyMd;
+
+  final SkillSource? source;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'scope': ?scope?.toJson(),
+      'scope_id': ?scopeId,
+      'name': name,
+      'description': ?description,
+      'body_md': bodyMd,
+      'source': ?source?.toJson(),
+    };
+  }
+}
+
+final class SkillPatch {
+  const SkillPatch({
+    this.name,
+    this.description,
+    this.bodyMd,
+    this.action,
+  });
+
+  factory SkillPatch.fromJson(Map<String, Object?> json) {
+    return SkillPatch(
+      name: json['name'] as String?,
+      description: json['description'] as String?,
+      bodyMd: json['body_md'] as String?,
+      action: json['action'] == null ? null : SkillAction.fromJson(json['action'] as String),
+    );
+  }
+
+  final String? name;
+
+  final String? description;
+
+  final String? bodyMd;
+
+  final SkillAction? action;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': ?name,
+      'description': ?description,
+      'body_md': ?bodyMd,
+      'action': ?action?.toJson(),
+    };
+  }
+}
+
 final class Memory {
   const Memory({
     required this.id,
@@ -3186,6 +3346,44 @@ enum LicenseStatusState {
   String toJson() => value;
 }
 
+enum ListMemoriesScope {
+  account('account'),
+  agent('agent');
+
+  const ListMemoriesScope(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ListMemoriesScope fromJson(String value) {
+    for (final candidate in ListMemoriesScope.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ListMemoriesScope value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum ListSkillsScope {
+  account('account'),
+  agent('agent');
+
+  const ListSkillsScope(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ListSkillsScope fromJson(String value) {
+    for (final candidate in ListSkillsScope.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ListSkillsScope value', value);
+  }
+
+  String toJson() => value;
+}
+
 enum MemoryKind {
   fact('fact'),
   preference('preference'),
@@ -3387,6 +3585,26 @@ enum RunTrigger {
   String toJson() => value;
 }
 
+enum SkillAction {
+  approve('approve'),
+  reject('reject'),
+  deactivate('deactivate');
+
+  const SkillAction(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static SkillAction fromJson(String value) {
+    for (final candidate in SkillAction.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown SkillAction value', value);
+  }
+
+  String toJson() => value;
+}
+
 enum SkillImportResultResult {
   created('created'),
   unchanged('unchanged'),
@@ -3443,6 +3661,67 @@ enum SkillRootStatus {
       if (candidate.value == value) return candidate;
     }
     throw FormatException('Unknown SkillRootStatus value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum SkillScope {
+  account('account'),
+  agent('agent');
+
+  const SkillScope(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static SkillScope fromJson(String value) {
+    for (final candidate in SkillScope.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown SkillScope value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum SkillSource {
+  user('user'),
+  agent('agent'),
+  importValue('import');
+
+  const SkillSource(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static SkillSource fromJson(String value) {
+    for (final candidate in SkillSource.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown SkillSource value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum SkillStatus {
+  proposed('proposed'),
+  active('active'),
+  inactive('inactive'),
+  rejected('rejected'),
+  expired('expired');
+
+  const SkillStatus(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static SkillStatus fromJson(String value) {
+    for (final candidate in SkillStatus.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown SkillStatus value', value);
   }
 
   String toJson() => value;

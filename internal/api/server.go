@@ -61,6 +61,8 @@ type Config struct {
 	Terminal *pty.Manager
 	// Skills discovers and imports Claude Code and Codex skills. Nil disables its routes.
 	Skills *skills.Library
+	// SkillsBook manages proposed and approved skills (#124). Nil disables /v1/skills.
+	SkillsBook *skills.ProposalService
 	// Vault stores secrets and never returns a secret value.
 	Vault VaultStore
 	// Audit reads the audit chain and exports.
@@ -100,6 +102,7 @@ type handler struct {
 	maestro       *maestro.Manager
 	terminal      *pty.Manager
 	skills        *skills.Library
+	skillsBook    *skills.ProposalService
 	localToken    *auth.LocalToken
 	ownerID       string
 	deviceID      string
@@ -126,7 +129,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		approvals: cfg.Approvals, devices: cfg.Devices, usage: cfg.Usage,
 		vault: cfg.Vault, audit: cfg.Audit, license: cfg.License, conversations: cfg.Conversations,
 		events: cfg.Events, routines: cfg.Routines, tools: cfg.Tools, tasks: cfg.Tasks,
-		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, localToken: cfg.Token, ownerID: cfg.OwnerID,
+		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, skillsBook: cfg.SkillsBook, localToken: cfg.Token, ownerID: cfg.OwnerID,
 		deviceID: cfg.DeviceID, pairLimit: newAttemptLimiter(pairAttemptsPerWindow, pairWindow, time.Now),
 		trusted: cfg.TrustedProxies, loc: cfg.Timezone, webSessions: newWebSessionStore(time.Now),
 		webLoginLimit: newFailureLimiter(webLoginFailureLimit, webLoginFailureWindow, time.Now),
@@ -155,6 +158,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	}
 	if h.terminal != nil {
 		h.registerPTY(v1)
+	}
+	if h.skillsBook != nil {
+		h.registerSkillBook(v1)
 	}
 	if h.skills != nil {
 		h.registerSkills(v1)

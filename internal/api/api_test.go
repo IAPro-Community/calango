@@ -26,6 +26,7 @@ import (
 	"calango/internal/memory"
 	"calango/internal/providers"
 	"calango/internal/routines"
+	"calango/internal/skills"
 	"calango/internal/store"
 	"calango/internal/tasks"
 	"calango/internal/tools"
@@ -144,6 +145,10 @@ func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversation
 	if err != nil {
 		t.Fatalf("tasks service: %v", err)
 	}
+	skillBook, err := skills.NewProposalService(skills.ProposalConfig{Repo: database, Now: now, NewID: core.NewID})
+	if err != nil {
+		t.Fatalf("skills book: %v", err)
+	}
 	// Cleanups run last-in first-out: release blocked runs, then wait for them to end.
 	t.Cleanup(convSvc.Wait)
 	if releaseGateway != nil {
@@ -166,6 +171,7 @@ func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversation
 		Events:         hub,
 		Routines:       routinesSvc,
 		Tasks:          tasksSvc,
+		SkillsBook:     skillBook,
 		Tools:          toolsSvc,
 		License:        licenseMgr,
 		Token:          localToken,
