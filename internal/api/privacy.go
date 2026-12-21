@@ -15,11 +15,27 @@ type PrivacyExporter interface {
 	Export(ctx context.Context, ownerID string) (privacy.Export, error)
 }
 
+// DiscoveryReader builds the first-use report. *privacy.DiscoveryService implements it.
+type DiscoveryReader interface {
+	Discover(ctx context.Context, ownerID string) (privacy.Discovery, error)
+}
+
 func (h *handler) registerPrivacy(mux *http.ServeMux) {
-	if h.privacy == nil {
+	if h.privacy != nil {
+		mux.HandleFunc("GET /v1/privacy/export", h.need(core.PermRead, h.exportPrivacy))
+	}
+	if h.discovery != nil {
+		mux.HandleFunc("GET /v1/discovery", h.need(core.PermRead, h.discover))
+	}
+}
+
+func (h *handler) discover(w http.ResponseWriter, r *http.Request) {
+	report, err := h.discovery.Discover(r.Context(), h.ownerID)
+	if err != nil {
+		writeServiceError(w, err)
 		return
 	}
-	mux.HandleFunc("GET /v1/privacy/export", h.need(core.PermRead, h.exportPrivacy))
+	writeJSON(w, http.StatusOK, report)
 }
 
 func (h *handler) exportPrivacy(w http.ResponseWriter, r *http.Request) {

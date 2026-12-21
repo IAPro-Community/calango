@@ -139,6 +139,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("privacy service: %v", err)
 	}
+	discoverySvc, err := privacy.NewDiscoveryService(database)
+	if err != nil {
+		log.Fatalf("discovery service: %v", err)
+	}
 	go memorySvc.RunPurge(ctx, func(removed int64, err error) {
 		if err != nil {
 			log.Printf("memory purge: %v", err)
@@ -379,6 +383,7 @@ func main() {
 		Vault:          secrets,
 		Audit:          database,
 		Privacy:        privacySvc,
+		Discovery:      discoverySvc,
 		Conversations:  convSvc,
 		Events:         hub,
 		Routines:       routinesSvc,
