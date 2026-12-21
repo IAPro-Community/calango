@@ -1,6 +1,6 @@
 # Inventário vivo Linux — reconciliação Ralph
 
-Snapshot20/12/2026, `../.overnight/entrega/873e923603473494c07009199fe2a50a7d71e169/`: **94 issues e8PRs Calango;13 issues e4PRs SDK;119itens abertos**, todos classificados individualmente abaixo (PR333 é de outro ator e reconcilia main em develop; PR332 desta rodada permanece OPEN para promoção humana). Snapshot anterior117/relatório inicial148 são históricos, não o estado atual. JSON brutos, discussões e perfis ficam locais; [resultado e limites](RESULTADO.md).
+Snapshot21/12/2026, `../.overnight/entrega/e73506c3d0463fcc7b927b7ce9beed2139a6beff/`: **125 itens classificados** — 119 do inventário remoto (`.overnight/run-RXMq453o/queue.tsv`) mais 6 deltas de última hora (PRs 335–340); todos com linha individual abaixo. PR338 e PR339 (desta rodada) e PR332 permanecem OPEN para promoção humana; PR340 é de outra sessão. Snapshot anterior117/relatório inicial148 são históricos, não o estado atual. JSON brutos, discussões e perfis ficam locais; [resultado e limites](RESULTADO.md).
 
 ## Decisões e evidências correntes
 
