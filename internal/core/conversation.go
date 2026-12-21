@@ -79,6 +79,18 @@ type Conversation struct {
 	CreatedAt time.Time
 }
 
+// ConversationView is a conversation with the owner's organization state
+// (#220): pinned/archived flags, the agent partner and unread agent messages.
+type ConversationView struct {
+	Conversation
+	AgentID    string
+	AgentName  string
+	Pinned     bool
+	Archived   bool
+	Unread     int
+	LastReadAt *time.Time
+}
+
 // Message is one entry in a conversation.
 type Message struct {
 	ID             string

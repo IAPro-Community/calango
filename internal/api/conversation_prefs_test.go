@@ -1,0 +1,123 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"calango/internal/core"
+)
+
+func TestConversationOrganizationPinnedArchivedUnreadAndSearch(t *testing.T) {
+	h, database, _ := newTestEnvWithApproval(t, nil)
+
+	// Two conversations with different agent names to exercise search.
+	agentA := call(t, h, http.MethodPost, "/v1/agents", testToken, `{"name":"Calango","token_limit_month":1000,`+testChain+`}`)
+	expectStatus(t, agentA, http.StatusCreated)
+	var a struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(agentA.Body.Bytes(), &a)
+	agentB := call(t, h, http.MethodPost, "/v1/agents", testToken, `{"name":"Outro","token_limit_month":1000,`+testChain+`}`)
+	expectStatus(t, agentB, http.StatusCreated)
+	var b struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(agentB.Body.Bytes(), &b)
+
+	dmA := call(t, h, http.MethodPost, "/v1/conversations", testToken, `{"agent_id":"`+a.ID+`","title":"Plano do dia"}`)
+	expectStatus(t, dmA, http.StatusCreated)
+	var convA struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(dmA.Body.Bytes(), &convA)
+
+	dmB := call(t, h, http.MethodPost, "/v1/conversations", testToken, `{"agent_id":"`+b.ID+`","title":"Revisão"}`)
+	expectStatus(t, dmB, http.StatusCreated)
+	var convB struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(dmB.Body.Bytes(), &convB)
+
+	// An agent message makes the conversation unread until marked read.
+	sent := sendMessage(t, h, convA.ID, "org-1", "oi")
+	// The test clock is fixed at 2026-05-10T12:00Z; the reply is created just before it.
+	now := time.Date(2026, 5, 10, 11, 59, 59, 0, time.UTC)
+	reply := core.Message{
+		ID: mustID26(t, now), ConversationID: convA.ID, AuthorKind: "agent", AuthorID: a.ID,
+		Body: "resposta do agente", CreatedAt: now,
+	}
+	if err := database.FinishRunWithMessage(context.Background(), sent.Run.ID, core.RunDone, now, "", 0, 0, &reply); err != nil {
+		t.Fatalf("finish run with reply: %v", err)
+	}
+
+	list := call(t, h, http.MethodGet, "/v1/conversations", testToken, "")
+	expectStatus(t, list, http.StatusOK)
+	var views []conversationResponse
+	if err := json.Unmarshal(list.Body.Bytes(), &views); err != nil {
+		t.Fatalf("decode views: %v", err)
+	}
+	byID := map[string]conversationResponse{}
+	for _, v := range views {
+		byID[v.ID] = v
+	}
+	if byID[convA.ID].Unread != 1 || byID[convA.ID].AgentName != "Calango" {
+		t.Fatalf("convA view = %+v", byID[convA.ID])
+	}
+	if byID[convB.ID].Unread != 0 {
+		t.Fatalf("convB view = %+v", byID[convB.ID])
+	}
+
+	// Pin, archive and mark read; fields persist and unread resets.
+	patch := call(t, h, http.MethodPatch, "/v1/conversations/"+convA.ID, testToken, `{"pinned":true,"archived":true,"read":true}`)
+	expectStatus(t, patch, http.StatusOK)
+	var got conversationResponse
+	_ = json.Unmarshal(patch.Body.Bytes(), &got)
+	if !got.Pinned || !got.Archived || got.Unread != 0 {
+		t.Fatalf("after patch: %+v", got)
+	}
+	list = call(t, h, http.MethodGet, "/v1/conversations", testToken, "")
+	views = nil
+	_ = json.Unmarshal(list.Body.Bytes(), &views)
+	for _, v := range views {
+		if v.ID == convA.ID && (!v.Pinned || !v.Archived || v.Unread != 0) {
+			t.Fatalf("persisted view = %+v", v)
+		}
+	}
+
+	// Search by title and by agent name; non-matching returns empty.
+	search := call(t, h, http.MethodGet, "/v1/conversations?q=plano", testToken, "")
+	expectStatus(t, search, http.StatusOK)
+	views = nil
+	_ = json.Unmarshal(search.Body.Bytes(), &views)
+	if len(views) != 1 || views[0].ID != convA.ID {
+		t.Fatalf("title search = %+v", views)
+	}
+	search = call(t, h, http.MethodGet, "/v1/conversations?q=outro", testToken, "")
+	views = nil
+	_ = json.Unmarshal(search.Body.Bytes(), &views)
+	if len(views) != 1 || views[0].ID != convB.ID {
+		t.Fatalf("agent search = %+v", views)
+	}
+	search = call(t, h, http.MethodGet, "/v1/conversations?q=naoexiste", testToken, "")
+	views = nil
+	_ = json.Unmarshal(search.Body.Bytes(), &views)
+	if len(views) != 0 {
+		t.Fatalf("non-matching search = %+v", views)
+	}
+
+	// Boundary errors.
+	expectStatus(t, call(t, h, http.MethodPatch, "/v1/conversations/"+convA.ID, testToken, `{}`), http.StatusBadRequest)
+	expectStatus(t, call(t, h, http.MethodPatch, "/v1/conversations/00000000000000000000000000", testToken, `{"pinned":true}`), http.StatusNotFound)
+}
+
+func mustID26(t *testing.T, at time.Time) string {
+	t.Helper()
+	id, err := core.NewID(at)
+	if err != nil {
+		t.Fatalf("id: %v", err)
+	}
+	return id
+}
