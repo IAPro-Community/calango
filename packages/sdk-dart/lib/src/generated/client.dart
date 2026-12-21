@@ -786,12 +786,14 @@ final class CalangoClient {
   /// Import a template (requires confirm=true)
   ///
   /// Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true. Identical existing items are skipped; a differently configured agent with the same name conflicts.
-  Future<TemplateResult> importTemplate(TemplateManifest body, {required ImportTemplateConfirm confirm}) async {
+  ///
+  /// [confirm]: Must be true or 1 to write; any other value is refused with 400.
+  Future<TemplateResult> importTemplate(TemplateManifest body, {required String confirm}) async {
     final response = await _transport.sendJson(
       'POST',
       '/v1/templates/import',
       query: <String, String?>{
-        'confirm': confirm.value,
+        'confirm': confirm,
       },
       body: body.toJson(),
     );
