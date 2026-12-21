@@ -132,3 +132,8 @@ Roteiro de 5 minutos: Configurações → Aparência → Idioma → *Português 
 - **#61 — implementada (PR #343 `feat/61-audit-event-matrix`)**: eventos de auditoria para agente (criar/alterar/remover), conta de provedor, memória, rotina e rotação de token; `AppendAudit` na `api.AuditLedger`; matriz completa em `DEV/AUDITORIA_EVENTOS.md`; testes `TestAdminActionsAppendAuditEvents` e `TestAdminAuditDoesNotLeakSecrets`. `go test ./...` verde.
 - **#46 — recorte de exportação (PR #344 `feat/46-privacy-export`)**: `GET /v1/privacy/export` JSON versionado com manifesto e contagens; sem digest de token, sem envelope do cofre, sem valor de segredo; `no-store` + attachment; pacote `internal/privacy` com testes unitários e de API. Exclusão/retenção seguem pendentes de aprovação do PO.
 - Ambos abertos para `develop`; nenhum merge feito sem revisão verde.
+
+## Retomada 21/12 (pós-e73506c)
+
+- PRs abertos para develop por esta retomada, todos MERGEABLE e 34/34 checks SUCCESS: #342 (#341 idioma do sistema), #343 (#61 matriz de auditoria), #344 (#46/#47 export + descoberta de primeiro uso), #345 (#54 recuperação de aprovação pendente). Promoção é humana (GOAL proíbe integrar PR).
+- A discovery (`GET /v1/discovery`) foi portada para a branch do candidato `integration/overnight-linux` (commit 175fe11), com o teste de não-exposição; o teste de #54 já estava na branch. O candidato `e73506c` entregue anteriormente não incluía a discovery; o novo head da overnight a inclui.
