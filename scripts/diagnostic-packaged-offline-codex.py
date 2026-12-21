@@ -50,9 +50,10 @@ def prepare(a):
     with tarfile.open(a.tar,'r:gz') as tar:
         member=one(m for m in tar.getmembers() if m.name in (BIN,'./'+BIN) and m.isfile())
         copy(tar.extractfile(member),out/'codex-real')
-    for n in ('calango','codex-real'):
+    (out/'codex').write_text(WRAP)
+    for n in ('calango','codex-real','codex'):
         (out/n).chmod(0o755)
-    (out/'SHA256.json').write_text(json.dumps({n:sha(out/n) for n in ('calango','codex-real')}))
+    (out/'SHA256.json').write_text(json.dumps({n:sha(out/n) for n in ('calango','codex-real','codex')}))
     (out/DEB).unlink()
     out.chmod(0o755)
 def run(a):
@@ -66,7 +67,10 @@ def run(a):
     subprocess.run(parts,check=True,timeout=100)
 WRAP = """#!/usr/local/bin/python3
 import os, pathlib, subprocess, sys
-root = pathlib.Path(__file__).resolve().parent.parent
+home = pathlib.Path(os.environ.get('HOME','/nonexistent')).resolve()
+root = home.parent
+if home.name != 'home' or root.parent != pathlib.Path('/tmp') or not root.name.startswith('calango-diag-'):
+    sys.exit(94)
 if sys.argv[1:] != ['login','status']:
     (root/'unexpected').touch()
     sys.exit(91)
@@ -93,22 +97,25 @@ def inside(a):
     libc = os.confstr('CS_GNU_LIBC_VERSION')
     check(libc.startswith('glibc ') and tuple(map(int,libc.split()[1].split('.'))) >= (2,39),'glibc >= 2.39 required')
     manifest=json.loads(P('/fixtures/SHA256.json').read_text())
-    check(set(manifest)=={'calango','codex-real'},'prepared manifest')
+    check(set(manifest)=={'calango','codex-real','codex'},'prepared manifest')
     for n,digest in manifest.items():
-        check(n in ('calango','codex-real') and sha(P('/fixtures')/n)==digest,'prepared file digest')
+        check(n in ('calango','codex-real','codex') and sha(P('/fixtures')/n)==digest,'prepared file digest')
+    check(P('/fixtures/codex').read_bytes()==WRAP.encode() and os.access('/usr/local/bin/python3',os.X_OK),'CLI guard or interpreter mismatch')
     codex=subprocess.run(['/fixtures/codex-real','--version'],capture_output=True,env={'HOME':'/tmp','PATH':'/usr/bin:/bin'},timeout=8)
     check(codex.returncode==0,'CLI version command exit')
     check(codex.stdout.strip()==b'codex-cli 0.179.0','CLI version output mismatch')
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(prefix='calango-diag-',dir='/tmp') as tmp:
         root=P(tmp)
-        for n in ('home','config','state','cache','cli-home','daemon-data','bin'):
+        for n in ('home','config','state','cache','cli-home','daemon-data'):
             (root/n).mkdir(mode=0o700)
-        wrapper=root/'bin/codex'; wrapper.write_text(WRAP); wrapper.chmod(0o700)
+        probe=root/'mount-mode-probe'; probe.touch(); probe.chmod(0o700)
+        print('Temporary mount: execute-access allowed' if os.access(probe,os.X_OK,effective_ids=True) else 'Temporary mount: execute-access denied')
+        check(shutil.which('codex',path='/fixtures')=='/fixtures/codex','read-only CLI guard is not executable')
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
         env={'HOME':str(root/'home'),'XDG_CONFIG_HOME':str(root/'config'),'XDG_DATA_HOME':str(root/'state'),
              'XDG_CACHE_HOME':str(root/'cache'),'CODEX_HOME':str(root/'cli-home'),
-             'PATH':str(root/'bin')+':/usr/bin:/bin',
+             'PATH':'/fixtures:/usr/bin:/bin',
              'CALANGO_ADDR':f'127.0.0.1:{port}','CALANGO_DATA_DIR':str(root/'daemon-data'),
              'CALANGO_VAULT_KEY':base64.b64encode(os.urandom(32)).decode('ascii')}
         daemon='/fixtures/calango'
