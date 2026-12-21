@@ -94,9 +94,7 @@ describe('UsageScreen', () => {
     );
 
     await user.clear(end);
-    await waitFor(() =>
-      expect(client.getUsage).toHaveBeenLastCalledWith({ groupBy: 'agent', from, to: undefined }),
-    );
+    await waitFor(() => expect(client.getUsage).toHaveBeenLastCalledWith({ groupBy: 'agent', from, to: undefined }));
   });
 
   it('mostra o erro de carregamento', async () => {

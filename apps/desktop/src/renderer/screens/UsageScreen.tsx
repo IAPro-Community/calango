@@ -39,7 +39,10 @@ export function UsageScreen({ client, t }: ScreenProps) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
 
-  const query = useMemo<UsageQuery>(() => ({ groupBy, from: dayStart(from), to: dayStart(to, true) }), [groupBy, from, to]);
+  const query = useMemo<UsageQuery>(
+    () => ({ groupBy, from: dayStart(from), to: dayStart(to, true) }),
+    [groupBy, from, to],
+  );
   const load = useCallback(() => client.getUsage(query), [client, query]);
   const { data, error } = usePoll(load, 15_000);
   const rows = data ?? [];
