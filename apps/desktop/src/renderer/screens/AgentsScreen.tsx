@@ -656,7 +656,7 @@ function AgentForm({
         {drafting ? t('commonLoading') : t('agentDraftAction')}
       </Button>
       {draft !== null && (
-        <div className="rounded-md border border-line bg-paper p-sm" role="status">
+        <output className="block rounded-md border border-line bg-paper p-sm">
           <p className="m-0 font-body text-[13px] text-ink">{t('agentDraftPreview')}</p>
           {draft.needs !== undefined && draft.needs.length > 0 && (
             <p className="muted">
@@ -664,7 +664,7 @@ function AgentForm({
             </p>
           )}
           {draft.notes !== undefined && draft.notes.length > 0 && <p className="muted">{draft.notes.join(' ')}</p>}
-        </div>
+        </output>
       )}
       <Field label={t('agentName')}>
         <Input value={name} onChange={(event) => setName(event.target.value)} required />
