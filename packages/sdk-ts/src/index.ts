@@ -40,6 +40,10 @@ export type ADEProjectInput = Schemas['ADEProjectInput'];
 export type ADEWorktree = Schemas['ADEWorktree'];
 export type ADEWorktreeInput = Schemas['ADEWorktreeInput'];
 export type ADEWorktreeDiff = Schemas['ADEWorktreeDiff'];
+export type ADETreeEntry = Schemas['ADETreeEntry'];
+export type ADEFile = Schemas['ADEFile'];
+export type ADEFileWrite = Schemas['ADEFileWrite'];
+export type ADEFileDiff = Schemas['ADEFileDiff'];
 export type SkillDiscovery = Schemas['SkillDiscovery'];
 export type DiscoveredSkill = Schemas['DiscoveredSkill'];
 export type SkippedSkill = Schemas['SkippedSkill'];
@@ -172,6 +176,13 @@ export interface CalangoClient {
   mergeADEWorktree(worktreeId: string): Promise<ADEWorktree>;
   /** Discards a clean worktree; requires confirm=true and keeps the branch. */
   discardADEWorktree(worktreeId: string, confirm: boolean): Promise<void>;
+  /** File tree of an active worktree, bounded and confined to it (#85). */
+  listADEFiles(worktreeId: string): Promise<ADETreeEntry[]>;
+  /** Content is base64; only regular files up to 1 MiB are returned. */
+  readADEFile(worktreeId: string, path: string): Promise<ADEFile>;
+  /** expected is the base64 content the editor loaded; a mismatch is a 409. */
+  writeADEFile(worktreeId: string, input: ADEFileWrite): Promise<void>;
+  diffADEFile(worktreeId: string, path: string): Promise<ADEFileDiff>;
   /** Read-only scan of the authorized skill directories. */
   discoverSkills(): Promise<SkillDiscovery>;
   listImportedSkills(): Promise<ImportedSkill[]>;
@@ -360,6 +371,14 @@ export function createClient(options: ClientOptions): CalangoClient {
       request<ADEWorktree>('POST', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/merge`),
     discardADEWorktree: (worktreeId, confirm) =>
       request<void>('POST', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/discard`, { confirm }),
+    listADEFiles: (worktreeId) =>
+      request<ADETreeEntry[]>('GET', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/files`),
+    readADEFile: (worktreeId, path) =>
+      request<ADEFile>('GET', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/file?path=${encodeURIComponent(path)}`),
+    writeADEFile: (worktreeId, input) =>
+      request<void>('PUT', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/file`, input),
+    diffADEFile: (worktreeId, path) =>
+      request<ADEFileDiff>('GET', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/file-diff?path=${encodeURIComponent(path)}`),
 
     discoverSkills: () => request<SkillDiscovery>('GET', '/v1/skill-imports/discover'),
     listImportedSkills: () => request<ImportedSkill[]>('GET', '/v1/skill-imports'),

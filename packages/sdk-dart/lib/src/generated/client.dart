@@ -1025,6 +1025,48 @@ final class CalangoClient {
     return ADEWorktree.fromJson(response as Map<String, Object?>);
   }
 
+  /// List files of an active worktree, bounded
+  Future<List<ADETreeEntry>> listADEFiles(String id) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/files',
+    );
+    return (response as List<Object?>).map((e) => ADETreeEntry.fromJson(e as Map<String, Object?>)).toList();
+  }
+
+  /// Read one worktree file (base64), bounded to 1 MiB
+  Future<ADEFile> readADEFile(String id, {required String path}) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/file',
+      query: <String, String?>{
+        'path': path,
+      },
+    );
+    return ADEFile.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Write one worktree file; expected guards concurrent edits
+  Future<void> writeADEFile(String id, ADEFileWrite body) async {
+    await _transport.sendJson(
+      'PUT',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/file',
+      body: body.toJson(),
+    );
+  }
+
+  /// Unified diff of one worktree path versus HEAD
+  Future<ADEFileDiff> diffADEFile(String id, {required String path}) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/file-diff',
+      query: <String, String?>{
+        'path': path,
+      },
+    );
+    return ADEFileDiff.fromJson(response as Map<String, Object?>);
+  }
+
   /// Discard a clean worktree; requires confirm=true, keeps the branch
   Future<void> discardADEWorktree(String id, {ADEWorktreeDiscardInput? body}) async {
     await _transport.sendJson(

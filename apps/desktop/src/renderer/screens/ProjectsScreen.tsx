@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { ADEProject, ADEWorktree, ADEWorktreeDiff } from '@calango/sdk-ts';
+import type { ADEProject, ADETreeEntry, ADEWorktree, ADEWorktreeDiff } from '@calango/sdk-ts';
 import { usePoll } from '../usePoll';
 import type { ScreenProps } from './props';
 import { Button, Card, Field, Input, PageHeader, Select } from '@';
+import { base64ToText, FileEditor, textToBase64 } from './FileEditor';
 
 // Projects screen (#82) and task worktrees (#83). A project is a repository
 // directory explicitly authorized by the owner; worktrees are isolated branches
@@ -15,6 +16,7 @@ export function ProjectsScreen({ client, t }: ScreenProps) {
   const { data, error, refresh } = usePoll(load, 10_000);
   const [actionError, setActionError] = useState<string | null>(null);
   const [diff, setDiff] = useState<{ worktree: ADEWorktree; data: ADEWorktreeDiff } | null>(null);
+  const [selectedWorktree, setSelectedWorktree] = useState<ADEWorktree | null>(null);
 
   const projects = data?.projects ?? [];
   const worktrees = data?.worktrees ?? [];
@@ -92,6 +94,9 @@ export function ProjectsScreen({ client, t }: ScreenProps) {
                     </div>
                     {wt.state === 'active' && (
                       <div className="flex flex-wrap gap-2xs">
+                        <Button variant="ghost" onClick={() => setSelectedWorktree(wt)}>
+                          {t('editorFiles')}
+                        </Button>
                         <Button
                           variant="ghost"
                           onClick={() =>
@@ -150,7 +155,162 @@ export function ProjectsScreen({ client, t }: ScreenProps) {
           </div>
         </div>
       </Card>
+      {selectedWorktree !== null && selectedWorktree.state === 'active' && (
+        <Card title={`${t('editorFiles')}: ${selectedWorktree.branch}`}>
+          <p className="muted">{t('editorHint')}</p>
+          <WorktreePanel
+            key={selectedWorktree.id}
+            client={client}
+            t={t}
+            worktree={selectedWorktree}
+            onChanged={refresh}
+          />
+        </Card>
+      )}
     </section>
+  );
+}
+
+function WorktreePanel({ client, t, worktree }: ScreenProps & { worktree: ADEWorktree; onChanged: () => void }) {
+  const [entries, setEntries] = useState<ADETreeEntry[] | null>(null);
+  const [panelError, setPanelError] = useState<string | null>(null);
+  const [path, setPath] = useState<string | null>(null);
+  const [loadedBase, setLoadedBase] = useState<string>('');
+  const [text, setText] = useState<string>('');
+  const [savedText, setSavedText] = useState<string>('');
+  const [saving, setSaving] = useState(false);
+  const [fileDiff, setFileDiff] = useState<string | null>(null);
+
+  const describe = useCallback(
+    (err: unknown) => {
+      if (err instanceof Error && err.message.toLowerCase().includes('changed since')) {
+        return t('editorReloadConflict');
+      }
+      return err instanceof Error ? err.message : String(err);
+    },
+    [t],
+  );
+
+  useEffect(() => {
+    let active = true;
+    client.listADEFiles(worktree.id).then(
+      (list) => {
+        if (active) setEntries(list.filter((entry) => !entry.dir));
+      },
+      (err: unknown) => {
+        if (active) setPanelError(describe(err));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [client, worktree.id, describe]);
+
+  async function openFile(nextPath: string) {
+    setPanelError(null);
+    setFileDiff(null);
+    try {
+      const file = await client.readADEFile(worktree.id, nextPath);
+      const decoded = base64ToText(file.content);
+      setPath(nextPath);
+      setLoadedBase(file.content);
+      setText(decoded);
+      setSavedText(decoded);
+    } catch (err) {
+      setPanelError(describe(err));
+    }
+  }
+
+  async function saveFile() {
+    if (path === null) return;
+    setPanelError(null);
+    setSaving(true);
+    try {
+      await client.writeADEFile(worktree.id, {
+        path,
+        expected: loadedBase,
+        content: textToBase64(text),
+      });
+      setLoadedBase(textToBase64(text));
+      setSavedText(text);
+    } catch (err) {
+      setPanelError(describe(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function showDiff() {
+    if (path === null) return;
+    setPanelError(null);
+    try {
+      const result = await client.diffADEFile(worktree.id, path);
+      setFileDiff(result.diff || t('worktreeDiffEmpty'));
+    } catch (err) {
+      setPanelError(describe(err));
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-sm">
+      {panelError && (
+        <p className="error" role="alert">
+          {panelError}
+        </p>
+      )}
+      {entries === null ? (
+        <p className="muted">{t('commonLoading')}</p>
+      ) : entries.length === 0 ? (
+        <p className="muted">{t('worktreeDiffEmpty')}</p>
+      ) : (
+        <div className="grid grid-cols-[minmax(180px,240px)_minmax(0,1fr)] items-start gap-md">
+          <ul className="list max-h-[460px] overflow-y-auto">
+            {entries.map((entry) => (
+              <li key={entry.path}>
+                <button
+                  type="button"
+                  className={`cursor-pointer border-0 bg-transparent p-0 text-left font-mono text-[12px] ${
+                    entry.path === path ? 'font-bold text-ink' : 'text-ink-soft'
+                  }`}
+                  onClick={() => void openFile(entry.path)}
+                >
+                  {entry.path}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="min-w-0">
+            {path === null ? (
+              <p className="muted">{t('editorNoFile')}</p>
+            ) : (
+              <>
+                <FileEditor
+                  key={`${worktree.id}:${path}`}
+                  path={path}
+                  value={text}
+                  t={t}
+                  dirty={text !== savedText}
+                  saving={saving}
+                  onSave={() => void saveFile()}
+                  onReload={() => void openFile(path)}
+                  onChange={setText}
+                />
+                <div className="mt-2xs">
+                  <Button variant="ghost" size="sm" onClick={() => void showDiff()} disabled={saving}>
+                    {t('editorFileDiff')}
+                  </Button>
+                </div>
+                {fileDiff !== null && (
+                  <pre className="mt-2xs max-h-[240px] overflow-auto rounded-sm border border-line bg-paper p-xs font-mono text-[11.5px]">
+                    {fileDiff}
+                  </pre>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

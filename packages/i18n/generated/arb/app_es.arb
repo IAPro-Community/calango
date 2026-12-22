@@ -530,5 +530,13 @@
   "worktreeActive": "activo",
   "worktreeDiscarded": "descartado",
   "worktreeDiffEmpty": "Sin cambios en el worktree.",
-  "worktreeOpenTerminal": "Abrir en terminal"
+  "worktreeOpenTerminal": "Abrir en terminal",
+  "fileSave": "Guardar",
+  "fileReload": "Recargar",
+  "editorHint": "Los archivos mostrados pertenecen al worktree seleccionado. Guardar escribe en disco; el commit sigue siendo manual.",
+  "editorSelectWorktree": "Selecciona un worktree activo para abrir el árbol de archivos.",
+  "editorNoFile": "Ningún archivo seleccionado.",
+  "editorFileDiff": "Diff del archivo",
+  "editorFiles": "Archivos",
+  "editorReloadConflict": "El archivo cambió desde que se cargó. Recarga antes de guardar."
 }

@@ -531,7 +531,15 @@
     "worktreeActive": "ativa",
     "worktreeDiscarded": "descartada",
     "worktreeDiffEmpty": "Sem alterações no worktree.",
-    "worktreeOpenTerminal": "Abrir no terminal"
+    "worktreeOpenTerminal": "Abrir no terminal",
+    "fileSave": "Salvar",
+    "fileReload": "Recarregar",
+    "editorHint": "Os arquivos exibidos pertencem ao worktree selecionado. Salvar grava no disco; o commit continua manual.",
+    "editorSelectWorktree": "Selecione um worktree ativo para abrir a árvore de arquivos.",
+    "editorNoFile": "Nenhum arquivo selecionado.",
+    "editorFileDiff": "Diff do arquivo",
+    "editorFiles": "Arquivos",
+    "editorReloadConflict": "O arquivo mudou desde que foi carregado. Recarregue antes de salvar."
   },
   "en": {
     "settingsConnectorHintStdio": "Check that the executable is installed on the node and that its configured arguments are correct.",
@@ -1064,7 +1072,15 @@
     "worktreeActive": "active",
     "worktreeDiscarded": "discarded",
     "worktreeDiffEmpty": "No worktree changes.",
-    "worktreeOpenTerminal": "Open in terminal"
+    "worktreeOpenTerminal": "Open in terminal",
+    "fileSave": "Save",
+    "fileReload": "Reload",
+    "editorHint": "Shown files belong to the selected worktree. Save writes to disk; commit stays manual.",
+    "editorSelectWorktree": "Select an active worktree to open the file tree.",
+    "editorNoFile": "No file selected.",
+    "editorFileDiff": "File diff",
+    "editorFiles": "Files",
+    "editorReloadConflict": "The file changed since it was loaded. Reload before saving."
   },
   "es": {
     "settingsConnectorHintStdio": "Comprueba que el ejecutable esté instalado en el nodo y que los argumentos configurados sean correctos.",
@@ -1597,6 +1613,14 @@
     "worktreeActive": "activo",
     "worktreeDiscarded": "descartado",
     "worktreeDiffEmpty": "Sin cambios en el worktree.",
-    "worktreeOpenTerminal": "Abrir en terminal"
+    "worktreeOpenTerminal": "Abrir en terminal",
+    "fileSave": "Guardar",
+    "fileReload": "Recargar",
+    "editorHint": "Los archivos mostrados pertenecen al worktree seleccionado. Guardar escribe en disco; el commit sigue siendo manual.",
+    "editorSelectWorktree": "Selecciona un worktree activo para abrir el árbol de archivos.",
+    "editorNoFile": "Ningún archivo seleccionado.",
+    "editorFileDiff": "Diff del archivo",
+    "editorFiles": "Archivos",
+    "editorReloadConflict": "El archivo cambió desde que se cargó. Recarga antes de guardar."
   }
 }

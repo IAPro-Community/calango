@@ -530,5 +530,13 @@
   "worktreeActive": "active",
   "worktreeDiscarded": "discarded",
   "worktreeDiffEmpty": "No worktree changes.",
-  "worktreeOpenTerminal": "Open in terminal"
+  "worktreeOpenTerminal": "Open in terminal",
+  "fileSave": "Save",
+  "fileReload": "Reload",
+  "editorHint": "Shown files belong to the selected worktree. Save writes to disk; commit stays manual.",
+  "editorSelectWorktree": "Select an active worktree to open the file tree.",
+  "editorNoFile": "No file selected.",
+  "editorFileDiff": "File diff",
+  "editorFiles": "Files",
+  "editorReloadConflict": "The file changed since it was loaded. Reload before saving."
 }
