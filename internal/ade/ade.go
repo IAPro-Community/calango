@@ -131,6 +131,20 @@ func runGit(ctx context.Context, client gitops.Client, dir string, args ...strin
 	return cmd.Output()
 }
 
+func runGitCombined(ctx context.Context, client gitops.Client, dir string, args ...string) ([]byte, error) {
+	cmd := client.Command(ctx, "git", append([]string{"-C", dir}, args...)...)
+	return cmd.CombinedOutput()
+}
+
+func hasGitIdentity(ctx context.Context, client gitops.Client, dir string) bool {
+	name, err := runGit(ctx, client, dir, "config", "--get", "user.name")
+	if err != nil || len(strings.TrimSpace(string(name))) == 0 {
+		return false
+	}
+	email, err := runGit(ctx, client, dir, "config", "--get", "user.email")
+	return err == nil && len(strings.TrimSpace(string(email))) != 0
+}
+
 // CreateProject registers an authorized repository checkout (#82).
 func (s *Service) CreateProject(ctx context.Context, ownerID, name, repoPath, defaultBase string) (core.ADEProject, error) {
 	if strings.TrimSpace(ownerID) == "" {
@@ -328,8 +342,14 @@ func (s *Service) Merge(ctx context.Context, ownerID, id string) (core.ADEWorktr
 	if preview.Conflict {
 		return core.ADEWorktree{}, fmt.Errorf("%w: merge has conflicts", core.ErrConflict)
 	}
-	// Merge in the project checkout; git refuses non-fast-forward without -m.
-	if out, err := runGit(ctx, client, project.RepoPath, "merge", "--no-ff", "--no-edit", head); err != nil {
+	// Merge in the project checkout. Merge creates a commit, so a runner
+	// without a configured git identity still gets a deterministic author; the
+	// user's own identity is used first when present.
+	mergeArgs := []string{"merge", "--no-ff", "--no-edit", head}
+	if !hasGitIdentity(ctx, client, project.RepoPath) {
+		mergeArgs = append([]string{"-c", "user.name=Calango", "-c", "user.email=calango@localhost"}, mergeArgs...)
+	}
+	if out, err := runGitCombined(ctx, client, project.RepoPath, mergeArgs...); err != nil {
 		return core.ADEWorktree{}, fmt.Errorf("merge branch: %w %s", err, strings.TrimSpace(string(out)))
 	}
 	now := s.cfg.Now().UTC()
