@@ -11,9 +11,9 @@ Adaptadores efetivos hoje:
 |---|---|---|
 | Codex (CLI `codex exec --json`) | `internal/harness/codex.go` | CLI nativo, JSONL, com comandos e MCP por turno |
 | Anthropic (Messages API) | `internal/anthropic/anthropic.go` | API HTTP, SSE, texto direto, sem ferramentas |
+| Claude Code (CLI `claude -p --output-format stream-json`) | `internal/harness/claude.go` | CLI nativo, JSONL fresh single-shot, home isolado, MCP por turno |
 
-Nenhum outro provider tem adaptador no core. Adaptadores futuros (#110–#112,
-#127) não são gate do v0.2.0.
+Claude Code foi adicionado em #110 (PR #352) com o mesmo contrato (disponibilidade por hint local de credenciais, fresh exec sem resume, usage whole-tree do SDK, cancelamento por process group, MCP via config 0600). OpenCode (#111) e Antigravity (#112) seguem bloqueados no SDK (ver comentários das issues).
 
 ## Contrato comum
 

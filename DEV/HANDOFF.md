@@ -68,3 +68,10 @@
 - Maestro CLI behavior was validated in a throwaway home, and Calango manager/routes/audit/update/rollback now exist. F1-T16 linked agents run with the stable `CODEX_HOME` (ADR 0014); no real Codex session was run.
 - MCP (F1-T12) done in code (2026-11-23, ADR 0018): go-sdk v1.3.0 with Go minimum 1.23 (owner choice). Connectors, `read`/`write` grants, per-turn gateway at `/mcp`, writes through approvals, Codex wiring. Not verified live with Codex. Later go-sdk versions need Go 1.24/1.25: do not upgrade without a new owner decision.
 - Owner items for the site: CLA legal name, contact emails (`licenca@`, `seguranca@`, `conduta@` at calango.dev), Caddy domain placeholder, Terms of Service link.
+
+## Retomada 21/12/2026 (terceira leva)
+
+- Head do candidato `integration/overnight-linux`: `f326b04` (código) + docs; SDK `acdcf59` inalterado. Entrega em `.overnight/entrega/f326b044…/` (deb/AppImage/SHA256SUMS/logs) e gate em `.overnight/run-XZF3larw/` (14/14).
+- PRs abertos para develop (promoção humana): #351 (CLI headless + MCP control, issue #219 fechada) e #352 (adaptador Claude Code CLI, issue #110 fechada). Overnight contém ambos.
+- Bloqueios documentados: #111 OpenCode (`VerifyTerminal` do host sem contrato no SDK), #112 Antigravity (SDK sem provider/parser), #121 (depende #53), #122 (depende #57), #125 (além do recorte inicial), #127 (Claude entregue).
+- Próxima ação: validação pessoal de Kiver (instalar `.deb` em Pop!_OS/Ubuntu, abrir app/Web, sessão GUI); demais pendências são humanas/externas (credenciais reais, Figma, piloto, revisão de PRs).

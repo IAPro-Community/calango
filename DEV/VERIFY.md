@@ -665,3 +665,13 @@ Ambiente: `develop` em `a3f1205` (após o PR #234); GitHub API do repositório `
 | Leitura de volta dos dois rulesets | PASS; `enforcement: active` preservado nos dois; squash-only na `develop` e merge commit na `main` inalterados |
 
 Não verificado: keyring real do sistema (`CALANGO_TEST_OS_KEYRING=1`), assinatura de artefato assinado, shutdown gracioso do daemon no Windows, instalação limpa do app Electron em cada sistema e homologação manual de Linux/macOS. Esses gates permanecem em `DEV/CI_NATIVA.md` e não são cobertos por passar na CI.
+
+## Candidato Linux 21/12/2026 — terceira leva (`f326b04` + SDK `acdcf59`)
+
+| Verificação | Resultado |
+|---|---|
+| `bash scripts/overnight/run.sh all` (`.overnight/run-XZF3larw/`) | 14/14 estágios exit 0 (sdk-1.23/1.25/1.26, sdk-race, sdk-react, pin, quality, race, harness, e2e, smoke, package, checksums, upgrade); árvore limpa; heads==end |
+| Pacotes | `.overnight/entrega/f326b044…/Calango-0.1.0-linux-amd64.deb` e `…AppImage` com `sha256sum -c SHA256SUMS` OK |
+| Testes novos | `cmd/calango` (httptest bearer/erros, status→exit, ask idempotente, MCP in-memory read-only/opt-in/needs_user), `internal/harness` (fake Claude: stream-json, usage 22/8, args fresh, stdin, home isolado, MCP 0600 sem token em argv, signed-out sem exec, not installed, falha sem eco, usage estimado, cancelamento), `internal/providers` (kind listado, home 0700, resolve/delete, default compartilhado, label/conflict), `internal/api` (catálogo de kinds com `claude`) |
+| CI dos PRs | #351 e #352: 34/34 SUCCESS (inclui quality-gate, go, ci-nativa Linux/macOS/Windows, SDKs) |
+| Limite | login real/API Anthropic e credenciais pagas não exercitados; protocolo Claude coberto por fake CLI |

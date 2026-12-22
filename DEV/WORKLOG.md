@@ -356,3 +356,9 @@
 
 - Branch `integration/overnight-linux` avançou de 0d8fff1 para f690b4e5: 175fe11 traz `GET /v1/discovery` (implementação + teste de não-exposição); o teste #54 já estava presente (de3a3b3). SDK segue `acdcf59`.
 - `run.sh verify` 10/10 e `run.sh package` 4/4 exit 0; SHA256SUMS reconferido. Pacotes no diretório de entrega do head.
+
+## 2026-12-21 — terceira leva: CLI/MCP de controle e adaptador Claude Code
+
+- #219 (PR #351, overnight 40d0b69/8ed6ba2): `cmd/calango/headless.go` + `mcp_control.go` — subcomandos `agents list`, `conversations list --q`, `run get|wait|stop`, `ask [--wait]`, `mcp-control` (stdio) falando com a API HTTP do daemon; token via `CALANGO_TOKEN` ou cofre, nunca logado; exit 0/1/2/3(aprovação)/4(timeout); MCP read-only por padrão, `send_message` opt-in (`CALANGO_MCP_ALLOW_SEND=1`, idempotency_key obrigatória), `stop_run` opt-in (`CALANGO_MCP_ALLOW_CONTROL=1`); `wait_run` devolve `needs_user=true` sem aprovar. Testes httptest + MCP in-memory; staticcheck corrigido.
+- #110 (PR #352, overnight 647fd81/b463736/f326b04): `internal/harness/claude.go` — `claude -p --output-format stream-json --verbose --model` fresh (nunca resume/continue), decoder SDK com evento terminal e usage whole-tree; home isolado `accounts/claude/<label>` (HOME + CLAUDE_CONFIG_DIR, 0700; default compartilha ~/.claude), criado no cadastro e removido no delete; `Available` por hint local de credenciais; config MCP temporária 0600 removida após o turno, token em `CALANGO_MCP_TOKEN` fora do argv; `ProviderKindClaude` em core/providers/OpenAPI/SDK TS+Dart; setup `claude auth login`. Fake CLI + testes providers/api; falhas CI Windows de permissão POSIX corrigidas (c5c4c62, f326b04).
+- Gate `run.sh all` 14/14 exit 0 em `.overnight/run-XZF3larw/` sobre `f326b04`/`acdcf59`; entrega `.overnight/entrega/f326b044…/` copiada e SHA256SUMS verificado.
