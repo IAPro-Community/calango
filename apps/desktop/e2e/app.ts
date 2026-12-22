@@ -200,7 +200,7 @@ export async function startConversation(page: Page, title: string): Promise<void
   await page.getByRole('button', { name: t('navConversations'), exact: true }).click();
   await page.getByLabel(t('conversationTitleLabel')).fill(title);
   await page.getByRole('button', { name: t('actionNewConversation') }).click();
-  await page.getByRole('button', { name: title }).waitFor();
+  await page.getByRole('button', { name: title, exact: true }).waitFor();
 }
 
 /** send types a message in the open conversation and sends it. */
