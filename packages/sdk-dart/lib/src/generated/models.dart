@@ -2427,6 +2427,76 @@ final class SkillPatch {
   }
 }
 
+final class AgentDraft {
+  const AgentDraft({
+    required this.name,
+    required this.role,
+    required this.instructions,
+    required this.tokenLimitMonth,
+    required this.approvalLevel,
+    required this.runOn,
+    this.suggestedModel,
+    this.availableKinds,
+    this.needs,
+    this.notes,
+    required this.complete,
+  });
+
+  factory AgentDraft.fromJson(Map<String, Object?> json) {
+    return AgentDraft(
+      name: json['name'] as String,
+      role: json['role'] as String,
+      instructions: json['instructions'] as String,
+      tokenLimitMonth: json['token_limit_month'] as int,
+      approvalLevel: AgentDraftApprovalLevel.fromJson(json['approval_level'] as String),
+      runOn: AgentDraftRunOn.fromJson(json['run_on'] as String),
+      suggestedModel: json['suggested_model'] as String?,
+      availableKinds: json['available_kinds'] == null ? null : (json['available_kinds'] as List<Object?>).map((e) => e as String).toList(),
+      needs: json['needs'] == null ? null : (json['needs'] as List<Object?>).map((e) => e as String).toList(),
+      notes: json['notes'] == null ? null : (json['notes'] as List<Object?>).map((e) => e as String).toList(),
+      complete: json['complete'] as bool,
+    );
+  }
+
+  final String name;
+
+  final String role;
+
+  final String instructions;
+
+  final int tokenLimitMonth;
+
+  final AgentDraftApprovalLevel approvalLevel;
+
+  final AgentDraftRunOn runOn;
+
+  final String? suggestedModel;
+
+  final List<String>? availableKinds;
+
+  final List<String>? needs;
+
+  final List<String>? notes;
+
+  final bool complete;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'role': role,
+      'instructions': instructions,
+      'token_limit_month': tokenLimitMonth,
+      'approval_level': approvalLevel.toJson(),
+      'run_on': runOn.toJson(),
+      'suggested_model': ?suggestedModel,
+      'available_kinds': ?availableKinds,
+      'needs': ?needs,
+      'notes': ?notes,
+      'complete': complete,
+    };
+  }
+}
+
 final class TemplateManifest {
   const TemplateManifest({
     required this.schemaVersion,
@@ -3305,6 +3375,45 @@ enum AgentApprovalLevel {
       if (candidate.value == value) return candidate;
     }
     throw FormatException('Unknown AgentApprovalLevel value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum AgentDraftApprovalLevel {
+  always('always'),
+  sensitive('sensitive');
+
+  const AgentDraftApprovalLevel(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static AgentDraftApprovalLevel fromJson(String value) {
+    for (final candidate in AgentDraftApprovalLevel.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown AgentDraftApprovalLevel value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum AgentDraftRunOn {
+  pc('pc'),
+  vps('vps'),
+  auto('auto');
+
+  const AgentDraftRunOn(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static AgentDraftRunOn fromJson(String value) {
+    for (final candidate in AgentDraftRunOn.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown AgentDraftRunOn value', value);
   }
 
   String toJson() => value;
