@@ -374,11 +374,17 @@ export function createClient(options: ClientOptions): CalangoClient {
     listADEFiles: (worktreeId) =>
       request<ADETreeEntry[]>('GET', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/files`),
     readADEFile: (worktreeId, path) =>
-      request<ADEFile>('GET', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/file?path=${encodeURIComponent(path)}`),
+      request<ADEFile>(
+        'GET',
+        `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/file?path=${encodeURIComponent(path)}`,
+      ),
     writeADEFile: (worktreeId, input) =>
       request<void>('PUT', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/file`, input),
     diffADEFile: (worktreeId, path) =>
-      request<ADEFileDiff>('GET', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/file-diff?path=${encodeURIComponent(path)}`),
+      request<ADEFileDiff>(
+        'GET',
+        `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/file-diff?path=${encodeURIComponent(path)}`,
+      ),
 
     discoverSkills: () => request<SkillDiscovery>('GET', '/v1/skill-imports/discover'),
     listImportedSkills: () => request<ImportedSkill[]>('GET', '/v1/skill-imports'),
