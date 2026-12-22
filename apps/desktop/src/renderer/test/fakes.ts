@@ -41,6 +41,7 @@ export function fakeClient(overrides: Partial<Methods<CalangoClient>> = {}) {
     'deleteVaultSecret',
     'listConversations',
     'createConversation',
+    'organizeConversation',
     'listMessages',
     'sendMessage',
     'getRun',

@@ -500,7 +500,8 @@ export const messages = {
     "settingsLanguageSystem": "Seguir o sistema",
     "settingsLanguagePt": "Português (Brasil)",
     "settingsLanguageEn": "English",
-    "settingsLanguageEs": "Español"
+    "settingsLanguageEs": "Español",
+    "conversationUnreadBadge": "não lida(s)"
   },
   "en": {
     "settingsConnectorHintStdio": "Check that the executable is installed on the node and that its configured arguments are correct.",
@@ -1002,7 +1003,8 @@ export const messages = {
     "settingsLanguageSystem": "Follow the system",
     "settingsLanguagePt": "Português (Brasil)",
     "settingsLanguageEn": "English",
-    "settingsLanguageEs": "Español"
+    "settingsLanguageEs": "Español",
+    "conversationUnreadBadge": "unread"
   },
   "es": {
     "settingsConnectorHintStdio": "Comprueba que el ejecutable esté instalado en el nodo y que los argumentos configurados sean correctos.",
@@ -1504,7 +1506,8 @@ export const messages = {
     "settingsLanguageSystem": "Seguir el sistema",
     "settingsLanguagePt": "Português (Brasil)",
     "settingsLanguageEn": "English",
-    "settingsLanguageEs": "Español"
+    "settingsLanguageEs": "Español",
+    "conversationUnreadBadge": "sin leer"
   }
 } as const;
 

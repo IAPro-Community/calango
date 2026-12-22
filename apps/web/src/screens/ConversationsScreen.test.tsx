@@ -140,7 +140,6 @@ describe('ConversationsScreen', () => {
   });
 
   it('fixa, arquiva, restaura e busca conversas sem alterar a seleção', async () => {
-    window.localStorage.removeItem('calango.web.conversationOrganization.v1');
     const api = createFakeApi({
       conversations: [
         conversationFixture({ id: 'conv-1', title: 'Plano de hoje' }),
@@ -167,10 +166,13 @@ describe('ConversationsScreen', () => {
 
     await userEvent.type(screen.getByRole('searchbox'), 'zzz');
     expect(screen.getByText(t('conversationNoResults'))).toBeInTheDocument();
-    expect(JSON.parse(window.localStorage.getItem('calango.web.conversationOrganization.v1') ?? '{}')).toEqual({
-      pinned: ['conv-2'],
-      archived: ['conv-1'],
-    });
-    window.localStorage.removeItem('calango.web.conversationOrganization.v1');
+    // A organização é durável no daemon (PATCH /v1/conversations/{id}), não em localStorage.
+    expect(api.calls.filter((call) => call.method === 'PATCH').map((call) => call.path)).toEqual([
+      '/v1/conversations/conv-2',
+      '/v1/conversations/conv-1',
+    ]);
+    expect(api.state.conversations.find((c) => c.id === 'conv-2')?.pinned).toBe(true);
+    expect(api.state.conversations.find((c) => c.id === 'conv-1')?.archived).toBe(true);
+    expect(window.localStorage.getItem('calango.web.conversationOrganization.v1')).toBeNull();
   }, 15000);
 });

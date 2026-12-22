@@ -499,5 +499,6 @@
   "settingsLanguageSystem": "Seguir el sistema",
   "settingsLanguagePt": "Português (Brasil)",
   "settingsLanguageEn": "English",
-  "settingsLanguageEs": "Español"
+  "settingsLanguageEs": "Español",
+  "conversationUnreadBadge": "sin leer"
 }

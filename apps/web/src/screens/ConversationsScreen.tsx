@@ -6,34 +6,11 @@ import { webClient } from '../api';
 import { useConnection, useStreamEvents } from '../connection';
 import { isMessage, isRun, upsertMessage } from '../events';
 import { errorKey } from '../errors';
-import {
-  CONVERSATION_PREFS_KEY,
-  organizeConversations,
-  parsePrefs,
-  toggleArchived,
-  togglePinned,
-  type ConversationPrefs,
-} from '../conversationOrganization';
+import { organizeConversations, type ConversationPrefs } from '../conversationOrganization';
 import { useI18n, type MessageKey } from '../i18n';
 import { useResource } from '../useResource';
 
 type RunStatus = NonNullable<Run['status']>;
-
-function readPrefs(): ConversationPrefs {
-  try {
-    return parsePrefs(window.localStorage.getItem(CONVERSATION_PREFS_KEY));
-  } catch {
-    return parsePrefs(null);
-  }
-}
-
-function writePrefs(prefs: ConversationPrefs): void {
-  try {
-    window.localStorage.setItem(CONVERSATION_PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-    // Armazenamento indisponível: a organização vale só nesta sessão.
-  }
-}
 
 const RUN_STATUS_KEY: Record<RunStatus, MessageKey> = {
   queued: 'runQueued',
@@ -81,25 +58,46 @@ export function ConversationsScreen() {
   const client = useMemo(() => webClient(), []);
   const load = useCallback(async () => {
     const [conversations, agents] = await Promise.all([client.listConversations(), client.listAgents()]);
-    return { conversations, agents };
+    return { conversations: conversations ?? [], agents: agents ?? [] };
   }, [client]);
-  const { data, loading, error, refresh } = useResource(load, [client, epoch], 15_000);
+  const { data, loading, error, refresh, setData } = useResource(load, [client, epoch], 15_000);
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const createPanelId = useId();
-  const [prefs, setPrefs] = useState<ConversationPrefs>(() => readPrefs());
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [organizeError, setOrganizeError] = useState<string | null>(null);
   const searchId = useId();
 
   const conversations: Conversation[] = data?.conversations ?? [];
   const agents = data?.agents ?? [];
   const selectedConversation = conversations.find((conversation) => conversation.id === selected);
+  // A organização vem do daemon (pinned/archived por owner); o filtro local só
+  // aplica busca, ordenação e o botão "mostrar arquivadas".
+  const prefs: ConversationPrefs = {
+    pinned: conversations.filter((conversation) => conversation.pinned === true).map((conversation) => conversation.id),
+    archived: conversations
+      .filter((conversation) => conversation.archived === true)
+      .map((conversation) => conversation.id),
+  };
   const visibleConversations = organizeConversations(conversations, prefs, { query, showArchived });
 
-  useEffect(() => {
-    writePrefs(prefs);
-  }, [prefs]);
+  async function organize(conversationId: string, patch: { pinned?: boolean; archived?: boolean; read?: boolean }) {
+    setOrganizeError(null);
+    try {
+      // Atualiza a lista a partir da resposta do daemon sem esperar outro GET:
+      // o estado de organização é durável por owner no servidor.
+      const updated = await client.organizeConversation(conversationId, patch);
+      if (data !== null) {
+        setData({
+          ...data,
+          conversations: data.conversations.map((item) => (item.id === conversationId ? updated : item)),
+        });
+      }
+    } catch (err) {
+      setOrganizeError(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   useEffect(() => {
     if (selected === null && conversations[0] !== undefined) setSelected(conversations[0].id);
@@ -133,6 +131,11 @@ export function ConversationsScreen() {
       {error !== null && (
         <p className="m-0 font-body text-[13px] text-danger-text" role="alert">
           {t(errorKey(error))}
+        </p>
+      )}
+      {organizeError !== null && (
+        <p className="m-0 font-body text-[13px] text-danger-text" role="alert">
+          {organizeError}
         </p>
       )}
       <div className="grid grid-cols-1 gap-md lg:grid-cols-[300px_minmax(0,1fr)]">
@@ -206,13 +209,19 @@ export function ConversationsScreen() {
                             <span className="truncate">{conversation.title}</span>
                             {pinned && <span className="sr-only">{`, ${t('conversationPinnedBadge')}`}</span>}
                             {archived && <span className="sr-only">{`, ${t('conversationArchivedBadge')}`}</span>}
+                            {(conversation.unread ?? 0) > 0 && (
+                              <span className="ml-auto shrink-0 rounded-xs bg-ok-soft px-xs font-mono text-[11px] leading-[15px] font-medium text-moss-text">
+                                {conversation.unread}
+                                <span className="sr-only"> {t('conversationUnreadBadge')}</span>
+                              </span>
+                            )}
                           </button>
                           <button
                             type="button"
                             aria-pressed={pinned}
                             aria-label={`${pinned ? t('conversationUnpin') : t('conversationPin')}: ${conversation.title}`}
                             className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                            onClick={() => setPrefs((current) => togglePinned(current, conversation.id))}
+                            onClick={() => void organize(conversation.id, { pinned: !pinned })}
                           >
                             {pinned ? t('conversationUnpin') : t('conversationPin')}
                           </button>
@@ -220,7 +229,7 @@ export function ConversationsScreen() {
                             type="button"
                             aria-label={`${archived ? t('conversationRestore') : t('conversationArchive')}: ${conversation.title}`}
                             className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                            onClick={() => setPrefs((current) => toggleArchived(current, conversation.id))}
+                            onClick={() => void organize(conversation.id, { archived: !archived })}
                           >
                             {archived ? t('conversationRestore') : t('conversationArchive')}
                           </button>
