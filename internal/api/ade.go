@@ -75,10 +75,6 @@ type adeTreeEntry struct {
 	Size int64  `json:"size,omitempty"`
 }
 
-type adeFileRequest struct {
-	Path string `json:"path"`
-}
-
 type adeFileResponse struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`

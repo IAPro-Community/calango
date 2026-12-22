@@ -488,10 +488,9 @@ func (s *Service) ResolveTaskDir(ctx context.Context, ownerID, requested string)
 
 // TreeEntry is one file or directory inside a worktree.
 type TreeEntry struct {
-	Path    string `json:"path"`
-	Dir     bool   `json:"dir"`
-	Size    int64  `json:"size,omitempty"`
-	IsIface bool   `json:"-"`
+	Path string `json:"path"`
+	Dir  bool   `json:"dir"`
+	Size int64  `json:"size,omitempty"`
 }
 
 // MaxFileBytes bounds one read or write through the editor API (#85).
