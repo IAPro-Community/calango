@@ -5,6 +5,7 @@ import type {
   ProviderAccountInput,
   ProviderKindDescriptor,
   ProviderModel,
+  AgentDraft,
 } from '@calango/sdk-ts';
 import { usePoll } from '../usePoll';
 import type { ScreenProps } from './props';
@@ -523,6 +524,10 @@ function AgentForm({
   const [maestroEnabled, setMaestroEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [description, setDescription] = useState('');
+  const [draft, setDraft] = useState<AgentDraft | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [creationKey] = useState(() => crypto.randomUUID());
   const [catalog, setCatalog] = useState<{
     accountId: string;
     client: ScreenProps['client'];
@@ -571,22 +576,50 @@ function AgentForm({
     };
   }, [accountId, client]);
 
+  async function requestDraft() {
+    const text = description.trim();
+    if (text === '' || drafting) return;
+    setDrafting(true);
+    setFormError(null);
+    try {
+      const next = await client.draftAgent(text);
+      setDraft(next);
+      // Preenche a prévia editável; nunca eleva privilégio pelo texto.
+      if (next.name) setName(next.name);
+      if (next.role) setRole(next.role);
+      if (next.instructions) setInstructions(next.instructions);
+      if (next.token_limit_month > 0) setTokenLimit(next.token_limit_month);
+      setRunOn(next.run_on);
+      if (next.approval_level === 'always' || next.approval_level === 'sensitive') {
+        setApprovalLevel(next.approval_level);
+      }
+      if (next.suggested_model) setModel(next.suggested_model);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDrafting(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !canSubmit) return;
     setBusy(true);
     setFormError(null);
     try {
-      await client.createAgent({
-        name,
-        role: role || undefined,
-        instructions: instructions || undefined,
-        providers: [{ account_id: accountId, model }],
-        token_limit_month: tokenLimit,
-        run_on: runOn,
-        approval_level: approvalLevel,
-        maestro_enabled: selectedAccount?.kind === 'codex' && maestroEnabled,
-      });
+      await client.createAgent(
+        {
+          name,
+          role: role || undefined,
+          instructions: instructions || undefined,
+          providers: [{ account_id: accountId, model }],
+          token_limit_month: tokenLimit,
+          run_on: runOn,
+          approval_level: approvalLevel,
+          maestro_enabled: selectedAccount?.kind === 'codex' && maestroEnabled,
+        },
+        creationKey,
+      );
       setName('');
       setRole('');
       setInstructions('');
@@ -605,6 +638,34 @@ function AgentForm({
 
   return (
     <form className="flex flex-col gap-sm" onSubmit={(event) => void submit(event)}>
+      <Field label={t('agentDescribeLabel')} hint={t('agentDescribeHint')}>
+        <Textarea
+          aria-label={t('agentDescribeLabel')}
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+          rows={2}
+          placeholder={t('agentDescribePlaceholder')}
+        />
+      </Field>
+      <Button
+        type="button"
+        variant="ghost"
+        disabled={drafting || description.trim() === ''}
+        onClick={() => void requestDraft()}
+      >
+        {drafting ? t('commonLoading') : t('agentDraftAction')}
+      </Button>
+      {draft !== null && (
+        <div className="rounded-md border border-line bg-paper p-sm" role="status">
+          <p className="m-0 font-body text-[13px] text-ink">{t('agentDraftPreview')}</p>
+          {draft.needs !== undefined && draft.needs.length > 0 && (
+            <p className="muted">
+              {t('agentDraftNeeds')}: {draft.needs.join(', ')}
+            </p>
+          )}
+          {draft.notes !== undefined && draft.notes.length > 0 && <p className="muted">{draft.notes.join(' ')}</p>}
+        </div>
+      )}
       <Field label={t('agentName')}>
         <Input value={name} onChange={(event) => setName(event.target.value)} required />
       </Field>

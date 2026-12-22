@@ -6,6 +6,7 @@ type Schemas = components['schemas'];
 
 export type Agent = Schemas['Agent'];
 export type AgentInput = Schemas['AgentInput'];
+export type AgentDraft = Schemas['AgentDraft'];
 export type Conversation = Schemas['Conversation'];
 export type ConversationOrganization = Schemas['ConversationOrganization'];
 export type Message = Schemas['Message'];
@@ -80,7 +81,9 @@ export interface UsageQuery {
 
 export interface CalangoClient {
   listAgents(): Promise<Agent[]>;
-  createAgent(input: AgentInput): Promise<Agent>;
+  createAgent(input: AgentInput, idempotencyKey?: string): Promise<Agent>;
+  /** Structured, editable draft from a description (#123); persists nothing. */
+  draftAgent(description: string): Promise<AgentDraft>;
   updateAgent(agentId: string, input: AgentInput): Promise<Agent>;
   pauseAll(): Promise<void>;
   resumeAll(): Promise<void>;
@@ -231,7 +234,9 @@ export function createClient(options: ClientOptions): CalangoClient {
 
   return {
     listAgents: () => request<Agent[]>('GET', '/v1/agents'),
-    createAgent: (input) => request<Agent>('POST', '/v1/agents', input),
+    createAgent: (input, idempotencyKey) =>
+      request<Agent>('POST', '/v1/agents', input, idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined),
+    draftAgent: (description) => request<AgentDraft>('POST', '/v1/agents/draft', { description }),
     updateAgent: (agentId, input) => request<Agent>('PUT', `/v1/agents/${encodeURIComponent(agentId)}`, input),
     pauseAll: () => request<void>('POST', '/v1/agents/pause-all'),
     resumeAll: () => request<void>('POST', '/v1/agents/resume-all'),
