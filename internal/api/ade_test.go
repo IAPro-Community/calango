@@ -136,7 +136,7 @@ func TestADERoutesRejectDirectoryOutsideRoot(t *testing.T) {
 	base := t.TempDir()
 	outside := testRepo(t)
 	h := newADETestHandler(t, base)
-	rec := call(t, h, http.MethodPost, "/v1/ade/projects", testToken, `{"name":"Fora","repo_path":"`+outside+`"}`)
+	rec := call(t, h, http.MethodPost, "/v1/ade/projects", testToken, jsonBody(t, map[string]any{"name": "Fora", "repo_path": outside}))
 	expectStatus(t, rec, http.StatusBadRequest)
 	if !strings.Contains(rec.Body.String(), "outside") {
 		t.Fatalf("body = %s", rec.Body.String())
@@ -151,13 +151,13 @@ func TestADEFileRoutesConfinedAndGuarded(t *testing.T) {
 	gitTest(t, base, "clone", "-q", repo, inRoot)
 	h := newADETestHandler(t, base)
 
-	rec := call(t, h, http.MethodPost, "/v1/ade/projects", testToken, `{"name":"Projeto","repo_path":"`+inRoot+`"}`)
+	rec := call(t, h, http.MethodPost, "/v1/ade/projects", testToken, jsonBody(t, map[string]any{"name": "Projeto", "repo_path": inRoot}))
 	expectStatus(t, rec, http.StatusCreated)
 	var p adeProjectResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
 		t.Fatal(err)
 	}
-	rec = call(t, h, http.MethodPost, "/v1/ade/worktrees", testToken, `{"project_id":"`+p.ID+`","name":"Editor"}`)
+	rec = call(t, h, http.MethodPost, "/v1/ade/worktrees", testToken, jsonBody(t, map[string]any{"project_id": p.ID, "name": "Editor"}))
 	expectStatus(t, rec, http.StatusCreated)
 	var w adeWorktreeResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &w); err != nil {
@@ -238,4 +238,13 @@ func TestADEFileRoutesConfinedAndGuarded(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &f); err != nil || f.Content != "eAo=" {
 		t.Fatalf("novo.txt = %+v %v", f, err)
 	}
+}
+
+func jsonBody(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
