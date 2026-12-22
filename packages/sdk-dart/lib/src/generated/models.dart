@@ -4264,6 +4264,7 @@ enum MessageAuthorKind {
 
 enum ProviderAccountKind {
   codex('codex'),
+  claude('claude'),
   anthropic('anthropic');
 
   const ProviderAccountKind(this.value);

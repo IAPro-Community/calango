@@ -310,7 +310,7 @@ final class CalangoClient {
 
   /// Create provider account
   ///
-  /// The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
+  /// The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. The claude default label uses the shared ~/.claude login; other claude labels get an isolated HOME with CLAUDE_CONFIG_DIR. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
   Future<ProviderAccount> createProviderAccount(ProviderAccountInput body) async {
     final response = await _transport.sendJson(
       'POST',
