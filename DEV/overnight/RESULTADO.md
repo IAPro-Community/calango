@@ -152,3 +152,8 @@ Roteiro de 5 minutos: Configurações → Aparência → Idioma → *Português 
 ### Retomada 21/12 (terceira leva)
 
 - PR #350 (#123): rascunho estruturado de agente a partir de descrição (determinístico, sem concessão de permissões) e criação idempotente por Idempotency-Key (migration 0023); portado à overnight em 1e5ec08.
+
+### Gate integral do head c708156 (com #124, #218, #220, #123)
+
+- `run.sh all` `.overnight/run-3W5ztAzw/`: 14/14 exit 0 (inventory 103 itens, SDK 1.23/1.25/1.26/race/react, pin, quality, race, harness, e2e, smoke, package, checksums, upgrade). Árvores limpas.
+- Instaladores em `.overnight/entrega/c70815645cf308042aab33f4e11ab193aa3f2e0d/`: deb `0908d971bc6d5552ce35c3b0eff9cea9eefdbaa0baac67ca3dbfa570ee64c285`, AppImage `e8213753fe7243059fcd962619e07ded65d74c988287a6fbb82b2bd2bb9709a0`; `sha256sum -c SHA256SUMS` OK. SDK inalterado `acdcf596f235a07ddd7224ed416873258a20b5cb`.
