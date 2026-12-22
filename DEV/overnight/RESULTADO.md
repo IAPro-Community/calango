@@ -148,3 +148,7 @@ Roteiro de 5 minutos: Configurações → Aparência → Idioma → *Português 
 - Fechadas com evidência: #341 (idioma do sistema; 4209015) e #61 (matriz de auditoria corrigida; 0148888).
 - Novos PRs para develop (empilhados para evitar colisão de migrations): #347 (#124 skills propostas), #348 (#218 templates portáveis), #349 (#220 organização de conversas); todos portados à branch do candidato em 3613a76, db6867d, e986619 e 82bc262 (fix gerador Dart).
 - `run.sh verify` no head com as novas features: `.overnight/run-D0DJBula/` 10/10 exit 0. Instaladores do head anterior (f690b4e5) permanecem; novo `run.sh package` necessário para o head atual.
+
+### Retomada 21/12 (terceira leva)
+
+- PR #350 (#123): rascunho estruturado de agente a partir de descrição (determinístico, sem concessão de permissões) e criação idempotente por Idempotency-Key (migration 0023); portado à overnight em 1e5ec08.
