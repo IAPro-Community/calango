@@ -73,6 +73,11 @@ func NewService(cfg Config) (*Service, error) {
 	if err := os.MkdirAll(cfg.WorktreesDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create worktrees directory: %w", err)
 	}
+	// Normalize once: on Windows TempDir can be an 8.3 short path while EvalSymlinks
+	// returns the long form, and git worktree records the path it was given.
+	if real, err := filepath.EvalSymlinks(cfg.WorktreesDir); err == nil {
+		cfg.WorktreesDir = real
+	}
 	return &Service{cfg: cfg}, nil
 }
 
