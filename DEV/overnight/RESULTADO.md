@@ -142,3 +142,9 @@ Roteiro de 5 minutos: Configurações → Aparência → Idioma → *Português 
 
 - `run.sh verify` `.overnight/run-Zy42yrHA/` 10/10 exit 0; `run.sh package` `.overnight/run-jksj1SsN/` 4/4 exit 0 (smoke, package, checksums, upgrade).
 - Instaladores em `.overnight/entrega/f690b4e56ac8d1a1800f9b017e4bcb6a34a6cd86/`: deb `df904968e5e3681e4b214ab9fdb2233871d8d2274d00a861744f99fd9ac89188`, AppImage `5c761ea2055c13fedfb67217e3b9e3478a7460793d698b9d24ca9948eb4deded`; `sha256sum -c SHA256SUMS` OK.
+
+### Retomada 21/12 (segunda leva)
+
+- Fechadas com evidência: #341 (idioma do sistema; 4209015) e #61 (matriz de auditoria corrigida; 0148888).
+- Novos PRs para develop (empilhados para evitar colisão de migrations): #347 (#124 skills propostas), #348 (#218 templates portáveis), #349 (#220 organização de conversas); todos portados à branch do candidato em 3613a76, db6867d, e986619 e 82bc262 (fix gerador Dart).
+- `run.sh verify` no head com as novas features: `.overnight/run-D0DJBula/` 10/10 exit 0. Instaladores do head anterior (f690b4e5) permanecem; novo `run.sh package` necessário para o head atual.
