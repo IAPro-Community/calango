@@ -195,12 +195,22 @@ export async function onboard(page: Page, agentName = 'Agente E2E'): Promise<voi
   await page.locator('.list li').filter({ hasText: agentName }).waitFor();
 }
 
+/** conversationButton locates a conversation row by its exact title, ignoring
+ * unread/pinned/archived suffix text and the Pin/Archive buttons beside it. */
+export function conversationButton(page: Page, title: string) {
+  return page
+    .locator('li')
+    .filter({ has: page.getByText(title, { exact: true }) })
+    .getByRole('button')
+    .first();
+}
+
 /** startConversation opens a new conversation with the first agent. */
 export async function startConversation(page: Page, title: string): Promise<void> {
   await page.getByRole('button', { name: t('navConversations'), exact: true }).click();
   await page.getByLabel(t('conversationTitleLabel')).fill(title);
   await page.getByRole('button', { name: t('actionNewConversation') }).click();
-  await page.getByRole('button', { name: title, exact: true }).waitFor();
+  await conversationButton(page, title).waitFor();
 }
 
 /** send types a message in the open conversation and sends it. */
