@@ -107,6 +107,10 @@ func TestProjectRegistrationAuthorizesDirectoryAndRejectsDuplicatesAndNonRepos(t
 }
 
 func TestWorktreeCreateDiffDiscardAndOwnerIsolation(t *testing.T) {
+	// Reproduce a CI runner with no configured git identity: merge must still
+	// commit with the deterministic fallback author.
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	ctx := context.Background()
 	base := t.TempDir()
 	origin := newRepo(t)
