@@ -78,7 +78,7 @@ func TestADERoutesLifecycle(t *testing.T) {
 	h := newADETestHandler(t, base)
 
 	// 1. Create project.
-	rec := call(t, h, http.MethodPost, "/v1/ade/projects", testToken, `{"name":"Projeto","repo_path":"`+inRoot+`"}`)
+	rec := call(t, h, http.MethodPost, "/v1/ade/projects", testToken, jsonBody(t, map[string]any{"name": "Projeto", "repo_path": inRoot}))
 	expectStatus(t, rec, http.StatusCreated)
 	var p adeProjectResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
@@ -88,7 +88,7 @@ func TestADERoutesLifecycle(t *testing.T) {
 		t.Fatalf("default base = %q", p.DefaultBase)
 	}
 	// 2. Create worktree.
-	rec = call(t, h, http.MethodPost, "/v1/ade/worktrees", testToken, `{"project_id":"`+p.ID+`","task_id":"t1","name":"Tarefa"}`)
+	rec = call(t, h, http.MethodPost, "/v1/ade/worktrees", testToken, jsonBody(t, map[string]any{"project_id": p.ID, "task_id": "t1", "name": "Tarefa"}))
 	expectStatus(t, rec, http.StatusCreated)
 	var w adeWorktreeResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &w); err != nil {
@@ -136,10 +136,19 @@ func TestADERoutesRejectDirectoryOutsideRoot(t *testing.T) {
 	base := t.TempDir()
 	outside := testRepo(t)
 	h := newADETestHandler(t, base)
-	rec := call(t, h, http.MethodPost, "/v1/ade/projects", testToken, `{"name":"Fora","repo_path":"`+outside+`"}`)
+	rec := call(t, h, http.MethodPost, "/v1/ade/projects", testToken, jsonBody(t, map[string]any{"name": "Fora", "repo_path": outside}))
 	expectStatus(t, rec, http.StatusBadRequest)
 	if !strings.Contains(rec.Body.String(), "outside") {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
 	_ = context.Background()
+}
+
+func jsonBody(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

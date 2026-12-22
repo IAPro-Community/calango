@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
 	"time"
 
@@ -90,25 +88,6 @@ func adeWorktreeOf(w core.ADEWorktree) adeWorktreeResponse {
 	}
 }
 
-// decodeADEBody reads a bounded JSON body. Empty bodies are allowed only when
-// allowEmpty is set.
-func decodeADEBody(w http.ResponseWriter, r *http.Request, dst any, allowEmpty bool) error {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
-	if err != nil {
-		return core.ErrInvalidInput
-	}
-	if len(body) == 0 {
-		if allowEmpty {
-			return nil
-		}
-		return core.ErrInvalidInput
-	}
-	if err := json.Unmarshal(body, dst); err != nil {
-		return core.ErrInvalidInput
-	}
-	return nil
-}
-
 func (h *handler) listADEProjects(w http.ResponseWriter, r *http.Request) {
 	projects, err := h.ade.ListProjects(r.Context(), h.ownerID)
 	if err != nil {
@@ -124,7 +103,7 @@ func (h *handler) listADEProjects(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) createADEProject(w http.ResponseWriter, r *http.Request) {
 	var req adeProjectRequest
-	if err := decodeADEBody(w, r, &req, false); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		writeServiceError(w, err)
 		return
 	}
@@ -168,7 +147,7 @@ func (h *handler) listADEWorktrees(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) createADEWorktree(w http.ResponseWriter, r *http.Request) {
 	var req adeWorktreeRequest
-	if err := decodeADEBody(w, r, &req, false); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		writeServiceError(w, err)
 		return
 	}
@@ -205,7 +184,7 @@ func (h *handler) mergeADEWorktree(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) discardADEWorktree(w http.ResponseWriter, r *http.Request) {
 	var req adeDiscardRequest
-	if err := decodeADEBody(w, r, &req, true); err != nil {
+	if err := decodeOptionalJSON(w, r, &req); err != nil {
 		writeServiceError(w, err)
 		return
 	}
