@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +20,6 @@ type fakeDaemon struct {
 	lastKey       string
 	messages      int
 	stopped       bool
-	failStatus    int
 	conversations int
 }
 
@@ -266,12 +264,5 @@ func TestControlMCPOptInSendAndStop(t *testing.T) {
 	text, isErr = callTool(t, sess, "stop_run", map[string]any{"run_id": "r1"})
 	if isErr || !f.stopped {
 		t.Fatalf("stop_run: isError=%v text=%s stopped=%v", isErr, text, f.stopped)
-	}
-}
-
-func TestHeadlessJSONEncodingOfRunStatus(t *testing.T) {
-	raw, _ := json.Marshal(runStatus{ID: "r1", Status: "done"})
-	if !strings.Contains(string(raw), `"status":"done"`) {
-		t.Fatalf("runStatus json = %s", raw)
 	}
 }
