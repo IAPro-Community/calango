@@ -500,5 +500,11 @@
   "settingsLanguagePt": "Português (Brasil)",
   "settingsLanguageEn": "English",
   "settingsLanguageEs": "Español",
-  "conversationUnreadBadge": "não lida(s)"
+  "conversationUnreadBadge": "não lida(s)",
+  "agentDescribeLabel": "Descreva o agente em linguagem natural",
+  "agentDescribeHint": "O rascunho preenche o formulário para você revisar; nada é salvo até você confirmar.",
+  "agentDescribePlaceholder": "Ex.: um revisor de código que pede aprovação antes de editar arquivos",
+  "agentDraftAction": "Gerar rascunho",
+  "agentDraftPreview": "Prévia editável — revise os campos acima antes de criar.",
+  "agentDraftNeeds": "Campos a completar"
 }

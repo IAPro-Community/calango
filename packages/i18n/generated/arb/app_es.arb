@@ -500,5 +500,11 @@
   "settingsLanguagePt": "Português (Brasil)",
   "settingsLanguageEn": "English",
   "settingsLanguageEs": "Español",
-  "conversationUnreadBadge": "sin leer"
+  "conversationUnreadBadge": "sin leer",
+  "agentDescribeLabel": "Describe el agente en lenguaje natural",
+  "agentDescribeHint": "El borrador rellena el formulario para que lo revises; nada se guarda hasta que confirmes.",
+  "agentDescribePlaceholder": "Ej.: un revisor de código que pide aprobación antes de editar archivos",
+  "agentDraftAction": "Generar borrador",
+  "agentDraftPreview": "Vista previa editable: revisa los campos de arriba antes de crear.",
+  "agentDraftNeeds": "Campos por completar"
 }

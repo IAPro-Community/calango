@@ -500,5 +500,11 @@
   "settingsLanguagePt": "Português (Brasil)",
   "settingsLanguageEn": "English",
   "settingsLanguageEs": "Español",
-  "conversationUnreadBadge": "unread"
+  "conversationUnreadBadge": "unread",
+  "agentDescribeLabel": "Describe the agent in natural language",
+  "agentDescribeHint": "The draft fills the form for you to review; nothing is saved until you confirm.",
+  "agentDescribePlaceholder": "E.g. a code reviewer that asks for approval before editing files",
+  "agentDraftAction": "Generate draft",
+  "agentDraftPreview": "Editable preview — review the fields above before creating.",
+  "agentDraftNeeds": "Fields to fill"
 }
