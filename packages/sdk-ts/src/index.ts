@@ -7,6 +7,7 @@ type Schemas = components['schemas'];
 export type Agent = Schemas['Agent'];
 export type AgentInput = Schemas['AgentInput'];
 export type Conversation = Schemas['Conversation'];
+export type ConversationOrganization = Schemas['ConversationOrganization'];
 export type Message = Schemas['Message'];
 export type Run = Schemas['Run'];
 export type RunDetail = Schemas['RunDetail'];
@@ -98,8 +99,9 @@ export interface CalangoClient {
   listVaultItems(): Promise<VaultItem[]>;
   /** Deletes a secret; the daemon protects its API-token item. */
   deleteVaultSecret(name: string): Promise<void>;
-  listConversations(): Promise<Conversation[]>;
+  listConversations(query?: string): Promise<Conversation[]>;
   createConversation(agentId: string, title?: string): Promise<Conversation>;
+  organizeConversation(conversationId: string, patch: ConversationOrganization): Promise<Conversation>;
   listMessages(conversationId: string): Promise<Message[]>;
   /** idempotencyKey makes a retried send return the same message and run. */
   sendMessage(conversationId: string, body: string, idempotencyKey: string): Promise<{ message: Message; run: Run }>;
@@ -248,9 +250,12 @@ export function createClient(options: ClientOptions): CalangoClient {
     listVaultItems: () => request<VaultItem[]>('GET', '/v1/vault'),
     deleteVaultSecret: (name) => request<void>('DELETE', `/v1/vault/${encodeURIComponent(name)}`),
 
-    listConversations: () => request<Conversation[]>('GET', '/v1/conversations'),
+    listConversations: (query) =>
+      request<Conversation[]>('GET', `/v1/conversations${query ? `?q=${encodeURIComponent(query)}` : ''}`),
     createConversation: (agentId, title) =>
       request<Conversation>('POST', '/v1/conversations', { agent_id: agentId, title }),
+    organizeConversation: (conversationId, patch) =>
+      request<Conversation>('PATCH', `/v1/conversations/${encodeURIComponent(conversationId)}`, patch),
     listMessages: (conversationId) =>
       request<Message[]>('GET', `/v1/conversations/${encodeURIComponent(conversationId)}/messages`),
     sendMessage: (conversationId, body, idempotencyKey) =>
