@@ -411,7 +411,7 @@ export interface paths {
         put?: never;
         /**
          * Create provider account
-         * @description The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
+         * @description The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. The claude default label uses the shared ~/.claude login; other claude labels get an isolated HOME with CLAUDE_CONFIG_DIR. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
          */
         post: operations["createProviderAccount"];
         delete?: never;
@@ -1219,7 +1219,7 @@ export interface components {
         };
         ProviderAccountInput: {
             /** @enum {string} */
-            kind: "codex" | "anthropic";
+            kind: "codex" | "claude" | "anthropic";
             /** @description The default label is the account that migrated agents use. */
             label: string;
         };
@@ -1231,7 +1231,7 @@ export interface components {
         ProviderAccount: {
             id: string;
             /** @enum {string} */
-            kind: "codex" | "anthropic";
+            kind: "codex" | "claude" | "anthropic";
             label: string;
             /** @description kind/label. The gateway name for usage and the value of a chain entry's account in responses. */
             key: string;

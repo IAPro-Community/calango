@@ -453,7 +453,7 @@ paths:
       operationId: createProviderAccount
       tags: [provider-accounts]
       summary: Create provider account
-      description: The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
+      description: The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. The claude default label uses the shared ~/.claude login; other claude labels get an isolated HOME with CLAUDE_CONFIG_DIR. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
       requestBody:
         required: true
         content:
@@ -1379,7 +1379,7 @@ components:
       type: object
       required: [kind, label]
       properties:
-        kind: { type: string, enum: [codex, anthropic] }
+        kind: { type: string, enum: [codex, claude, anthropic] }
         label: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,31}$", description: "The default label is the account that migrated agents use." }
     ProviderKindDescriptor:
       type: object
@@ -1393,7 +1393,7 @@ components:
       required: [id, kind, label, key, setup, created_at, updated_at]
       properties:
         id: { type: string }
-        kind: { type: string, enum: [codex, anthropic] }
+        kind: { type: string, enum: [codex, claude, anthropic] }
         label: { type: string }
         key: { type: string, description: "kind/label. The gateway name for usage and the value of a chain entry's account in responses." }
         setup: { type: string, description: "The step that finishes sign-in for this account. Never a secret." }

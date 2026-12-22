@@ -1,0 +1,176 @@
+package harness
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"calango/internal/gateway"
+)
+
+func claudeRequest(prompt string) gateway.Request {
+	return gateway.Request{Provider: ClaudeName, Model: "claude-test", Prompt: prompt, MaxOutputTokens: 100}
+}
+
+func TestClaudeStreamsMessageAndMeasuredUsageFromFreshRun(t *testing.T) {
+	c, dir := newFakeClaude(t)
+	home := c.home
+
+	var got []string
+	usage, err := c.Complete(context.Background(), claudeRequest("say hi"), func(ch gateway.Chunk) {
+		got = append(got, ch.Text)
+	})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if len(got) != 1 || got[0] != "hello from fake claude" {
+		t.Fatalf("streamed chunks = %q, want one final message", got)
+	}
+	if usage.Estimated || usage.TokensIn != 22 || usage.TokensOut != 8 {
+		t.Fatalf("usage = %+v, want measured whole-tree tokens 22/8", usage)
+	}
+	args, err := os.ReadFile(filepath.Join(dir, "args.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	argList := strings.Split(strings.TrimSpace(string(args)), "\n")
+	joined := strings.Join(argList, " ")
+	if argList[0] != "-p" || !strings.Contains(joined, "--output-format stream-json") || !strings.Contains(joined, "--model claude-test") {
+		t.Fatalf("args = %q", argList)
+	}
+	if strings.Contains(joined, "--resume") || strings.Contains(joined, "--continue") {
+		t.Fatalf("fresh run must not resume or continue a session: %q", argList)
+	}
+	stdin, _ := os.ReadFile(filepath.Join(dir, "stdin.txt"))
+	if string(stdin) != "say hi" {
+		t.Fatalf("stdin = %q", stdin)
+	}
+	gotHome, _ := os.ReadFile(filepath.Join(dir, "home.txt"))
+	gotDir, _ := os.ReadFile(filepath.Join(dir, "config_dir.txt"))
+	if string(gotHome) != home || string(gotDir) != filepath.Join(home, ".claude") {
+		t.Fatalf("home=%q config_dir=%q, want isolated account home", gotHome, gotDir)
+	}
+}
+
+func TestClaudeKeepsMCPTokenOutOfArgvInPrivateConfigFile(t *testing.T) {
+	c, dir := newFakeClaude(t)
+	req := claudeRequest("hi")
+	req.Tools = &gateway.ToolEndpoint{URL: "http://127.0.0.1:9/mcp/turn", Token: "turn-secret-token"}
+
+	if _, err := c.Complete(context.Background(), req, nil); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args.txt"))
+	if strings.Contains(string(args), "turn-secret-token") {
+		t.Fatalf("token leaked into argv: %s", args)
+	}
+	if !strings.Contains(string(args), "--strict-mcp-config") || !strings.Contains(string(args), "--mcp-config") {
+		t.Fatalf("args = %s", args)
+	}
+	cfg, err := os.ReadFile(filepath.Join(dir, "mcp_config.json"))
+	if err != nil {
+		t.Fatalf("mcp config was not recorded: %v", err)
+	}
+	if !strings.Contains(string(cfg), `"url":"http://127.0.0.1:9/mcp/turn"`) ||
+		!strings.Contains(string(cfg), `"Authorization":"Bearer turn-secret-token"`) {
+		t.Fatalf("mcp config = %s", cfg)
+	}
+	mode, _ := os.ReadFile(filepath.Join(dir, "mcp_config_mode.txt"))
+	if strings.TrimSpace(string(mode)) != "600" {
+		t.Fatalf("mcp config mode = %q, want 600", strings.TrimSpace(string(mode)))
+	}
+	if tok, _ := os.ReadFile(filepath.Join(dir, "mcp_token.txt")); string(tok) != "turn-secret-token" {
+		t.Fatalf("CALANGO_MCP_TOKEN env = %q", tok)
+	}
+	// The harness removes the temporary config once the turn ends.
+	argList := strings.Split(strings.TrimSpace(string(args)), "\n")
+	for i, a := range argList {
+		if a == "--mcp-config" && i+1 < len(argList) {
+			if _, err := os.Stat(argList[i+1]); !os.IsNotExist(err) {
+				t.Fatalf("temporary mcp config still exists at %s: %v", argList[i+1], err)
+			}
+		}
+	}
+}
+
+func TestClaudeSignedOutFailsBeforeRunningExec(t *testing.T) {
+	bin, dir := fakeClaude(t)
+	c, err := NewClaude(bin, t.TempDir(), t.TempDir()) // isolated home without credentials
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Complete(context.Background(), claudeRequest("hi"), nil)
+	if !errors.Is(err, ErrSignedOut) {
+		t.Fatalf("err = %v, want ErrSignedOut", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "args.txt")); statErr == nil {
+		t.Fatal("claude exec ran while signed out")
+	}
+}
+
+func TestClaudeNotInstalled(t *testing.T) {
+	c, err := NewClaude(filepath.Join(t.TempDir(), "missing-claude"), t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Complete(context.Background(), claudeRequest("hi"), nil)
+	if !errors.Is(err, ErrNotInstalled) {
+		t.Fatalf("err = %v, want ErrNotInstalled", err)
+	}
+}
+
+func TestNewClaudeRequiresWorkDir(t *testing.T) {
+	if _, err := NewClaude("", "", ""); err == nil {
+		t.Fatal("expected an error without a working directory")
+	}
+}
+
+func TestClaudeExecFailureDoesNotEchoOutput(t *testing.T) {
+	c, dir := newFakeClaude(t)
+	if err := os.WriteFile(filepath.Join(dir, "FAKE_EXEC_FAIL"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var chunks int
+	_, err := c.Complete(context.Background(), claudeRequest("hi"), func(gateway.Chunk) { chunks++ })
+	if err == nil {
+		t.Fatal("expected an error from a failing claude exec")
+	}
+	if chunks != 0 {
+		t.Fatalf("streamed %d chunks from a failed run", chunks)
+	}
+	if strings.Contains(err.Error(), "secret-prompt") {
+		t.Fatalf("error echoes CLI output: %v", err)
+	}
+}
+
+func TestClaudeMissingTerminalUsageIsEstimated(t *testing.T) {
+	c, dir := newFakeClaude(t)
+	if err := os.WriteFile(filepath.Join(dir, "FAKE_NO_USAGE"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	usage, err := c.Complete(context.Background(), claudeRequest("say hi"), nil)
+	if err != nil || !usage.Estimated || usage.TokensIn <= 0 || usage.TokensOut <= 0 {
+		t.Fatalf("missing measured usage: %+v %v", usage, err)
+	}
+}
+
+func TestClaudeCancellationStopsTheRun(t *testing.T) {
+	c, dir := newFakeClaude(t)
+	if err := os.WriteFile(filepath.Join(dir, "FAKE_HANG"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := c.Complete(ctx, claudeRequest("hi"), nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Fatalf("cancelled run took %s; the CLI was not stopped", elapsed)
+	}
+}
