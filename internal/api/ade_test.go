@@ -199,12 +199,16 @@ func TestADEFileRoutesConfinedAndGuarded(t *testing.T) {
 			t.Fatalf("path %q status = %d, want 4xx", bad, rec.Code)
 		}
 	}
-	// Symlink escaping the worktree is rejected.
-	if err := os.Symlink("/etc", filepath.Join(w.Path, "link")); err != nil {
+	// Symlink escaping the worktree is rejected (skipped when symlinks need
+	// privileges the runner does not have).
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("no"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rec = call(t, h, http.MethodGet, "/v1/ade/worktrees/"+w.ID+"/file?path=link/passwd", testToken, "")
-	expectStatus(t, rec, http.StatusBadRequest)
+	if err := os.Symlink(outside, filepath.Join(w.Path, "link")); err == nil {
+		rec = call(t, h, http.MethodGet, "/v1/ade/worktrees/"+w.ID+"/file?path=link/secret.txt", testToken, "")
+		expectStatus(t, rec, http.StatusBadRequest)
+	}
 
 	// Write with matching expected succeeds and reports diff.
 	rec = call(t, h, http.MethodPut, "/v1/ade/worktrees/"+w.ID+"/file", testToken,
