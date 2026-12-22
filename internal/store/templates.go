@@ -29,10 +29,10 @@ func (s *Store) InsertTemplate(ctx context.Context, ownerID string, agents []cor
 			return core.InsertedTemplate{}, fmt.Errorf("%w: agent %q belongs to another owner", core.ErrInvalidInput, a.Name)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO agents (`+agentColumns+`)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			a.ID, a.OwnerID, a.Name, a.Role, a.Instructions,
 			effortValue(a.ReasoningEffort), string(a.RunOn), a.TokenLimitMonth, string(a.ApprovalLevel), a.MaestroEnabled, a.CapacityRouting,
-			a.CreatedAt.UTC().Format(usageTimeLayout), a.UpdatedAt.UTC().Format(usageTimeLayout)); err != nil {
+			a.CreatedAt.UTC().Format(usageTimeLayout), a.UpdatedAt.UTC().Format(usageTimeLayout), nullIfEmpty(a.CreationKey)); err != nil {
 			return core.InsertedTemplate{}, fmt.Errorf("insert agent %s: %w", a.ID, err)
 		}
 		if err := writeProviderChain(ctx, tx, a); err != nil {

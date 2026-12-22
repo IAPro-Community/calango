@@ -61,8 +61,11 @@ type Agent struct {
 	ApprovalLevel   ApprovalLevel
 	MaestroEnabled  bool
 	CapacityRouting bool
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// CreationKey is the optional caller key that makes creation idempotent
+	// (#123). It is not returned by the API and is empty in normal use.
+	CreationKey string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // Normalize trims the name and fills the defaults: run on this PC and sensitive approval.

@@ -356,17 +356,49 @@ paths:
       operationId: createAgent
       tags: [agents]
       summary: Create agent
+      description: "Creates an agent. An optional Idempotency-Key header (max 200 chars) makes creation idempotent per owner: repeating the key returns 200 with the existing agent instead of creating another."
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string, maxLength: 200 }
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/AgentInput" }
       responses:
+        "200":
+          description: Existing agent for the same Idempotency-Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Agent" }
         "201":
           description: Created
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Agent" }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/agents/draft:
+    post:
+      operationId: draftAgent
+      tags: [agents]
+      summary: Draft an agent from a description
+      description: "Turns a natural-language description into an editable structured draft (name, role, instructions, budget, suggested model, approval). Persists nothing and never derives tools, connectors or grants from the text; missing fields are listed in needs and complete is false."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [description]
+              properties:
+                description: { type: string, maxLength: 2000 }
+      responses:
+        "200":
+          description: Draft
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentDraft" }
         "400": { $ref: "#/components/responses/Error" }
   /v1/agents/{id}:
     parameters:
@@ -2105,6 +2137,21 @@ components:
         description: { type: string }
         body_md: { type: string }
         action: { type: string, enum: [approve, reject, deactivate] }
+    AgentDraft:
+      type: object
+      required: [name, role, instructions, token_limit_month, approval_level, run_on, complete]
+      properties:
+        name: { type: string }
+        role: { type: string }
+        instructions: { type: string }
+        token_limit_month: { type: integer }
+        approval_level: { type: string, enum: [always, sensitive] }
+        run_on: { type: string, enum: [pc, vps, auto] }
+        suggested_model: { type: string }
+        available_kinds: { type: array, items: { type: string } }
+        needs: { type: array, items: { type: string } }
+        notes: { type: array, items: { type: string } }
+        complete: { type: boolean }
     TemplateManifest:
       type: object
       required: [schema_version, agents]

@@ -15,6 +15,7 @@ type Repository interface {
 	InsertAgent(ctx context.Context, a core.Agent) error
 	GetAgent(ctx context.Context, ownerID, id string) (core.Agent, error)
 	ListAgents(ctx context.Context, ownerID string) ([]core.Agent, error)
+	GetAgentByCreationKey(ctx context.Context, ownerID, key string) (core.Agent, error)
 	ReplaceAgent(ctx context.Context, a core.Agent) error
 	DeleteAgent(ctx context.Context, ownerID, id string) error
 	GlobalPaused(ctx context.Context) (bool, error)
@@ -72,6 +73,34 @@ func (s *Service) Create(ctx context.Context, ownerID string, in core.Agent) (Vi
 		return View{}, err
 	}
 	return s.view(ctx, saved)
+}
+
+// MaxCreationKey bounds the Idempotency-Key of agent creation (#123).
+const MaxCreationKey = 200
+
+// CreateIdempotent creates an agent once per owner and key. Repeating the key
+// returns the existing agent and created=false instead of making a second one.
+// An empty key behaves like Create. The key is not exposed in Views.
+func (s *Service) CreateIdempotent(ctx context.Context, ownerID string, in core.Agent, key string) (View, bool, error) {
+	if key == "" {
+		v, err := s.Create(ctx, ownerID, in)
+		return v, true, err
+	}
+	if len(key) > MaxCreationKey {
+		return View{}, false, fmt.Errorf("%w: creation key exceeds %d characters", core.ErrInvalidInput, MaxCreationKey)
+	}
+	if existing, err := s.repo.GetAgentByCreationKey(ctx, ownerID, key); err == nil {
+		v, verr := s.view(ctx, existing)
+		return v, false, verr
+	} else if !errors.Is(err, core.ErrNotFound) {
+		return View{}, false, err
+	}
+	in.CreationKey = key
+	v, err := s.Create(ctx, ownerID, in)
+	if err != nil {
+		return View{}, false, err
+	}
+	return v, true, nil
 }
 
 // Get returns one agent owned by ownerID.
