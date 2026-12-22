@@ -560,13 +560,19 @@ func (s *Service) worktreeFile(ctx context.Context, ownerID, id, requested strin
 	if w.State != core.WorktreeActive {
 		return core.ADEWorktree{}, "", fmt.Errorf("%w: worktree is not active", core.ErrConflict)
 	}
-	full := filepath.Join(w.Path, clean)
+	// Resolve the worktree root too: on Windows t.TempDir can hand out an 8.3
+	// short path while EvalSymlinks returns the long form.
+	root, err := filepath.EvalSymlinks(w.Path)
+	if err != nil {
+		return core.ADEWorktree{}, "", fmt.Errorf("%w: worktree is unavailable", core.ErrInvalidInput)
+	}
+	root = filepath.Clean(root)
+	full := filepath.Join(root, clean)
 	// Resolve symlinks of the deepest existing ancestor and confine it.
 	dir := full
 	for {
 		real, err := filepath.EvalSymlinks(dir)
 		if err == nil {
-			root := filepath.Clean(w.Path)
 			if real != root && !within(root, real) {
 				return core.ADEWorktree{}, "", fmt.Errorf("%w: file path escapes the worktree", core.ErrInvalidInput)
 			}
@@ -578,7 +584,7 @@ func (s *Service) worktreeFile(ctx context.Context, ownerID, id, requested strin
 		}
 		dir = parent
 	}
-	if real, err := filepath.EvalSymlinks(full); err == nil && !within(filepath.Clean(w.Path), real) {
+	if real, err := filepath.EvalSymlinks(full); err == nil && real != root && !within(root, real) {
 		return core.ADEWorktree{}, "", fmt.Errorf("%w: file path escapes the worktree", core.ErrInvalidInput)
 	}
 	return w, full, nil

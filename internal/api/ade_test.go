@@ -78,7 +78,7 @@ func TestADERoutesLifecycle(t *testing.T) {
 	h := newADETestHandler(t, base)
 
 	// 1. Create project.
-	rec := call(t, h, http.MethodPost, "/v1/ade/projects", testToken, `{"name":"Projeto","repo_path":"`+inRoot+`"}`)
+	rec := call(t, h, http.MethodPost, "/v1/ade/projects", testToken, jsonBody(t, map[string]any{"name": "Projeto", "repo_path": inRoot}))
 	expectStatus(t, rec, http.StatusCreated)
 	var p adeProjectResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
