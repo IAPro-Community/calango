@@ -1,0 +1,277 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// fakeDaemon emulates the daemon routes the headless CLI and MCP control use.
+type fakeDaemon struct {
+	mu            sync.Mutex
+	runStatuses   []string // statuses returned in order by GET /v1/runs/{id}
+	lastKey       string
+	messages      int
+	stopped       bool
+	failStatus    int
+	conversations int
+}
+
+func (f *fakeDaemon) handler(t *testing.T, token string) http.Handler {
+	t.Helper()
+	mux := http.NewServeMux()
+	auth := func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, `{"error":{"code":"unauthorized","message":"no"}}`, http.StatusUnauthorized)
+			return false
+		}
+		return true
+	}
+	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
+		_, _ = w.Write([]byte(`[{"id":"a1","name":"Ana"}]`))
+	})
+	mux.HandleFunc("POST /v1/conversations", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
+		f.mu.Lock()
+		f.conversations++
+		id := f.conversations
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(fmt.Sprintf(`{"id":"c%d"}`, id)))
+	})
+	mux.HandleFunc("POST /v1/conversations/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
+		f.mu.Lock()
+		f.lastKey = r.Header.Get("Idempotency-Key")
+		f.messages++
+		n := f.messages
+		f.mu.Unlock()
+		if f.lastKey == "" {
+			http.Error(w, `{"error":{"code":"invalid_input","message":"key"}}`, http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(fmt.Sprintf(`{"message":{"id":"m%d"},"run":{"id":"r1","status":"queued"}}`, n)))
+	})
+	mux.HandleFunc("GET /v1/runs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
+		f.mu.Lock()
+		status := "done"
+		if len(f.runStatuses) > 0 {
+			status = f.runStatuses[0]
+			if len(f.runStatuses) > 1 {
+				f.runStatuses = f.runStatuses[1:]
+			}
+		}
+		f.mu.Unlock()
+		_, _ = w.Write([]byte(fmt.Sprintf(`{"id":%q,"status":%q}`, r.PathValue("id"), status)))
+	})
+	mux.HandleFunc("POST /v1/runs/{id}/stop", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
+		f.mu.Lock()
+		f.stopped = true
+		f.mu.Unlock()
+		_, _ = w.Write([]byte(`{"id":"r1","status":"stopping"}`))
+	})
+	return mux
+}
+
+func newTestClient(t *testing.T, f *fakeDaemon) *apiClient {
+	t.Helper()
+	srv := httptest.NewServer(f.handler(t, "tok"))
+	t.Cleanup(srv.Close)
+	return &apiClient{base: srv.URL, token: "tok", http: srv.Client()}
+}
+
+func TestAPIClientUsesBearerAndSurfacesErrorCodes(t *testing.T) {
+	f := &fakeDaemon{}
+	c := newTestClient(t, f)
+	raw, _, err := c.do(context.Background(), http.MethodGet, "/v1/agents", nil, nil)
+	if err != nil || !strings.Contains(string(raw), `"Ana"`) {
+		t.Fatalf("agents: %v %s", err, raw)
+	}
+	bad := &apiClient{base: c.base, token: "wrong", http: c.http}
+	_, _, err = bad.do(context.Background(), http.MethodGet, "/v1/agents", nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("expected 401 error, got %v", err)
+	}
+}
+
+func TestWaitRunMapsStatusesToExitCodesAndNeverApproves(t *testing.T) {
+	cases := []struct {
+		statuses []string
+		wantCode int
+	}{
+		{[]string{"running", "done"}, exitOK},
+		{[]string{"running", "failed"}, exitRunFailed},
+		{[]string{"running", "stopped"}, exitRunFailed},
+		{[]string{"waiting_approval"}, exitNeedsUser},
+	}
+	for _, tc := range cases {
+		f := &fakeDaemon{runStatuses: append([]string(nil), tc.statuses...)}
+		c := newTestClient(t, f)
+		_, code := c.waitRun(context.Background(), "r1", 2*time.Second)
+		if code != tc.wantCode {
+			t.Fatalf("statuses %v: code=%d, want %d", tc.statuses, code, tc.wantCode)
+		}
+		if f.stopped {
+			t.Fatalf("waitRun called stop")
+		}
+	}
+	// A run that never reaches a terminal state hits the timeout.
+	f := &fakeDaemon{runStatuses: []string{"queued"}}
+	c := newTestClient(t, f)
+	if _, code := c.waitRun(context.Background(), "r1", 200*time.Millisecond); code != exitTimeout {
+		t.Fatalf("timeout code = %d, want %d", code, exitTimeout)
+	}
+}
+
+func TestASKSendsIdempotentMessageAndWaits(t *testing.T) {
+	f := &fakeDaemon{runStatuses: []string{"done"}}
+	srv := httptest.NewServer(f.handler(t, "tok"))
+	defer srv.Close()
+	// Drive headlessAsk with an env token and CALANGO_ADDR so no vault is opened.
+	t.Setenv("CALANGO_TOKEN", "tok")
+	client := &apiClient{base: srv.URL, token: "tok", http: srv.Client()}
+	var out, errBuf strings.Builder
+	code := headlessAsk(context.Background(), client, []string{"--wait", "--idempotency-key", "k-1", "a1", "olá", "mundo"}, &out, &errBuf)
+	if code != exitOK {
+		t.Fatalf("ask code=%d stderr=%s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), `"run":{"id":"r1"`) {
+		t.Fatalf("unexpected output: %s", out.String())
+	}
+	if f.lastKey != "k-1" || f.messages != 1 {
+		t.Fatalf("key=%q messages=%d", f.lastKey, f.messages)
+	}
+	// Without --wait it returns the daemon response and exit 0.
+	out.Reset()
+	code = headlessAsk(context.Background(), client, []string{"a1", "oi"}, &out, &errBuf)
+	if code != exitOK || f.messages != 2 || !strings.HasPrefix(f.lastKey, "cli-") {
+		t.Fatalf("ask without wait: code=%d messages=%d key=%q", code, f.messages, f.lastKey)
+	}
+}
+
+func callTool(t *testing.T, sess *mcp.ClientSession, name string, args map[string]any) (string, bool) {
+	t.Helper()
+	res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("call %s: %v", name, err)
+	}
+	var text strings.Builder
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			text.WriteString(tc.Text)
+		}
+	}
+	return text.String(), res.IsError
+}
+
+func connectControl(t *testing.T, f *fakeDaemon, allowSend, allowControl bool) *mcp.ClientSession {
+	t.Helper()
+	srv := newControlServer(newTestClient(t, f), allowSend, allowControl)
+	t1, t2 := mcp.NewInMemoryTransports()
+	ctx := context.Background()
+	ss, err := srv.Connect(ctx, t1, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	cs, err := client.Connect(ctx, t2, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cs.Close()
+		_ = ss.Close()
+	})
+	return cs
+}
+
+func TestControlMCPReadOnlyByDefaultAndWaitReportsNeedsUser(t *testing.T) {
+	f := &fakeDaemon{runStatuses: []string{"waiting_approval"}}
+	sess := connectControl(t, f, false, false)
+	list, err := sess.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	names := map[string]bool{}
+	for _, tool := range list.Tools {
+		names[tool.Name] = true
+	}
+	for _, want := range []string{"list_agents", "list_conversations", "get_run", "wait_run"} {
+		if !names[want] {
+			t.Fatalf("missing tool %q in %v", want, names)
+		}
+	}
+	// Read-only tools work.
+	text, isErr := callTool(t, sess, "list_agents", map[string]any{})
+	if isErr || !strings.Contains(text, "Ana") {
+		t.Fatalf("list_agents: isError=%v text=%s", isErr, text)
+	}
+	// Dispatch is opt-in: disabled by default.
+	text, isErr = callTool(t, sess, "send_message", map[string]any{"agent_id": "a1", "text": "oi", "idempotency_key": "k"})
+	if !isErr || !strings.Contains(text, "CALANGO_MCP_ALLOW_SEND") {
+		t.Fatalf("send_message should be disabled: isError=%v text=%s", isErr, text)
+	}
+	if f.messages != 0 {
+		t.Fatalf("disabled send_message reached the daemon")
+	}
+	// wait_run on an approval returns needs_user and never approves.
+	text, isErr = callTool(t, sess, "wait_run", map[string]any{"run_id": "r1", "timeout_seconds": 1})
+	if isErr || !strings.Contains(text, `"needs_user":true`) {
+		t.Fatalf("wait_run: isError=%v text=%s", isErr, text)
+	}
+	// stop_run is disabled by default too.
+	text, isErr = callTool(t, sess, "stop_run", map[string]any{"run_id": "r1"})
+	if !isErr || !strings.Contains(text, "CALANGO_MCP_ALLOW_CONTROL") || f.stopped {
+		t.Fatalf("stop_run should be disabled: isError=%v text=%s stopped=%v", isErr, text, f.stopped)
+	}
+}
+
+func TestControlMCPOptInSendAndStop(t *testing.T) {
+	f := &fakeDaemon{runStatuses: []string{"done"}}
+	sess := connectControl(t, f, true, true)
+	text, isErr := callTool(t, sess, "send_message", map[string]any{"agent_id": "a1", "text": "oi", "idempotency_key": "k-mcp"})
+	if isErr || !strings.Contains(text, `"run":{"id":"r1"`) {
+		t.Fatalf("send_message: isError=%v text=%s", isErr, text)
+	}
+	if f.lastKey != "k-mcp" {
+		t.Fatalf("idempotency key = %q", f.lastKey)
+	}
+	// Missing idempotency key is refused before reaching the daemon.
+	text, isErr = callTool(t, sess, "send_message", map[string]any{"agent_id": "a1", "text": "oi"})
+	if !isErr || !strings.Contains(text, "idempotency_key") || f.messages != 1 {
+		t.Fatalf("missing key: isError=%v text=%s messages=%d", isErr, text, f.messages)
+	}
+	text, isErr = callTool(t, sess, "stop_run", map[string]any{"run_id": "r1"})
+	if isErr || !f.stopped {
+		t.Fatalf("stop_run: isError=%v text=%s stopped=%v", isErr, text, f.stopped)
+	}
+}
+
+func TestHeadlessJSONEncodingOfRunStatus(t *testing.T) {
+	raw, _ := json.Marshal(runStatus{ID: "r1", Status: "done"})
+	if !strings.Contains(string(raw), `"status":"done"`) {
+		t.Fatalf("runStatus json = %s", raw)
+	}
+}
