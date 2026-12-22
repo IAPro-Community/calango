@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -110,8 +111,10 @@ func TestClaudeAccountGetsIsolatedHomeAndResolvesToHarness(t *testing.T) {
 	if info, err := os.Stat(home); err != nil || !info.IsDir() {
 		t.Fatalf("isolated claude home not created: %v", err)
 	}
-	if info, err := os.Stat(home); err == nil && info.Mode().Perm() != 0o700 {
-		t.Fatalf("home mode = %o, want 700", info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		if info, err := os.Stat(home); err == nil && info.Mode().Perm() != 0o700 {
+			t.Fatalf("home mode = %o, want 700", info.Mode().Perm())
+		}
 	}
 	if view.Setup == "" {
 		t.Fatal("setup hint must name how to sign in")
