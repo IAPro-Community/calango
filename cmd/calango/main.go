@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"calango/internal/ade"
 	"calango/internal/agents"
 	"calango/internal/api"
 	"calango/internal/approvals"
@@ -351,7 +352,29 @@ func main() {
 	licenseMgr := newLicenseManager(cfg)
 	go runLicenseWatch(ctx, licenseMgr)
 
-	terminal, err := newTerminal(workDir, database)
+	adeSvc, err := ade.NewService(ade.Config{
+		Repo: database, Now: time.Now, NewID: core.NewID,
+		WorktreesDir: filepath.Join(cfg.DataDir, "worktrees"),
+		Audit: func(ctx context.Context, ownerID, action, target string, facts map[string]any) {
+			id, err := core.NewID(time.Now())
+			if err != nil {
+				return
+			}
+			if facts == nil {
+				facts = map[string]any{}
+			}
+			if err := database.AppendAudit(ctx, core.AuditEvent{
+				ID: id, At: time.Now(), ActorKind: "owner", ActorID: ownerID,
+				Action: action, Subject: target, Facts: facts,
+			}); err != nil {
+				log.Printf("ade audit: %v", err)
+			}
+		},
+	})
+	if err != nil {
+		log.Fatalf("ade service: %v", err)
+	}
+	terminal, err := newTerminal(workDir, database, adeSvc)
 	if err != nil {
 		log.Fatalf("terminal: %v", err)
 	}
@@ -419,6 +442,7 @@ func main() {
 		Skills:         skillLib,
 		SkillsBook:     skillBook,
 		Templates:      templateSvc,
+		ADE:            adeSvc,
 		Tools:          toolsSvc,
 		Terminal:       terminal,
 		License:        licenseMgr,
@@ -606,13 +630,17 @@ func runMaestroScheduler(ctx context.Context, manager *maestro.Manager, hub *eve
 // newTerminal builds the integrated terminal (F4-T03). Shells start only inside the
 // daemon workspace, with a filtered environment, and every open and close is audited
 // without any terminal content.
-func newTerminal(workDir string, database *store.Store) (*pty.Manager, error) {
+func newTerminal(workDir string, database *store.Store, adeSvc *ade.Service) (*pty.Manager, error) {
 	dirs, err := pty.NewRootDir(workDir)
 	if err != nil {
 		return nil, err
 	}
+	resolver := pty.DirResolver(dirs)
+	if adeSvc != nil {
+		resolver = ade.CombinedDirs{Workspace: dirs, Service: adeSvc}
+	}
 	return pty.NewManager(pty.Config{
-		Dirs: dirs,
+		Dirs: resolver,
 		OnEvent: func(ev pty.Event) {
 			id, err := core.NewID(time.Now())
 			if err != nil {
@@ -622,6 +650,8 @@ func newTerminal(workDir string, database *store.Store) (*pty.Manager, error) {
 			facts := map[string]any{"session": ev.Info.ID[:8], "shell": filepath.Base(ev.Info.Shell)}
 			if rel, err := filepath.Rel(dirs.Root(), ev.Info.Dir); err == nil {
 				facts["cwd"] = filepath.ToSlash(rel)
+			} else if adeSvc != nil {
+				facts["cwd"] = "(project)"
 			}
 			if ev.Action == pty.ActionClosed {
 				facts["reason"] = ev.Reason

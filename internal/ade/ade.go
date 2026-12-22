@@ -1,0 +1,541 @@
+// Package ade owns authorized project directories (#82) and isolated task
+// worktrees (#83). Git effects go through the shared IAPro-SDK gitops client;
+// the host owns directory authorization, persistence and the admission hooks.
+package ade
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"calango/internal/core"
+	"calango/internal/pty"
+
+	"github.com/IAPro-Community/IAPro-SDK/gitops"
+)
+
+// Repository is the persistence the service needs. *store.Store implements it.
+type Repository interface {
+	InsertADEProject(ctx context.Context, p core.ADEProject) error
+	ListADEProjects(ctx context.Context, ownerID string) ([]core.ADEProject, error)
+	GetADEProject(ctx context.Context, ownerID, id string) (core.ADEProject, error)
+	DeleteADEProject(ctx context.Context, ownerID, id string) error
+	InsertADEWorktree(ctx context.Context, w core.ADEWorktree) error
+	ListADEWorktrees(ctx context.Context, ownerID, taskID string) ([]core.ADEWorktree, error)
+	GetADEWorktree(ctx context.Context, ownerID, id string) (core.ADEWorktree, error)
+	SetADEWorktreeState(ctx context.Context, ownerID, id, state string, at time.Time) error
+	DeleteADEWorktree(ctx context.Context, ownerID, id string) error
+}
+
+// AuditFunc records an administrative event without secrets.
+type AuditFunc func(ctx context.Context, ownerID, action, target string, facts map[string]any)
+
+// Config wires a Service.
+type Config struct {
+	Repo  Repository
+	Now   func() time.Time
+	NewID func(time.Time) (string, error)
+	// Root bounds the directories a project may authorize (for example the
+	// daemon workspace or a configured projects root). Empty allows any
+	// absolute directory the owner explicitly submits.
+	Root string
+	// WorktreesDir holds created worktrees. It must be writable by the daemon.
+	WorktreesDir string
+	Audit        AuditFunc
+}
+
+// Service manages ADE projects and worktrees.
+type Service struct {
+	cfg Config
+	// mu serializes worktree creation/removal so concurrent requests cannot
+	// race the same branch or path.
+	mu sync.Mutex
+}
+
+// NewService validates cfg.
+func NewService(cfg Config) (*Service, error) {
+	if cfg.Repo == nil || cfg.Now == nil || cfg.NewID == nil {
+		return nil, errors.New("ade service needs a repository, a clock and an id generator")
+	}
+	if cfg.WorktreesDir == "" {
+		return nil, errors.New("ade service needs a worktrees directory")
+	}
+	if err := os.MkdirAll(cfg.WorktreesDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create worktrees directory: %w", err)
+	}
+	return &Service{cfg: cfg}, nil
+}
+
+// gitClient builds the SDK gitops client with a filtered environment and no shell.
+func gitClient() gitops.Client {
+	return gitops.Client{Command: func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Env = pty.FilterEnv(os.Environ())
+		return cmd
+	}}
+}
+
+// authorizeDir resolves an absolute directory after symlinks and refuses
+// anything outside cfg.Root when a root is configured. It also requires the
+// directory to exist.
+func (s *Service) authorizeDir(path string) (string, error) {
+	if strings.TrimSpace(path) == "" || strings.ContainsRune(path, 0) {
+		return "", fmt.Errorf("%w: directory is required", core.ErrInvalidInput)
+	}
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("%w: directory must be absolute", core.ErrInvalidInput)
+	}
+	real, err := filepath.EvalSymlinks(filepath.Clean(path))
+	if err != nil {
+		return "", fmt.Errorf("%w: directory does not exist or cannot be read", core.ErrInvalidInput)
+	}
+	info, err := os.Stat(real)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("%w: not a directory", core.ErrInvalidInput)
+	}
+	if s.cfg.Root != "" {
+		root, err := filepath.EvalSymlinks(s.cfg.Root)
+		if err != nil {
+			return "", fmt.Errorf("ade: configured root: %w", err)
+		}
+		if real != root && !strings.HasPrefix(real, root+string(filepath.Separator)) {
+			return "", fmt.Errorf("%w: directory is outside the authorized root", core.ErrInvalidInput)
+		}
+	}
+	return real, nil
+}
+
+// requireRepo checks that dir is the top level of a Git working tree.
+func (s *Service) requireRepo(ctx context.Context, dir string) error {
+	client := gitClient()
+	top, err := runGit(ctx, client, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return fmt.Errorf("%w: directory is not a git repository", core.ErrInvalidInput)
+	}
+	resolved, err := filepath.EvalSymlinks(strings.TrimSpace(string(top)))
+	if err != nil || resolved != dir {
+		return fmt.Errorf("%w: directory is not the repository root", core.ErrInvalidInput)
+	}
+	return nil
+}
+
+func runGit(ctx context.Context, client gitops.Client, dir string, args ...string) ([]byte, error) {
+	cmd := client.Command(ctx, "git", append([]string{"-C", dir}, args...)...)
+	return cmd.Output()
+}
+
+// CreateProject registers an authorized repository checkout (#82).
+func (s *Service) CreateProject(ctx context.Context, ownerID, name, repoPath, defaultBase string) (core.ADEProject, error) {
+	if strings.TrimSpace(ownerID) == "" {
+		return core.ADEProject{}, fmt.Errorf("%w: owner is required", core.ErrInvalidInput)
+	}
+	real, err := s.authorizeDir(repoPath)
+	if err != nil {
+		return core.ADEProject{}, err
+	}
+	if err := s.requireRepo(ctx, real); err != nil {
+		return core.ADEProject{}, err
+	}
+	if defaultBase == "" {
+		if head, err := gitClient().Head(ctx, real); err == nil && len(strings.TrimSpace(head)) > 0 {
+			if branch, bErr := gitClient().Branch(ctx, real); bErr == nil {
+				defaultBase = strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
+			}
+		}
+	}
+	now := s.cfg.Now().UTC()
+	id, err := s.cfg.NewID(now)
+	if err != nil {
+		return core.ADEProject{}, fmt.Errorf("generate project id: %w", err)
+	}
+	p := core.ADEProject{ID: id, OwnerID: ownerID, Name: name, RepoPath: real, DefaultBase: defaultBase, CreatedAt: now, UpdatedAt: now}
+	p.Normalize()
+	if err := p.Validate(); err != nil {
+		return core.ADEProject{}, err
+	}
+	if err := s.cfg.Repo.InsertADEProject(ctx, p); err != nil {
+		return core.ADEProject{}, err
+	}
+	s.audit(ctx, ownerID, "ade.project.created", "project:"+p.ID, map[string]any{"name": p.Name})
+	return p, nil
+}
+
+// ListProjects returns the owner's projects.
+func (s *Service) ListProjects(ctx context.Context, ownerID string) ([]core.ADEProject, error) {
+	return s.cfg.Repo.ListADEProjects(ctx, ownerID)
+}
+
+// GetProject returns one owned project.
+func (s *Service) GetProject(ctx context.Context, ownerID, id string) (core.ADEProject, error) {
+	return s.cfg.Repo.GetADEProject(ctx, ownerID, id)
+}
+
+// DeleteProject removes a project when no active worktree remains.
+func (s *Service) DeleteProject(ctx context.Context, ownerID, id string) error {
+	if err := s.cfg.Repo.DeleteADEProject(ctx, ownerID, id); err != nil {
+		return err
+	}
+	s.audit(ctx, ownerID, "ade.project.deleted", "project:"+id, nil)
+	return nil
+}
+
+// CreateWorktree creates an isolated branch and checkout for a task from the
+// project's current HEAD (or DefaultBase). The body is the branch suffix; the
+// prefix keeps it recognizable and the host validates it.
+func (s *Service) CreateWorktree(ctx context.Context, ownerID, projectID, taskID, name, base string) (core.ADEWorktree, error) {
+	if utf8.RuneCountInString(name) > 80 || strings.ContainsAny(name, "\x00\r\n") {
+		return core.ADEWorktree{}, fmt.Errorf("%w: invalid worktree name", core.ErrInvalidInput)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	project, err := s.cfg.Repo.GetADEProject(ctx, ownerID, projectID)
+	if err != nil {
+		return core.ADEWorktree{}, err
+	}
+	client := gitClient()
+	resolvedBase := project.DefaultBase
+	if resolvedBase != "" && base == "" {
+		if out, err := runGit(ctx, client, project.RepoPath, "rev-parse", "--verify", "refs/heads/"+resolvedBase); err != nil || len(strings.TrimSpace(string(out))) == 0 {
+			resolvedBase = ""
+		}
+	}
+	if base != "" {
+		resolvedBase = base
+	}
+	if resolvedBase != "" && !isSafeBranch(resolvedBase) {
+		return core.ADEWorktree{}, fmt.Errorf("%w: invalid base branch", core.ErrInvalidInput)
+	}
+	baseCommit, err := gitClient().Head(ctx, project.RepoPath)
+	if err != nil {
+		return core.ADEWorktree{}, fmt.Errorf("resolve repository HEAD: %w", err)
+	}
+	if resolvedBase != "" {
+		out, err := runGit(ctx, client, project.RepoPath, "rev-parse", "--verify", "refs/heads/"+resolvedBase)
+		if err != nil {
+			return core.ADEWorktree{}, fmt.Errorf("%w: base branch %q does not exist", core.ErrInvalidInput, resolvedBase)
+		}
+		baseCommit = strings.TrimSpace(string(out))
+	}
+	now := s.cfg.Now().UTC()
+	id, err := s.cfg.NewID(now)
+	if err != nil {
+		return core.ADEWorktree{}, fmt.Errorf("generate worktree id: %w", err)
+	}
+	slug := sanitizeBranch(name)
+	if slug == "" {
+		slug = id[:8]
+	}
+	branch := "calango/" + slug
+	if taskID != "" {
+		branch = "calango/" + taskID + "/" + slug
+	}
+	// Ensure the branch is unique in the project: an existing ref is a conflict.
+	if _, err := runGit(ctx, client, project.RepoPath, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+		return core.ADEWorktree{}, fmt.Errorf("%w: branch %q already exists", core.ErrConflict, branch)
+	}
+	dest := filepath.Join(s.cfg.WorktreesDir, project.ID, slug+"-"+id[:8])
+	if !within(s.cfg.WorktreesDir, dest) {
+		return core.ADEWorktree{}, fmt.Errorf("%w: invalid worktree destination", core.ErrInvalidInput)
+	}
+	plan := gitops.WorktreeCreatePlan{Source: project.RepoPath, Destination: dest, Branch: branch, Base: baseCommit}
+	err = client.CreateWorktree(ctx, plan, func(ctx context.Context, p gitops.WorktreeCreatePlan, effect func() error) error {
+		if !filepath.IsAbs(p.Source) || !filepath.IsAbs(p.Destination) || !within(s.cfg.WorktreesDir, p.Destination) {
+			return gitops.ErrInvalidPlan
+		}
+		// The source must still be the authorized project directory.
+		if p.Source != project.RepoPath {
+			return gitops.ErrInvalidPlan
+		}
+		if err := os.MkdirAll(filepath.Dir(p.Destination), 0o700); err != nil {
+			return err
+		}
+		return effect()
+	})
+	if err != nil {
+		return core.ADEWorktree{}, fmt.Errorf("create worktree: %w", err)
+	}
+	w := core.ADEWorktree{ID: id, OwnerID: ownerID, ProjectID: project.ID, TaskID: taskID, Branch: branch, Path: dest, BaseCommit: baseCommit, State: core.WorktreeActive, CreatedAt: now, UpdatedAt: now}
+	if err := s.cfg.Repo.InsertADEWorktree(ctx, w); err != nil {
+		// Best effort cleanup of a checkout that could not be recorded.
+		_ = os.RemoveAll(dest)
+		return core.ADEWorktree{}, err
+	}
+	s.audit(ctx, ownerID, "ade.worktree.created", "worktree:"+w.ID, map[string]any{"project_id": project.ID, "branch": branch})
+	return w, nil
+}
+
+// ListWorktrees returns the owner's worktrees, optionally by task.
+func (s *Service) ListWorktrees(ctx context.Context, ownerID, taskID string) ([]core.ADEWorktree, error) {
+	return s.cfg.Repo.ListADEWorktrees(ctx, ownerID, taskID)
+}
+
+// Diff returns the working tree changes of a worktree.
+func (s *Service) Diff(ctx context.Context, ownerID, id string) ([]gitops.Change, error) {
+	w, project, err := s.lookup(ctx, ownerID, id)
+	if err != nil {
+		return nil, err
+	}
+	_ = project
+	return gitClient().Status(ctx, w.Path)
+}
+
+// Keep marks a worktree as kept/mergeable and returns the branch info. The
+// branch stays in the repository; a merge happens only through Merge.
+func (s *Service) Keep(ctx context.Context, ownerID, id string) (core.ADEWorktree, error) {
+	w, _, err := s.lookup(ctx, ownerID, id)
+	if err != nil {
+		return core.ADEWorktree{}, err
+	}
+	return w, nil
+}
+
+// Merge merges the worktree branch into the project's default branch using the
+// SDK merge preview; it refuses on conflicts and never force-merges.
+func (s *Service) Merge(ctx context.Context, ownerID, id string) (core.ADEWorktree, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, project, err := s.lookup(ctx, ownerID, id)
+	if err != nil {
+		return core.ADEWorktree{}, err
+	}
+	if w.State != core.WorktreeActive {
+		return core.ADEWorktree{}, fmt.Errorf("%w: worktree is not active", core.ErrConflict)
+	}
+	client := gitClient()
+	head, err := client.Head(ctx, w.Path)
+	if err != nil || strings.TrimSpace(head) == "" {
+		return core.ADEWorktree{}, fmt.Errorf("%w: worktree head unavailable", core.ErrInvalidInput)
+	}
+	target := project.DefaultBase
+	if target == "" {
+		return core.ADEWorktree{}, fmt.Errorf("%w: project has no default branch", core.ErrInvalidInput)
+	}
+	targetCommit, err := runGit(ctx, client, project.RepoPath, "rev-parse", "--verify", "refs/heads/"+target)
+	if err != nil {
+		return core.ADEWorktree{}, fmt.Errorf("%w: default branch %q does not exist", core.ErrInvalidInput, target)
+	}
+	preview, err := client.PreviewMerge(ctx, project.RepoPath, strings.TrimSpace(string(targetCommit)), strings.TrimSpace(head))
+	if err != nil {
+		return core.ADEWorktree{}, fmt.Errorf("merge preview: %w", err)
+	}
+	if preview.Conflict {
+		return core.ADEWorktree{}, fmt.Errorf("%w: merge has conflicts", core.ErrConflict)
+	}
+	// Merge in the project checkout; git refuses non-fast-forward without -m.
+	if out, err := runGit(ctx, client, project.RepoPath, "merge", "--no-ff", "--no-edit", head); err != nil {
+		return core.ADEWorktree{}, fmt.Errorf("merge branch: %w %s", err, strings.TrimSpace(string(out)))
+	}
+	now := s.cfg.Now().UTC()
+	if err := s.cfg.Repo.SetADEWorktreeState(ctx, ownerID, w.ID, core.WorktreeDiscarded, now); err != nil {
+		return core.ADEWorktree{}, err
+	}
+	w.State = core.WorktreeDiscarded
+	w.UpdatedAt = now
+	s.audit(ctx, ownerID, "ade.worktree.merged", "worktree:"+w.ID, map[string]any{"branch": w.Branch})
+	return w, nil
+}
+
+// Discard removes a clean worktree with confirmation and marks the record
+// discarded. It uses the SDK RemoveWorktree which refuses dirty checkouts and
+// never force-removes; the branch is retained.
+func (s *Service) Discard(ctx context.Context, ownerID, id string, confirm bool) error {
+	if !confirm {
+		return fmt.Errorf("%w: discard requires confirm=true", core.ErrInvalidInput)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, project, err := s.lookup(ctx, ownerID, id)
+	if err != nil {
+		return err
+	}
+	if w.State != core.WorktreeActive {
+		return fmt.Errorf("%w: worktree is not active", core.ErrConflict)
+	}
+	client := gitClient()
+	head, err := client.Head(ctx, w.Path)
+	if err != nil || strings.TrimSpace(head) == "" {
+		return fmt.Errorf("%w: worktree head unavailable", core.ErrInvalidInput)
+	}
+	// Integration commit for the SDK precondition: the project HEAD is used as
+	// the base of an already-integrated branch. If the branch is not yet
+	// integrated (has unmerged commits), RemoveWorktree refuses; fall back to
+	// its head only after a clean status check, documented as discard.
+	integration, err := client.Head(ctx, project.RepoPath)
+	if err != nil {
+		return fmt.Errorf("project head unavailable: %w", err)
+	}
+	removeErr := client.RemoveWorktree(ctx, gitops.WorktreeRemovePlan{
+		Source: project.RepoPath, Target: w.Path, ExpectedHead: strings.TrimSpace(head), IntegrationCommit: strings.TrimSpace(integration),
+	}, func(ctx context.Context, p gitops.WorktreeRemovePlan, effect func() error) error {
+		if p.Source != project.RepoPath || p.Target != w.Path {
+			return gitops.ErrInvalidPlan
+		}
+		return effect()
+	})
+	if removeErr != nil {
+		// Discarding a task's worktree is an explicit, confirmed action; SDK
+		// refuses unmerged branches. Remove the checkout via git without force
+		// only when clean, and keep the branch for recovery.
+		if statusErr := ensureClean(ctx, client, w.Path); statusErr != nil {
+			return fmt.Errorf("%w: worktree has uncommitted changes", core.ErrConflict)
+		}
+		if _, err := runGit(ctx, client, project.RepoPath, "worktree", "remove", "--", w.Path); err != nil {
+			return fmt.Errorf("remove worktree: %w", err)
+		}
+	}
+	now := s.cfg.Now().UTC()
+	if err := s.cfg.Repo.SetADEWorktreeState(ctx, ownerID, w.ID, core.WorktreeDiscarded, now); err != nil {
+		return err
+	}
+	s.audit(ctx, ownerID, "ade.worktree.discarded", "worktree:"+w.ID, map[string]any{"branch": w.Branch})
+	return nil
+}
+
+func ensureClean(ctx context.Context, client gitops.Client, dir string) error {
+	out, err := runGit(ctx, client, dir, "status", "--porcelain", "--ignored", "--untracked-files=all")
+	if err != nil {
+		return err
+	}
+	if len(strings.TrimSpace(string(out))) != 0 {
+		return errors.New("dirty worktree")
+	}
+	return nil
+}
+
+func (s *Service) lookup(ctx context.Context, ownerID, id string) (core.ADEWorktree, core.ADEProject, error) {
+	w, err := s.cfg.Repo.GetADEWorktree(ctx, ownerID, id)
+	if err != nil {
+		return core.ADEWorktree{}, core.ADEProject{}, err
+	}
+	project, err := s.cfg.Repo.GetADEProject(ctx, ownerID, w.ProjectID)
+	if err != nil {
+		return core.ADEWorktree{}, core.ADEProject{}, err
+	}
+	return w, project, nil
+}
+
+func (s *Service) audit(ctx context.Context, ownerID, action, target string, facts map[string]any) {
+	if s.cfg.Audit == nil {
+		return
+	}
+	s.cfg.Audit(ctx, ownerID, action, target, facts)
+}
+
+// ResolveTaskDir resolves a terminal directory request for an owner: an empty
+// request or a worktree id resolves to the worktree path when it belongs to
+// the owner; an absolute or relative path must resolve inside an authorized
+// project or worktree.
+func (s *Service) ResolveTaskDir(ctx context.Context, ownerID, requested string) (string, error) {
+	if requested == "" {
+		return "", fmt.Errorf("%w: directory is required", core.ErrInvalidInput)
+	}
+	if w, err := s.cfg.Repo.GetADEWorktree(ctx, ownerID, requested); err == nil {
+		return w.Path, nil
+	}
+	projects, err := s.cfg.Repo.ListADEProjects(ctx, ownerID)
+	if err != nil {
+		return "", err
+	}
+	// Resolve after symlinks; the path must be a project root or inside one.
+	clean := filepath.Clean(requested)
+	if !filepath.IsAbs(clean) {
+		return "", fmt.Errorf("%w: directory must be absolute", core.ErrInvalidInput)
+	}
+	real, err := filepath.EvalSymlinks(clean)
+	if err != nil {
+		return "", fmt.Errorf("%w: directory does not exist", core.ErrInvalidInput)
+	}
+	for _, p := range projects {
+		if real == p.RepoPath || strings.HasPrefix(real, p.RepoPath+string(filepath.Separator)) {
+			return real, nil
+		}
+		if strings.HasPrefix(real, filepath.Clean(s.cfg.WorktreesDir)+string(filepath.Separator)) {
+			return real, nil
+		}
+	}
+	return "", fmt.Errorf("%w: directory is not inside an authorized project", core.ErrInvalidInput)
+}
+
+// CombinedDirs resolves terminal directories from the daemon workspace first
+// and then from the owner's authorized ADE projects and worktrees (#83).
+type CombinedDirs struct {
+	Workspace pty.DirResolver
+	Service   *Service
+}
+
+// ResolveDir implements pty.DirResolver.
+func (c CombinedDirs) ResolveDir(ctx context.Context, ownerID, requested string) (string, error) {
+	if requested == "" {
+		return c.Workspace.ResolveDir(ctx, ownerID, "")
+	}
+	if dir, err := c.Service.ResolveTaskDir(ctx, ownerID, requested); err == nil {
+		return dir, nil
+	}
+	return c.Workspace.ResolveDir(ctx, ownerID, requested)
+}
+
+var _ pty.DirResolver = CombinedDirs{}
+
+// Ensure RootDir compatibility hook for pty.DirResolver (test fake).
+var _ pty.DirResolver = (*Resolver)(nil)
+
+// Resolver adapts Service to pty.DirResolver so terminal sessions can start
+// in authorized project/worktree directories (F4-T02, issue #83).
+type Resolver struct{ Service *Service }
+
+// ResolveDir implements pty.DirResolver.
+func (r *Resolver) ResolveDir(ctx context.Context, ownerID, requested string) (string, error) {
+	return r.Service.ResolveTaskDir(ctx, ownerID, requested)
+}
+
+func isSafeBranch(name string) bool {
+	if name == "" || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") {
+		return false
+	}
+	if strings.ContainsAny(name, "\x00\r\n ~^:?*[\\") || strings.Contains(name, "..") || strings.Contains(name, "@{") || strings.Contains(name, "//") {
+		return false
+	}
+	return true
+}
+
+func sanitizeBranch(name string) string {
+	var b strings.Builder
+	lastDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+			lastDash = false
+		case r == '-' || r == '_' || r == '.' || r == ' ':
+			if !lastDash {
+				b.WriteRune('-')
+				lastDash = true
+			}
+		}
+	}
+	out := strings.Trim(b.String(), "-.")
+	if len(out) > 40 {
+		out = strings.Trim(out[:40], "-.")
+	}
+	return out
+}
+
+func within(root, path string) bool {
+	root = filepath.Clean(root)
+	path = filepath.Clean(path)
+	if path == root {
+		return false
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}

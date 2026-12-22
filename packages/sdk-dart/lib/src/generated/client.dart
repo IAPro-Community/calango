@@ -948,4 +948,89 @@ final class CalangoClient {
     );
     return (response as List<Object?>).map((e) => UsageRow.fromJson(e as Map<String, Object?>)).toList();
   }
+
+  /// List authorized projects
+  Future<List<ADEProject>> listADEProjects() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/projects',
+    );
+    return (response as List<Object?>).map((e) => ADEProject.fromJson(e as Map<String, Object?>)).toList();
+  }
+
+  /// Authorize a repository directory as a project
+  Future<ADEProject> createADEProject(ADEProjectInput body) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/ade/projects',
+      body: body.toJson(),
+    );
+    return ADEProject.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Get one project
+  Future<ADEProject> getADEProject(String id) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/projects/${Uri.encodeComponent(id)}',
+    );
+    return ADEProject.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Remove a project with no active worktrees
+  Future<void> deleteADEProject(String id) async {
+    await _transport.sendJson(
+      'DELETE',
+      '/v1/ade/projects/${Uri.encodeComponent(id)}',
+    );
+  }
+
+  /// List worktrees, optionally of one task
+  Future<List<ADEWorktree>> listADEWorktrees({String? taskId}) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/worktrees',
+      query: <String, String?>{
+        'task_id': taskId,
+      },
+    );
+    return (response as List<Object?>).map((e) => ADEWorktree.fromJson(e as Map<String, Object?>)).toList();
+  }
+
+  /// Create an isolated branch and checkout for a task
+  Future<ADEWorktree> createADEWorktree(ADEWorktreeInput body) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/ade/worktrees',
+      body: body.toJson(),
+    );
+    return ADEWorktree.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Working tree changes of a worktree
+  Future<ADEWorktreeDiff> diffADEWorktree(String id) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/diff',
+    );
+    return ADEWorktreeDiff.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Merge the worktree branch into the project default branch after a clean SDK merge preview
+  Future<ADEWorktree> mergeADEWorktree(String id) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/merge',
+    );
+    return ADEWorktree.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Discard a clean worktree; requires confirm=true, keeps the branch
+  Future<void> discardADEWorktree(String id, {ADEWorktreeDiscardInput? body}) async {
+    await _transport.sendJson(
+      'POST',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/discard',
+      body: body?.toJson(),
+    );
+  }
 }

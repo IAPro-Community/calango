@@ -66,6 +66,8 @@ type Config struct {
 	SkillsBook *skills.ProposalService
 	// Templates exports, previews and imports portable agent templates (#218). Nil disables its routes.
 	Templates *templates.Service
+	// ADE manages authorized projects (#82) and task worktrees (#83). Nil disables /v1/ade.
+	ADE adeService
 	// Vault stores secrets and never returns a secret value.
 	Vault VaultStore
 	// Audit reads the audit chain and exports.
@@ -107,6 +109,7 @@ type handler struct {
 	skills        *skills.Library
 	skillsBook    *skills.ProposalService
 	templates     *templates.Service
+	ade           adeService
 	localToken    *auth.LocalToken
 	ownerID       string
 	deviceID      string
@@ -133,7 +136,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		approvals: cfg.Approvals, devices: cfg.Devices, usage: cfg.Usage,
 		vault: cfg.Vault, audit: cfg.Audit, license: cfg.License, conversations: cfg.Conversations,
 		events: cfg.Events, routines: cfg.Routines, tools: cfg.Tools, tasks: cfg.Tasks,
-		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, skillsBook: cfg.SkillsBook, templates: cfg.Templates, localToken: cfg.Token, ownerID: cfg.OwnerID,
+		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, skillsBook: cfg.SkillsBook, templates: cfg.Templates, ade: cfg.ADE, localToken: cfg.Token, ownerID: cfg.OwnerID,
 		deviceID: cfg.DeviceID, pairLimit: newAttemptLimiter(pairAttemptsPerWindow, pairWindow, time.Now),
 		trusted: cfg.TrustedProxies, loc: cfg.Timezone, webSessions: newWebSessionStore(time.Now),
 		webLoginLimit: newFailureLimiter(webLoginFailureLimit, webLoginFailureWindow, time.Now),
@@ -168,6 +171,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	}
 	if h.templates != nil {
 		h.registerTemplates(v1)
+	}
+	if h.ade != nil {
+		h.registerADE(v1)
 	}
 	if h.skills != nil {
 		h.registerSkills(v1)
