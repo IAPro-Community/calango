@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -79,9 +80,11 @@ func TestClaudeKeepsMCPTokenOutOfArgvInPrivateConfigFile(t *testing.T) {
 		!strings.Contains(string(cfg), `"Authorization":"Bearer turn-secret-token"`) {
 		t.Fatalf("mcp config = %s", cfg)
 	}
-	mode, _ := os.ReadFile(filepath.Join(dir, "mcp_config_mode.txt"))
-	if strings.TrimSpace(string(mode)) != "600" {
-		t.Fatalf("mcp config mode = %q, want 600", strings.TrimSpace(string(mode)))
+	if runtime.GOOS != "windows" {
+		mode, _ := os.ReadFile(filepath.Join(dir, "mcp_config_mode.txt"))
+		if strings.TrimSpace(string(mode)) != "600" {
+			t.Fatalf("mcp config mode = %q, want 600", strings.TrimSpace(string(mode)))
+		}
 	}
 	if tok, _ := os.ReadFile(filepath.Join(dir, "mcp_token.txt")); string(tok) != "turn-secret-token" {
 		t.Fatalf("CALANGO_MCP_TOKEN env = %q", tok)
