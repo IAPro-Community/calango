@@ -667,13 +667,17 @@ func (s *Service) FileDiff(ctx context.Context, ownerID, id, path string) (strin
 		return "", err
 	}
 	client := gitClient()
-	rel, err := filepath.Rel(w.Path, full)
+	root, err := filepath.EvalSymlinks(w.Path)
+	if err != nil {
+		return "", fmt.Errorf("resolve worktree: %w", err)
+	}
+	rel, err := filepath.Rel(root, full)
 	if err != nil {
 		return "", fmt.Errorf("%w: invalid file path", core.ErrInvalidInput)
 	}
-	out, err := runGit(ctx, client, w.Path, "diff", "--", filepath.ToSlash(rel))
+	out, err := runGitCombined(ctx, client, root, "diff", "--", filepath.ToSlash(rel))
 	if err != nil {
-		return "", fmt.Errorf("diff file: %w", err)
+		return "", fmt.Errorf("diff file: %w %s", err, strings.TrimSpace(string(out)))
 	}
 	return string(out), nil
 }
