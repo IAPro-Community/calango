@@ -72,9 +72,16 @@ describe('AgentsScreen', () => {
     const account = anAccount({ kind: 'anthropic', key: 'anthropic/default', secret_item: 'anthropic-api-key' });
     let stored = false;
     let writes = 0;
+    let failRefresh = true;
     const client = fakeClient({
       listAgents: async () => [],
-      listProviderAccounts: async () => (stored ? [account] : []),
+      listProviderAccounts: async () => {
+        if (stored && failRefresh) {
+          failRefresh = false;
+          throw new Error('offline');
+        }
+        return stored ? [account] : [];
+      },
       createProviderAccount: async () => {
         if (stored) throw new Error('account already exists');
         stored = true;
@@ -95,6 +102,10 @@ describe('AgentsScreen', () => {
     expect(form.getByRole('alert')).not.toHaveTextContent('fixture-only');
     await user.click(form.getByRole('button', { name: t('commonRetry') }));
     expect(client.createProviderAccount).toHaveBeenCalledTimes(1);
+    expect(await form.findByRole('alert')).toHaveTextContent('offline');
+    expect(client.setVaultSecret).toHaveBeenCalledTimes(1);
+    await user.click(form.getByRole('button', { name: t('commonRetry') }));
+    expect(client.createProviderAccount).toHaveBeenCalledTimes(1);
     expect(client.setVaultSecret).toHaveBeenCalledTimes(2);
     expect(client.setVaultSecret).toHaveBeenLastCalledWith('anthropic-api-key', 'fixture-only');
     expect(key).toHaveValue('');
@@ -104,23 +115,23 @@ describe('AgentsScreen', () => {
   it('não reaproveita o destino do cofre se a conta foi substituída entre as tentativas', async () => {
     const user = userEvent.setup();
     const account = anAccount({ kind: 'anthropic', key: 'anthropic/default', secret_item: 'anthropic-api-key' });
+    let replaced = false;
     const client = fakeClient({
       listAgents: async () => [],
-      listProviderAccounts: async () => [{ ...account, id: 'another-account' }],
+      listProviderAccounts: async () => (replaced ? [{ ...account, id: 'another-account' }] : []),
       createProviderAccount: async () => account,
       setVaultSecret: async () => {
         throw new Error('temporary failure');
       },
     });
     render(<AgentsScreen client={client} t={t} />);
+    await screen.findByRole('option', { name: 'Anthropic' });
     const form = within(accountForm());
-    await user.selectOptions(
-      form.getByLabelText(t('accountKind')),
-      await form.findByRole('option', { name: 'Anthropic' }),
-    );
+    await user.selectOptions(form.getByLabelText(t('accountKind')), 'anthropic');
     const key = form.getByLabelText(t('accountApiKey'));
     await user.type(key, 'fixture-only');
     await user.click(form.getByRole('button', { name: t('accountCreate') }));
+    replaced = true;
     await user.click(await form.findByRole('button', { name: t('commonRetry') }));
     expect(await form.findByRole('alert')).toHaveTextContent(t('accountVaultDestinationMissing'));
     expect(client.createProviderAccount).toHaveBeenCalledTimes(1);
