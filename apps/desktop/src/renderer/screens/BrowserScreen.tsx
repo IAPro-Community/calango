@@ -276,7 +276,7 @@ export function BrowserScreen({ client, t }: ScreenProps) {
                         tablistRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
                         const target = tabs[next];
                         if (target && !target.active) void run(() => browser.activate(target.id));
-                      }
+                      }}
                       title={tab.url}
                       onClick={() => void run(() => browser.activate(tab.id))}
                     >
