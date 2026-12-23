@@ -67,6 +67,99 @@ describe('AgentsScreen', () => {
     expect(key).toHaveValue('');
   });
 
+  it('retoma a gravação no cofre sem recriar a conta nem exibir o erro bruto', async () => {
+    const user = userEvent.setup();
+    const account = anAccount({ kind: 'anthropic', key: 'anthropic/default', secret_item: 'anthropic-api-key' });
+    let stored = false;
+    let writes = 0;
+    const client = fakeClient({
+      listAgents: async () => [],
+      listProviderAccounts: async () => (stored ? [account] : []),
+      createProviderAccount: async () => {
+        if (stored) throw new Error('account already exists');
+        stored = true;
+        return account;
+      },
+      setVaultSecret: async (_item, value) => {
+        if (++writes === 1) throw new Error(value);
+      },
+    });
+    render(<AgentsScreen client={client} t={t} />);
+    await screen.findByText(t('agentNeedsAccount'));
+    const form = within(accountForm());
+    await user.selectOptions(form.getByLabelText(t('accountKind')), 'anthropic');
+    const key = form.getByLabelText(t('accountApiKey'));
+    await user.type(key, 'fixture-only');
+    await user.click(form.getByRole('button', { name: t('accountCreate') }));
+    expect(await form.findByRole('alert')).toHaveTextContent(t('webErrorGeneric'));
+    expect(form.getByRole('alert')).not.toHaveTextContent('fixture-only');
+    await user.click(form.getByRole('button', { name: t('commonRetry') }));
+    expect(client.createProviderAccount).toHaveBeenCalledTimes(1);
+    expect(client.setVaultSecret).toHaveBeenCalledTimes(2);
+    expect(client.setVaultSecret).toHaveBeenLastCalledWith('anthropic-api-key', 'fixture-only');
+    expect(key).toHaveValue('');
+    expect(form.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('não reaproveita o destino do cofre se a conta foi substituída entre as tentativas', async () => {
+    const user = userEvent.setup();
+    const account = anAccount({ kind: 'anthropic', key: 'anthropic/default', secret_item: 'anthropic-api-key' });
+    const client = fakeClient({
+      listAgents: async () => [],
+      listProviderAccounts: async () => [{ ...account, id: 'another-account' }],
+      createProviderAccount: async () => account,
+      setVaultSecret: async () => {
+        throw new Error('temporary failure');
+      },
+    });
+    render(<AgentsScreen client={client} t={t} />);
+    const form = within(accountForm());
+    await user.selectOptions(
+      form.getByLabelText(t('accountKind')),
+      await form.findByRole('option', { name: 'Anthropic' }),
+    );
+    const key = form.getByLabelText(t('accountApiKey'));
+    await user.type(key, 'fixture-only');
+    await user.click(form.getByRole('button', { name: t('accountCreate') }));
+    await user.click(await form.findByRole('button', { name: t('commonRetry') }));
+    expect(await form.findByRole('alert')).toHaveTextContent(t('accountVaultDestinationMissing'));
+    expect(client.createProviderAccount).toHaveBeenCalledTimes(1);
+    expect(client.setVaultSecret).toHaveBeenCalledTimes(1);
+    expect(key).toHaveValue('');
+  });
+
+  it('descarta o destino e a chave ao mudar o rótulo após falha no cofre', async () => {
+    const user = userEvent.setup();
+    const account = anAccount({ kind: 'anthropic', key: 'anthropic/default', secret_item: 'anthropic-api-key' });
+    const client = fakeClient({
+      listAgents: async () => [],
+      listProviderAccounts: async () => [],
+      createProviderAccount: async (input) => {
+        if (input.label !== 'default') throw new Error('account already exists');
+        return account;
+      },
+      setVaultSecret: async () => {
+        throw new Error('temporary failure');
+      },
+    });
+    render(<AgentsScreen client={client} t={t} />);
+    await screen.findByText(t('agentNeedsAccount'));
+    const form = within(accountForm());
+    await user.selectOptions(form.getByLabelText(t('accountKind')), 'anthropic');
+    const key = form.getByLabelText(t('accountApiKey'));
+    await user.type(key, 'first-fixture');
+    await user.click(form.getByRole('button', { name: t('accountCreate') }));
+    await form.findByRole('button', { name: t('commonRetry') });
+    await user.clear(form.getByLabelText(t('accountLabel')));
+    await user.type(form.getByLabelText(t('accountLabel')), 'work');
+    expect(key).toHaveValue('');
+    await user.type(key, 'second-fixture');
+    await user.click(form.getByRole('button', { name: t('accountCreate') }));
+    expect(await form.findByRole('alert')).toHaveTextContent('account already exists');
+    expect(client.createProviderAccount).toHaveBeenLastCalledWith({ kind: 'anthropic', label: 'work' });
+    expect(client.setVaultSecret).toHaveBeenCalledTimes(1);
+  });
+
   it('lista somente os providers habilitados pelo daemon', async () => {
     const client = fakeClient({
       listAgents: async () => [],
