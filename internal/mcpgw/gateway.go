@@ -378,6 +378,9 @@ func (g *Gateway) handle(t turn, conn core.Connector, tool string, readOnly bool
 			if err != nil {
 				return errorResult(err.Error()), nil
 			}
+			if res.IsError {
+				return errorResult("connector reported a read error"), nil
+			}
 			return res, nil
 		}
 		return g.callWithApproval(ctx, t, conn, tool, req.Params.Arguments), nil
