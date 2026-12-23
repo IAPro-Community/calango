@@ -31,6 +31,19 @@ test('browser: setas, Home e End mudam foco e aba ativa sem navegar na rede', as
   await check(1);
   await page.keyboard.press('End');
   await check(2);
+  // Both keys in one renderer turn: main hasn't emitted the new selection when we go back.
+  // listTabs runs after both IPC requests and observes the actual main-process selection.
+  const finalSelection = await page.evaluate(async () => {
+    const owner = document.querySelector<HTMLSelectElement>('.browser-agent select')?.value;
+    if (!owner) throw new Error('missing browser owner');
+    for (const key of ['ArrowRight', 'ArrowLeft']) {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    }
+    const snapshot = await window.calango.browser.listTabs(owner);
+    return snapshot.findIndex((tab) => tab.active);
+  });
+  expect(finalSelection).toBe(2);
+  await check(2);
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: new RegExp(t('browserCloseTab')) }).nth(2)).toBeFocused();
 });
