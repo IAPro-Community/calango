@@ -26,6 +26,7 @@ export function BrowserScreen({ client, t }: ScreenProps) {
   const [autoReload, setAutoReload] = useState(false);
   const [blockedUrl, setBlockedUrl] = useState<string | null>(null);
   const isPreview = agentId === PREVIEW_OWNER;
+  const tablistRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const agentRef = useRef<string | null>(null);
   agentRef.current = agentId;
@@ -242,8 +243,8 @@ export function BrowserScreen({ client, t }: ScreenProps) {
             </div>
           )}
           <div className="browser-tabs">
-            <div role="tablist" aria-label={t('browserTabs')} className="browser-tablist">
-              {tabs.map((tab) => {
+            <div ref={tablistRef} role="tablist" aria-label={t('browserTabs')} className="browser-tablist">
+              {tabs.map((tab, index) => {
                 const label = tab.title || tab.url || t('browserNewTab');
                 return (
                   <div key={tab.id} className={tab.active ? 'browser-tab active' : 'browser-tab'}>
@@ -251,6 +252,31 @@ export function BrowserScreen({ client, t }: ScreenProps) {
                       variant="ghost"
                       role="tab"
                       aria-selected={tab.active}
+                      tabIndex={tab.active ? 0 : -1}
+                      onKeyDown={(event) => {
+                        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                        let next: number;
+                        switch (event.key) {
+                          case 'ArrowRight':
+                            next = (index + 1) % tabs.length;
+                            break;
+                          case 'ArrowLeft':
+                            next = (index + tabs.length - 1) % tabs.length;
+                            break;
+                          case 'Home':
+                            next = 0;
+                            break;
+                          case 'End':
+                            next = tabs.length - 1;
+                            break;
+                          default:
+                            return;
+                        }
+                        event.preventDefault();
+                        tablistRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+                        const target = tabs[next];
+                        if (target && !target.active) void run(() => browser.activate(target.id));
+                      }
                       title={tab.url}
                       onClick={() => void run(() => browser.activate(tab.id))}
                     >
@@ -259,6 +285,7 @@ export function BrowserScreen({ client, t }: ScreenProps) {
                     <button
                       type="button"
                       className="browser-icon"
+                      tabIndex={tab.active ? 0 : -1}
                       aria-label={`${t('browserCloseTab')}: ${label}`}
                       title={t('browserCloseTab')}
                       onClick={() => void run(() => browser.closeTab(tab.id))}
