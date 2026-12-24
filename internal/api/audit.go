@@ -33,14 +33,18 @@ func (h *handler) auditAdmin(r *http.Request, action, subject string, facts map[
 	if err != nil {
 		return
 	}
-	actorID := principalOf(r.Context()).deviceID
-	if actorID == "" {
-		actorID = h.deviceID
-	}
 	_ = h.audit.AppendAudit(r.Context(), core.AuditEvent{
-		ID: id, At: now, ActorKind: "device", ActorID: actorID,
+		ID: id, At: now, ActorKind: "device", ActorID: h.auditActorID(r),
 		Action: action, Subject: subject, Facts: facts,
 	})
+}
+
+// auditActorID identifies the authenticated device, falling back to the local node.
+func (h *handler) auditActorID(r *http.Request) string {
+	if actorID := principalOf(r.Context()).deviceID; actorID != "" {
+		return actorID
+	}
+	return h.deviceID
 }
 
 // auditVerification is the AuditVerification schema.
