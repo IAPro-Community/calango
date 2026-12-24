@@ -45,7 +45,12 @@ export function ApprovalsScreen() {
       client.listApprovals('denied'),
       client.listApprovals('expired'),
     ]);
-    return { pending, decided: [...approved, ...denied, ...expired] };
+    // The daemon returns decided_at as UTC RFC3339 (second precision); sort the merged
+    // groups before the display limit, keeping records with no decision time last.
+    const decided = approvalViews([...approved, ...denied, ...expired]).sort((a, b) =>
+      (b.decided_at ?? '').localeCompare(a.decided_at ?? ''),
+    );
+    return { pending, decided };
   }, [client]);
   const { data, loading, error, refresh } = useResource(load, [client, epoch], 15_000);
   const [deciding, setDeciding] = useState<string | null>(null);
@@ -153,26 +158,24 @@ export function ApprovalsScreen() {
           <p className="m-0 font-body text-[13px] leading-[19px] text-ink-soft">{t('webApprovalsDecidedEmpty')}</p>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-sm p-0">
-            {approvalViews(decided)
-              .slice(0, 20)
-              .map((approval) => {
-                const status = (approval.status ?? 'pending') as ApprovalStatus;
-                return (
-                  <li key={approval.id}>
-                    <ApprovalCard
-                      state={status === 'approved' ? 'approved' : 'failed'}
-                      eyebrow={t(STATUS_KEY[status])}
-                      title={approval.action}
-                      detail={<ApprovalDetail approval={approval} locale={locale} />}
-                      receipt={
-                        approval.outcome !== undefined
-                          ? `${t('webApprovalReceipt')} ${t(OUTCOME_KEY[approval.outcome] ?? 'webApprovalAwaitingReceipt')}`
-                          : t('webApprovalAwaitingReceipt')
-                      }
-                    />
-                  </li>
-                );
-              })}
+            {decided.slice(0, 20).map((approval) => {
+              const status = (approval.status ?? 'pending') as ApprovalStatus;
+              return (
+                <li key={approval.id}>
+                  <ApprovalCard
+                    state={status === 'approved' ? 'approved' : 'failed'}
+                    eyebrow={t(STATUS_KEY[status])}
+                    title={approval.action}
+                    detail={<ApprovalDetail approval={approval} locale={locale} />}
+                    receipt={
+                      approval.outcome !== undefined
+                        ? `${t('webApprovalReceipt')} ${t(OUTCOME_KEY[approval.outcome] ?? 'webApprovalAwaitingReceipt')}`
+                        : t('webApprovalAwaitingReceipt')
+                    }
+                  />
+                </li>
+              );
+            })}
           </ul>
         )}
       </Card>
