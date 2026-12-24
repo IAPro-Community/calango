@@ -27,7 +27,7 @@ entram** (o cofre audita `vault.set`/`vault.delete`/`vault.reveal`/`vault.rewrap
 | Agentes | `agent.created` / `agent.replaced` / `agent.deleted` | dispositivo | nome, nº de providers | `internal/api` |
 | Contas de provedor | `provider_account.created` / `provider_account.deleted` | dispositivo | tipo, rótulo | `internal/api` |
 | Memória HTTP | `memory.created` / `memory.updated` / `memory.deleted` | dispositivo | escopo, tipo (criação/edição); nenhum na exclusão; nunca texto | `internal/memory` + `internal/store` |
-| Rotinas | `routine.created` / `routine.updated` / `routine.deleted` | dispositivo | agente, pausada | `internal/api` |
+| Rotinas HTTP | `routine.created` / `routine.updated` / `routine.deleted` | dispositivo | agente (criação/edição), pausada (edição); nenhum na exclusão; nunca prompt | `internal/routines` + `internal/store` |
 | Autenticação | `auth.token_rotated` | dispositivo | — (o token nunca é gravado) | `internal/api` |
 
 ## Limites declarados
@@ -37,6 +37,13 @@ entram** (o cofre audita `vault.set`/`vault.delete`/`vault.reveal`/`vault.rewrap
   responde sucesso sem essa gravação. A operação não inclui o texto da memória nos
   fatos. Chamadas internas de memória, inclusive o MCP e a purga, preservam o caminho
   anterior; essa garantia não se estende aos demais domínios da matriz.
+
+- No CRUD HTTP de rotinas (#365), a mutação, o evento e o checkpoint são persistidos
+  numa transação SQLite sob o mutex existente do serviço de rotinas. Falha no log ou
+  checkpoint reverte a mutação, inclusive o histórico de ocorrências excluído por
+  cascade, e o HTTP não responde sucesso. A garantia é de estado persistido, não de
+  cancelamento de execuções já iniciadas. Não altera a lógica de execução, agendamento,
+  retry, chamadas internas ou importação de templates, nem abrange outros domínios.
 
 - Ações remotas entre nós ficam pendentes do transporte (issue #65) e não são registradas aqui.
 - O evento carrega o identificador do dispositivo que agiu; para o token local, o identificador do
