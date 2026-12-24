@@ -174,6 +174,7 @@ func (h *handler) createRoutine(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	h.auditAdmin(r, "routine.created", "routine:"+v.ID, map[string]any{"agent_id": v.AgentID})
 	writeJSON(w, http.StatusCreated, routineResponseOf(v))
 }
 
@@ -197,6 +198,7 @@ func (h *handler) patchRoutine(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	h.auditAdmin(r, "routine.updated", "routine:"+v.ID, map[string]any{"agent_id": v.AgentID, "paused": v.Paused})
 	writeJSON(w, http.StatusOK, routineResponseOf(v))
 }
 
@@ -205,6 +207,7 @@ func (h *handler) deleteRoutine(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	h.auditAdmin(r, "routine.deleted", "routine:"+r.PathValue("id"), nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 

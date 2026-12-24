@@ -8,15 +8,39 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"calango/internal/audit"
 	"calango/internal/core"
 )
 
-// AuditLedger reads the audit chain for verification and export. *store.Store implements it.
+// AuditLedger reads the audit chain for verification and export, and appends administrative
+// events. *store.Store implements it.
 type AuditLedger interface {
 	VerifyAudit(ctx context.Context) (audit.Verification, error)
 	ExportAudit(ctx context.Context) (audit.Export, error)
+	AppendAudit(ctx context.Context, ev core.AuditEvent) error
+}
+
+// auditAdmin appends one administrative event for the caller of r. It never carries secret
+// values: only identifiers and names that are safe to export.
+func (h *handler) auditAdmin(r *http.Request, action, subject string, facts map[string]any) {
+	if h.audit == nil {
+		return
+	}
+	now := time.Now()
+	id, err := core.NewID(now)
+	if err != nil {
+		return
+	}
+	actorID := principalOf(r.Context()).deviceID
+	if actorID == "" {
+		actorID = h.deviceID
+	}
+	_ = h.audit.AppendAudit(r.Context(), core.AuditEvent{
+		ID: id, At: now, ActorKind: "device", ActorID: actorID,
+		Action: action, Subject: subject, Facts: facts,
+	})
 }
 
 // auditVerification is the AuditVerification schema.
