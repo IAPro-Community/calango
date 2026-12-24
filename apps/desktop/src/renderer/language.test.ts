@@ -1,7 +1,9 @@
 // Preferência de idioma do desktop: o sistema decide "system", a escolha manual persiste
 // em localStorage e o documento acompanha o locale resolvido.
-import { beforeEach, describe, expect, it } from 'vitest';
-import { detectLocale, initLanguage, resolveLocale, setLanguagePreference, translator } from './language';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { createElement } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { detectLocale, initLanguage, resolveLocale, setLanguagePreference, translator, useTranslate } from './language';
 
 const systemLocale = ['en-US', 'es-ES', 'pt-BR'].includes(navigator.language)
   ? navigator.language.startsWith('en')
@@ -41,6 +43,44 @@ describe('preferência de idioma', () => {
     document.documentElement.lang = '';
     initLanguage();
     expect(document.documentElement.lang).toBe(otherLocale);
+  });
+
+  it('sincroniza texto montado e html lang com o sistema, mas preserva a seleção manual', () => {
+    const language = vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-US');
+    function LanguageLabel() {
+      const { t } = useTranslate();
+      return createElement('span', null, t('settingsLanguage'));
+    }
+
+    try {
+      initLanguage();
+      render(createElement(LanguageLabel));
+      expect(screen.getByText('Language')).toBeInTheDocument();
+      expect(document.documentElement.lang).toBe('en');
+
+      act(() => {
+        language.mockReturnValue('es-ES');
+        window.dispatchEvent(new Event('languagechange'));
+      });
+      expect(screen.getByText('Idioma')).toBeInTheDocument();
+      expect(document.documentElement.lang).toBe('es');
+      expect(screen.queryByText('Language')).not.toBeInTheDocument();
+
+      act(() => setLanguagePreference('en'));
+      act(() => {
+        language.mockReturnValue('pt-BR');
+        window.dispatchEvent(new Event('languagechange'));
+      });
+      expect(screen.getByText('Language')).toBeInTheDocument();
+      expect(document.documentElement.lang).toBe('en');
+
+      act(() => setLanguagePreference('system'));
+      expect(screen.getByText('Idioma')).toBeInTheDocument();
+      expect(document.documentElement.lang).toBe('pt-BR');
+    } finally {
+      cleanup();
+      language.mockRestore();
+    }
   });
 
   it('ignora valor storage desconhecido e volta ao sistema', () => {
