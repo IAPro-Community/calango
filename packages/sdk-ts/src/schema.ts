@@ -1095,6 +1095,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/privacy/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the owner's data
+         * @description Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values). Stored credentials are left out, but messages, memories, instructions and prompts are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved.
+         */
+        get: operations["exportPrivacy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * First-use availability report
+         * @description Reports what the node has (providers, vault items, connectors, agents) as availability and counts only; never secrets, prompts, results or raw paths. Requires read scope.
+         */
+        get: operations["getDiscovery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/license": {
         parameters: {
             query?: never;
@@ -3520,6 +3560,99 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+        };
+    };
+    exportPrivacy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The owner export document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        manifest: {
+                            schema_version: number;
+                            owner_id: string;
+                            /** Format: date-time */
+                            generated_at: string;
+                            /** @description True when the document has free text exported verbatim. It may carry secrets the owner pasted; review it before sharing the file. */
+                            unreviewed_free_text: boolean;
+                            /**
+                             * @description Each collection is read on its own; there is no snapshot across collections.
+                             * @enum {string}
+                             */
+                            consistency: "per_collection";
+                            counts: {
+                                agents: number;
+                                memories: number;
+                                conversations: number;
+                                messages: number;
+                                provider_accounts: number;
+                                routines: number;
+                                tasks: number;
+                                devices: number;
+                                vault_items: number;
+                            };
+                        };
+                        agents: Record<string, never>[];
+                        memories: Record<string, never>[];
+                        conversations: Record<string, never>[];
+                        provider_accounts: Record<string, never>[];
+                        routines: Record<string, never>[];
+                        tasks: Record<string, never>[];
+                        devices: Record<string, never>[];
+                        vault_items: Record<string, never>[];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    getDiscovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Availability and counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        node: {
+                            up: boolean;
+                        };
+                        providers: {
+                            account_count: number;
+                            kinds: string[];
+                        };
+                        vault: {
+                            item_count: number;
+                        };
+                        connectors: {
+                            count: number;
+                            transports: string[];
+                        };
+                        agents: {
+                            count: number;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
         };
     };
     getLicense: {

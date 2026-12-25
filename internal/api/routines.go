@@ -169,7 +169,7 @@ func (h *handler) createRoutine(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
-	v, err := h.routines.Create(r.Context(), h.ownerID, body.toCore())
+	v, err := h.routines.CreateAudited(r.Context(), h.ownerID, body.toCore(), h.auditActorID(r))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -192,7 +192,7 @@ func (h *handler) patchRoutine(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
-	v, err := h.routines.Update(r.Context(), h.ownerID, r.PathValue("id"), body.toPatch())
+	v, err := h.routines.UpdateAudited(r.Context(), h.ownerID, r.PathValue("id"), body.toPatch(), h.auditActorID(r))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -201,7 +201,7 @@ func (h *handler) patchRoutine(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) deleteRoutine(w http.ResponseWriter, r *http.Request) {
-	if err := h.routines.Delete(r.Context(), h.ownerID, r.PathValue("id")); err != nil {
+	if err := h.routines.DeleteAudited(r.Context(), h.ownerID, r.PathValue("id"), h.auditActorID(r)); err != nil {
 		writeServiceError(w, err)
 		return
 	}
