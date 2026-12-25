@@ -78,10 +78,18 @@ func fakeClaudeMain(args []string) int {
 	case has("FAKE_OTHER_SERVER"):
 		servers = `[{"name":"claude-artifacts","status":"connected"}]`
 	}
+	// Emit the auth diagnostic before init so a rejecting tool guard cannot
+	// terminate the child before the competing diagnostic reaches stderr.
+	if has("FAKE_AUTH_FAIL") {
+		fmt.Fprintln(os.Stderr, "authentication required fixture-auth-secret")
+	}
 	if has("FAKE_NO_TOOL_LIST") {
 		fmt.Printf(`{"type":"system","subtype":"init","session_id":%q}`+"\n", session)
 	} else {
 		fmt.Printf(`{"type":"system","subtype":"init","session_id":%q,"tools":%s,"mcp_servers":%s}`+"\n", session, tools, servers)
+	}
+	if has("FAKE_AUTH_FAIL") {
+		return 4
 	}
 	fmt.Printf(`{"type":"assistant","session_id":%q,"uuid":"m1","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"hello from fake claude"}]}}`+"\n", session)
 	if has("FAKE_UNSUPPORTED_MODEL") {
@@ -93,6 +101,10 @@ func fakeClaudeMain(args []string) int {
 		return 0
 	}
 	fmt.Printf(`{"type":"result","subtype":"success","session_id":%q,"is_error":false,"result":"hello from fake claude","usage":{"input_tokens":1,"output_tokens":1},"modelUsage":{"a":{"inputTokens":10,"outputTokens":2,"cacheReadInputTokens":3,"cacheCreationInputTokens":4},"b":{"inputTokens":5,"outputTokens":6,"cacheReadInputTokens":0,"cacheCreationInputTokens":0}}}`+"\n", session)
+	if has("FAKE_AUTH_EXIT_FAIL") {
+		fmt.Fprintln(os.Stderr, "authentication required fixture-auth-secret")
+		return 4
+	}
 	if has("FAKE_EXIT_FAIL") {
 		return 4
 	}

@@ -245,19 +245,24 @@ function linuxAutostartPath(): string {
   return linuxAutostartFilePath(process.env.XDG_CONFIG_HOME, app.getPath('home'));
 }
 
+function linuxAutostartLauncher(): ReturnType<typeof linuxAutostartCommand> {
+  return linuxAutostartCommand(process.execPath, app.isPackaged, app.getAppPath(), process.env.APPIMAGE);
+}
+
 async function launchAtLoginEnabled(): Promise<boolean> {
   if (process.platform === 'linux') {
-    return linuxAutostartEnabled(linuxAutostartPath());
+    const command = linuxAutostartLauncher();
+    return linuxAutostartEnabled(linuxAutostartPath(), command.executable, command.args);
   }
   return app.getLoginItemSettings().openAtLogin;
 }
 
 async function applyLaunchAtLogin(enabled: boolean): Promise<boolean> {
   if (process.platform === 'linux') {
-    const command = linuxAutostartCommand(process.execPath, app.isPackaged, app.getAppPath(), process.env.APPIMAGE);
+    const command = linuxAutostartLauncher();
     const filePath = linuxAutostartPath();
     await setLinuxAutostart(filePath, enabled, command.executable, command.args);
-    return linuxAutostartEnabled(filePath);
+    return linuxAutostartEnabled(filePath, command.executable, command.args);
   }
   app.setLoginItemSettings({ openAtLogin: enabled });
   return app.getLoginItemSettings().openAtLogin;

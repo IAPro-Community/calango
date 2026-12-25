@@ -101,7 +101,7 @@ func (c *Claude) credentialsDir() string {
 // Available reports whether the CLI is installed and has a local sign-in for
 // this account. The credential file is only local metadata: being present
 // does not prove the remote session is still valid, so the turn itself can
-// still fail with ErrSignedOut.
+// still fail with ErrAuthAfterDispatch.
 func (c *Claude) Available(_ context.Context) (Status, error) {
 	if _, err := exec.LookPath(c.bin); err != nil {
 		return Status{}, nil
@@ -250,6 +250,7 @@ func (c *Claude) Complete(ctx context.Context, req gateway.Request, stream func(
 	if err != nil && result.Failure.Kind == model.FailureModelUnsupported {
 		return gateway.Usage{}, errors.Join(ErrModelNotSupported, err)
 	}
+	err = postDispatchAuth(ctx, err, result.Failure.Kind)
 	// A failed turn with complete measured usage must still be recorded. If
 	// usage is missing on failure, return zero so gateway charges its reservation.
 	if result.InputTokens != nil && result.OutputTokens != nil {

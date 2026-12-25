@@ -16,6 +16,7 @@ func TestAttemptErrorCodeDistinguishesMissingCodexCLI(t *testing.T) {
 	}{
 		{"missing CLI", fmt.Errorf("%w: /fixture/nonexistent/codex", harness.ErrNotInstalled), "harness_not_installed"},
 		{"signed out", harness.ErrSignedOut, "harness_signed_out"},
+		{"auth after dispatch", harness.ErrAuthAfterDispatch, "harness_signed_out"},
 		{"other provider", errors.New("fixture failure"), "provider_error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

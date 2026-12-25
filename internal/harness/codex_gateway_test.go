@@ -38,7 +38,7 @@ func (l *memLedger) RecordUsage(_ context.Context, rec gateway.Record) error {
 	return nil
 }
 
-func gatewayWith(t *testing.T, c *Codex, ledger *memLedger) *gateway.Gateway {
+func gatewayWith(t *testing.T, c gateway.Provider, ledger *memLedger) *gateway.Gateway {
 	t.Helper()
 	g, err := gateway.New(gateway.Config{
 		Ledger:    ledger,
