@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeClient, tr } from '../test/fakes';
 import { TasksScreen } from './TasksScreen';
 
@@ -79,7 +79,8 @@ describe('TasksScreen', () => {
     await user.click(await screen.findByText('Revisar contrato'));
     expect(await screen.findByText('run-1')).toBeInTheDocument();
     expect(await screen.findByText('task.created')).toBeInTheDocument();
-    expect(screen.getAllByText(/running/).length).toBeGreaterThan(0);
+    expect(screen.getByText(t('runRunning'))).toBeInTheDocument();
+    expect(screen.queryByText(/· running/)).not.toBeInTheDocument();
   });
 
   it('traduz conflito de revisão e não mascara o erro do daemon', async () => {
@@ -96,5 +97,99 @@ describe('TasksScreen', () => {
     const row = (await screen.findByText('Revisar contrato')).closest('li') as HTMLElement;
     await user.click(within(row).getByRole('button', { name: t('taskCancelled') }));
     expect(await screen.findByText(t('taskRevisionConflict'))).toBeInTheDocument();
+  });
+
+  it('mantém a chave ao repetir a criação que falhou e usa outra na tarefa seguinte', async () => {
+    const user = userEvent.setup();
+    const keys: string[] = [];
+    const client = fakeClient({
+      listTasks: async () => [],
+      listAgents: async () => [],
+      createTask: async (_input, key) => {
+        keys.push(key);
+        if (keys.length === 1) throw new Error('fetch failed');
+        return aTask() as never;
+      },
+    });
+    render(<TasksScreen client={client} t={t} />);
+    const submit = screen.getByRole('button', { name: t('taskCreateSubmit') });
+    await user.type(screen.getByLabelText(t('taskName')), 'Compras');
+    await user.click(submit);
+    expect(await screen.findByText('fetch failed')).toBeInTheDocument();
+    await user.click(submit);
+    await waitFor(() => expect(screen.getByLabelText(t('taskName'))).toHaveValue(''));
+    await user.type(screen.getByLabelText(t('taskName')), 'Compras');
+    await user.click(submit);
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('não mostra na tarefa aberta os detalhes atrasados de outra', async () => {
+    const user = userEvent.setup();
+    let release: (runs: unknown) => void = () => undefined;
+    const late = new Promise((resolve) => {
+      release = resolve;
+    });
+    const client = fakeClient({
+      listTasks: async () => [aTask(), aTask({ id: 'task-2', title: 'Pagar conta' })] as never,
+      listAgents: async () => [],
+      listTaskRuns: async (id) => (id === 'task-1' ? late : [{ id: 'run-2', status: 'done' }]) as never,
+      getTaskHistory: async () => [],
+    });
+    render(<TasksScreen client={client} t={t} />);
+    await user.click(await screen.findByText('Revisar contrato'));
+    await user.click(screen.getByText('Pagar conta'));
+    expect(await screen.findByText('run-2')).toBeInTheDocument();
+    release([{ id: 'run-1', status: 'done' }]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('run-1')).not.toBeInTheDocument();
+    expect(screen.getByText('run-2')).toBeInTheDocument();
+  });
+
+  it('atualiza os detalhes após concluir e fecha após excluir', async () => {
+    const user = userEvent.setup();
+    let task: ReturnType<typeof aTask> | null = aTask();
+    let actions = ['task.created'];
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const client = fakeClient({
+      listTasks: async () => (task === null ? [] : [task]) as never,
+      listAgents: async () => [],
+      listTaskRuns: async () => [],
+      getTaskHistory: async () =>
+        actions.map((action, id) => ({ id: `ev-${id}`, at, actor_kind: 'owner', actor_id: 'me', action })) as never,
+      replaceTask: async () => {
+        task = { ...aTask(), state: 'done' as never, revision: '2' };
+        actions = [...actions, 'task.updated'];
+        return task as never;
+      },
+      deleteTask: async () => {
+        task = null;
+      },
+    });
+    render(<TasksScreen client={client} t={t} />);
+    await user.click(await screen.findByText('Revisar contrato'));
+    await screen.findByText('task.created');
+    await user.click(screen.getByRole('button', { name: t('taskDone') }));
+    expect(await screen.findByText('task.updated')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: t('taskDelete') }));
+    await waitFor(() => expect(screen.queryByText('Revisar contrato')).not.toBeInTheDocument());
+    expect(screen.queryByText('task.updated')).not.toBeInTheDocument();
+  });
+
+  it('mostra o erro no lugar do carregamento quando os detalhes falham', async () => {
+    const user = userEvent.setup();
+    const client = fakeClient({
+      listTasks: async () => [aTask()] as never,
+      listAgents: async () => [],
+      listTaskRuns: async () => {
+        throw new Error('fetch failed');
+      },
+      getTaskHistory: async () => [],
+    });
+    render(<TasksScreen client={client} t={t} />);
+    await user.click(await screen.findByText('Revisar contrato'));
+    expect(await screen.findByText('fetch failed')).toBeInTheDocument();
+    expect(screen.queryByText(t('commonLoading'))).not.toBeInTheDocument();
   });
 });

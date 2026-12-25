@@ -1,6 +1,8 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState, type FormEvent } from 'react';
 import type { Agent, Run, Task, TaskHistoryEntry } from '@calango/sdk-ts';
+import { useOperationKey } from '../useOperationKey';
 import { usePoll } from '../usePoll';
+import type { MessageKey } from '../i18n';
 import type { ScreenProps } from './props';
 import { Button, Card, Field, Input, PageHeader, Select, Textarea } from '@';
 
@@ -14,36 +16,45 @@ export function TasksScreen({ client, t }: ScreenProps) {
   }, [client]);
   const { data, error, refresh } = usePoll(load, 10_000);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Task | null>(null);
-  const [runs, setRuns] = useState<Run[] | null>(null);
-  const [history, setHistory] = useState<TaskHistoryEntry[] | null>(null);
+  const [details, setDetails] = useState<Details | null>(null);
+  // Each load of the details has a number: a late answer never fills another task.
+  const generation = useRef(0);
 
   const tasks = data?.tasks ?? [];
   const agents = data?.agents ?? [];
   const open = tasks.filter((task) => task.state === 'open');
   const closed = tasks.filter((task) => task.state !== 'open');
 
-  async function mutate(action: () => Promise<unknown>) {
+  async function mutate(task: Task, action: () => Promise<Task | undefined>) {
     setActionError(null);
     try {
-      await action();
+      const changed = await action();
+      if (details?.task.id === task.id) {
+        if (changed) void openDetails(changed);
+        else closeDetails();
+      }
     } catch (err) {
       setActionError(describeError(err, t));
     }
     refresh();
   }
 
+  function closeDetails() {
+    generation.current += 1;
+    setDetails(null);
+  }
+
   async function openDetails(task: Task) {
-    setActionError(null);
-    setSelected(task);
-    setRuns(null);
-    setHistory(null);
+    generation.current += 1;
+    const current = generation.current;
+    setDetails({ task, runs: null, history: null, error: null });
     try {
-      const [taskRuns, taskHistory] = await Promise.all([client.listTaskRuns(task.id), client.getTaskHistory(task.id)]);
-      setRuns(taskRuns);
-      setHistory(taskHistory);
+      const [runs, history] = await Promise.all([client.listTaskRuns(task.id), client.getTaskHistory(task.id)]);
+      if (generation.current === current) setDetails({ task, runs, history, error: null });
     } catch (err) {
-      setActionError(describeError(err, t));
+      if (generation.current === current) {
+        setDetails({ task, runs: null, history: null, error: describeError(err, t) });
+      }
     }
   }
 
@@ -72,7 +83,7 @@ export function TasksScreen({ client, t }: ScreenProps) {
             agents={agents}
             client={client}
             t={t}
-            onChanged={(action) => void mutate(action)}
+            onChanged={(task, action) => void mutate(task, action)}
             onSelect={(task) => void openDetails(task)}
           />
           <TaskColumn
@@ -81,7 +92,7 @@ export function TasksScreen({ client, t }: ScreenProps) {
             agents={agents}
             client={client}
             t={t}
-            onChanged={(action) => void mutate(action)}
+            onChanged={(task, action) => void mutate(task, action)}
             onSelect={(task) => void openDetails(task)}
           />
           <TaskColumn
@@ -90,18 +101,34 @@ export function TasksScreen({ client, t }: ScreenProps) {
             agents={agents}
             client={client}
             t={t}
-            onChanged={(action) => void mutate(action)}
+            onChanged={(task, action) => void mutate(task, action)}
             onSelect={(task) => void openDetails(task)}
           />
         </div>
       </div>
-      {selected !== null && (
-        <Card title={selected.title}>
-          <TaskDetails task={selected} runs={runs} history={history} t={t} />
+      {details !== null && (
+        <Card title={details.task.title}>
+          <TaskDetails {...details} t={t} />
         </Card>
       )}
     </section>
   );
+}
+
+const RUN_STATUS_KEY: Record<NonNullable<Run['status']>, MessageKey> = {
+  queued: 'runQueued',
+  running: 'runRunning',
+  waiting_approval: 'runWaitingApproval',
+  done: 'runDone',
+  failed: 'runFailed',
+  stopped: 'runStopped',
+};
+
+interface Details {
+  task: Task;
+  runs: Run[] | null;
+  history: TaskHistoryEntry[] | null;
+  error: string | null;
 }
 
 function describeError(err: unknown, t: ScreenProps['t']): string {
@@ -116,17 +143,16 @@ function TaskForm({ client, t, agents, onCreated }: ScreenProps & { agents: Agen
   const [agentId, setAgentId] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const idempotencyKey = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const operation = useOperationKey();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
     setBusy(true);
     try {
-      await client.createTask(
-        { title, description: description || undefined, agent_id: agentId || undefined },
-        idempotencyKey,
-      );
+      const input = { title, description: description || undefined, agent_id: agentId || undefined };
+      await client.createTask(input, operation.keyFor(input));
+      operation.finish();
       setTitle('');
       setDescription('');
       onCreated();
@@ -181,10 +207,9 @@ function TaskColumn({
   title: string;
   tasks: Task[];
   agents: Agent[];
-  onChanged: (action: () => Promise<unknown>) => void;
+  onChanged: (task: Task, action: () => Promise<Task | undefined>) => void;
   onSelect: (task: Task) => void;
 }) {
-  const mutate = onChanged;
   return (
     <Card title={title}>
       {tasks.length === 0 ? (
@@ -204,7 +229,7 @@ function TaskColumn({
                 <div className="muted">
                   {task.origin === 'run_reference' ? t('taskOriginRunReference') : t('taskOriginManual')}
                   {task.agent_id ? ` · ${agents.find((a) => a.id === task.agent_id)?.name ?? task.agent_id}` : ''}
-                  {task.latest_run_status ? ` · ${task.latest_run_status}` : ''}
+                  {task.latest_run_status ? ` · ${t(RUN_STATUS_KEY[task.latest_run_status])}` : ''}
                 </div>
               </div>
               <div className="flex flex-wrap gap-2xs">
@@ -213,7 +238,7 @@ function TaskColumn({
                     variant="ghost"
                     size="sm"
                     onClick={() =>
-                      void mutate(() =>
+                      onChanged(task, () =>
                         client.replaceTask(task.id, {
                           title: task.title,
                           description: task.description,
@@ -232,7 +257,7 @@ function TaskColumn({
                     variant="ghost"
                     size="sm"
                     onClick={() =>
-                      void mutate(() =>
+                      onChanged(task, () =>
                         client.replaceTask(task.id, {
                           title: task.title,
                           description: task.description,
@@ -251,7 +276,10 @@ function TaskColumn({
                   size="sm"
                   onClick={() => {
                     if (window.confirm(t('taskDeleteConfirm'))) {
-                      void mutate(() => client.deleteTask(task.id, task.revision));
+                      onChanged(task, async () => {
+                        await client.deleteTask(task.id, task.revision);
+                        return undefined;
+                      });
                     }
                   }}
                 >
@@ -266,20 +294,17 @@ function TaskColumn({
   );
 }
 
-function TaskDetails({
-  task,
-  runs,
-  history,
-  t,
-}: {
-  task: Task;
-  runs: Run[] | null;
-  history: TaskHistoryEntry[] | null;
-  t: ScreenProps['t'];
-}) {
+function TaskDetails({ task, runs, history, error, t }: Details & { t: ScreenProps['t'] }) {
+  if (error !== null) {
+    return (
+      <p className="error" role="alert">
+        {error}
+      </p>
+    );
+  }
   return (
     <div className="flex flex-col gap-sm">
-      {task.description && <p className="m0 whitespace-pre-wrap">{task.description}</p>}
+      {task.description && <p className="m-0 whitespace-pre-wrap">{task.description}</p>}
       <h3 className="m-0 font-display text-[14px] font-bold">{t('taskRuns')}</h3>
       {runs === null ? (
         <p className="muted">{t('commonLoading')}</p>
@@ -290,7 +315,7 @@ function TaskDetails({
           {runs.map((run) => (
             <li key={run.id}>
               <span className="font-mono text-[12px]">{run.id}</span>
-              <span className="muted">{run.status}</span>
+              <span className="muted">{run.status ? t(RUN_STATUS_KEY[run.status]) : null}</span>
             </li>
           ))}
         </ul>
