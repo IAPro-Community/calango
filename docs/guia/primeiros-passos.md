@@ -39,12 +39,15 @@ Se o app não abrir e o terminal mostrar `OS keyring unavailable`, desbloqueie o
 
 Na primeira abertura aparece **Configure seu primeiro agente**. Clique em **Conectar um modelo** e escolha o tipo de conta:
 
-- **Codex:** a primeira conta reutiliza o login local do Codex CLI. No terminal do mesmo usuário do sistema que abre o Calango, rode `codex login status` para conferir o login sem enviar mensagem a um modelo. Se não estiver conectado, rode `codex login`. Se o Calango não encontrar o executável ao abrir pelo menu, confira se o Codex está no `PATH` da sessão gráfica, que pode ser diferente do terminal. Depois de ajustar o `PATH`, reabra o Calango. Para uma segunda conta, siga o comando mostrado no app (`CODEX_HOME=... codex login`), que usa uma pasta própria.
+- **Codex:** a conta com o rótulo `default` reutiliza o login local do Codex CLI, independentemente da ordem em que foi criada. No terminal do mesmo usuário do sistema que abre o Calango, rode `codex login status` para conferir o login sem enviar mensagem a um modelo. Se não estiver conectado, rode `codex login`. Se o Calango não encontrar o executável ao abrir pelo menu, confira se o Codex está no `PATH` da sessão gráfica, que pode ser diferente do terminal. Depois de ajustar o `PATH`, reabra o Calango. Contas com outro rótulo usam pasta própria e o login precisa ser feito nessa pasta, conforme a instrução exibida no app (`CODEX_HOME=... codex login`).
 - **Anthropic:** cole a **Chave da API Anthropic**. Ela vai para o cofre e nunca volta para a tela. O login do Claude Code não substitui a chave nesse tipo de conta; para usá-lo, escolha **Claude Code**.
 
-- **Claude Code:** a primeira conta usa o login local do CLI. Uma segunda conta ganha uma pasta própria; siga o comando de login mostrado no app. O Calango desliga as ferramentas nativas do CLI: o agente só responde texto e usa os conectores que você liberou. Se o CLI anunciar outra ferramenta, a execução é encerrada. Conversas com conta real ainda não foram homologadas (#53).
+- **Claude Code:** a conta com o rótulo `default` usa o login local do CLI (`claude auth login`). Contas com outro rótulo usam pasta própria, com `HOME` e `CLAUDE_CONFIG_DIR` definidos na instrução de login exibida no app. O Calango desliga as ferramentas nativas do CLI: o agente só responde texto e usa os conectores que você liberou. Se o CLI anunciar outra ferramenta, a execução é encerrada. Conversas com conta real ainda não foram homologadas (#53).
 
 As contas são gerenciadas na tela **Agentes**.
+
+> [!WARNING]
+> As instruções de login de contas isoladas exibidas pelo app escapam caminhos com espaços, aspas e cifrão em shell POSIX (como Bash no Linux). Essa sintaxe não é a de PowerShell ou cmd. A homologação de contas reais continua pendente (#53); isso não comprova funcionamento em Windows ou macOS.
 
 ### Criar o primeiro agente e conversar
 
@@ -55,7 +58,7 @@ As contas são gerenciadas na tela **Agentes**.
 2. Em **Conversas**, abra uma conversa com o agente e mande a primeira mensagem. Você pode parar uma resposta no meio.
 3. Quando uma ferramenta de escrita exposta pelo gateway MCP exigir autorização, a execução fica em **Aguardando sua aprovação** e o pedido aparece em **Aprovações**. Comandos nativos do CLI não passam necessariamente por esse gateway: não considere essa proteção uma garantia de aprovação de toda ação externa. Use somente ambientes e ferramentas autorizados; veja [ADR 0021](../../DEV/ADR/0021-fronteira-execucao-harness.md).
 
-Em **Agentes**, você também pode descrever o agente em texto e clicar em **Gerar rascunho**. O rascunho é montado neste computador, sem chamar um modelo, e só preenche o formulário: revise e salve. Ferramentas e permissões nunca saem da descrição, e um limite de tokens duvidoso fica em branco.
+Em **Agentes**, você também pode descrever o agente em texto e clicar em **Gerar rascunho**. O rascunho é montado neste computador, sem chamar um modelo, e só preenche o formulário: revise e salve. Ferramentas e permissões nunca saem da descrição. Se o rascunho não sugerir um limite de tokens válido, o formulário mantém o valor que já estava nele (inicialmente 1.000.000 tokens por mês). Confira esse valor antes de criar o agente.
 
 Em **Conversas**, busque por título ou agente, fixe e arquive. Arquivar não cancela a execução nem apaga o histórico.
 
