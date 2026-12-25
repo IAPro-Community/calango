@@ -2,7 +2,15 @@
 
 ## Pin corrente e proveniência
 
-O Calango consome `github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220025351-5ba01c737781`, código publicado primeiro na branch `integration/overnight-linux` do SDK, em `5ba01c737781893c62fb7bad732a84ef9c2211e5`. `go get` por SHA, `go list -m -json` e `go mod verify` confirmaram resolução externa em `go/pkg/mod`, com `GOWORK=off` e sem replace. O workspace privado serviu somente ao experimento anterior e foi removido.
+No `go.mod` do Calango em `688b3ded50058fe036ae6d627110fab23222dd2a`, o pin corrente é
+`github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220044606-acdcf596f235`.
+O commit [acdcf596f235](https://github.com/IAPro-Community/IAPro-SDK/commit/acdcf596f235a07ddd7224ed416873258a20b5cb)
+trata do encerramento de jobs Windows. O README nesse pin descreve os
+contratos de provedores e custo, não um fluxo de imagem validado. As provas de
+resolução externa e CI registradas abaixo referem-se ao pin histórico
+`5ba01c737781`; não são revalidação do pin atual.
+
+No recorte histórico abaixo, o Calango consumia `github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220025351-5ba01c737781`, código publicado primeiro na branch `integration/overnight-linux` do SDK, em `5ba01c737781893c62fb7bad732a84ef9c2211e5`. `go get` por SHA, `go list -m -json` e `go mod verify` confirmaram resolução externa em `go/pkg/mod`, com `GOWORK=off` e sem replace. O workspace privado serviu somente ao experimento anterior e foi removido.
 
 - Módulo: `h1:g1AxdpPJW3ytbXql0fDKdlDBSBTIwEkhJFMtNamFdxY=`.
 - go.mod: `h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=`.
@@ -10,7 +18,7 @@ O Calango consome `github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220025351-5b
 
 Os pins `7ff06ee54388`, `028ae3a56c48`, `b4440015577f` e `a6edea9f64db` identificam etapas históricas. O snapshot original de01/12/2026 foi escrito durante uma execução em que o SDK era somente lido; isso não descreve o trabalho publicado acima. Não reimplementar propostas já adotadas com base naquele snapshot.
 
-## Estado atual das quatro propostas
+## Estado das propostas
 
 | Proposta | Estado e implementação compartilhada | Fronteira que permanece no host |
 |---|---|---|
@@ -18,6 +26,7 @@ Os pins `7ff06ee54388`, `028ae3a56c48`, `b4440015577f` e `a6edea9f64db` identifi
 |2 — conformidade | **Implementada e adotada.** `providers/conformance`; `internal/conformance` delega tipos, vocabulário e fronteira de fallback ao SDK. | Fixtures de cada adaptador, protocolo efetivamente suportado e interpretação do resultado no produto. |
 |3 — contadores cumulativos monotônicos | **Implementada e adotada.** `providers.UsageCounter`; `internal/anthropic/anthropic.go` usa Input/Output/Fill para eventos repetidos e fora de ordem. | Parser SSE, exigência de evento terminal, estimativa de uso faltante, reservas e ledger. Não é necessário criar outro adapter SSE no SDK para compartilhar o contador. |
 |4 — comandos non-turn | **Implementada e adotada.** `process.Start`/`Command.Wait`, `CheckLoginStatusWithOptions`, `StartStdioRPCWithOptions` e `DedicatedQuotaConfig.ProcessOptions`. | Factories autorizadas e configuração de conta. Disponibilidade, login de quota e app-server de quota selecionam o mesmo cleanup do SDK; o executor npm/Maestro também usa o lifecycle genérico, sem tornar esse comando um turno de modelo. |
+|5 — geração assíncrona de uma imagem | **Proposta, não implementada.** Refinamento de [Calango #286](https://github.com/IAPro-Community/calango/issues/286). | Autorização, orçamento durável, aprovação, isolamento de artefato e retenção; modelo e conta de teste ainda a decidir. |
 
 ## Lifecycle e compatibilidade
 
@@ -48,3 +57,62 @@ Isso não conclui todos os critérios de lifecycle/discovery da issue13 e não t
 - Revisão arquitetural independente aprovou SDK/lifecycle/cutover por inspeção e leitura das evidências; não equivale a revisão humana ou jurídica.
 
 Nada disso certifica provider real, autorização para usar conta pessoal, paridade integral Nexus36, Remote Connect, piloto humano, release ou instaladores antigos. Não transportar política de produto, credenciais ou execução paga para o SDK.
+
+## Proposta 5 — uma imagem PNG com limite de gasto e retomada
+
+**Estado: refinamento, não implementada.** A primeira prova é uma imagem para
+um único projeto. Não inclui vídeo, lote, fallback entre contas ou publicação.
+O pin corrente de `go.mod`, `acdcf596f235`, descreve um [contrato
+compartilhado de provedores e custos](https://github.com/IAPro-Community/IAPro-SDK/blob/acdcf596f235a07ddd7224ed416873258a20b5cb/README.md),
+mas não estabelece um adapter de imagem nem sua homologação. Não converter imagem em
+tokens fictícios para reutilizar `internal/gateway.Request.MaxOutputTokens`.
+
+**Fronteira proposta.** O SDK padroniza a consulta de capacidade por
+conta/modelo, a cotação com moeda e validade, submissão de uma unidade, consulta
+do estado e obtenção do resultado. O adaptador declara separadamente se admite
+chave idempotente, consulta por chave após perda da resposta e cancelamento.
+O host autentica o titular, vincula agente e projeto, aplica aprovação e
+orçamento, mantém as credenciais no cofre e persiste intenção, recibo,
+reserva e arquivo. O SDK não recebe o banco do host; o cliente não recebe
+credenciais do provedor. Nenhuma chamada de rede para testar o contrato inicial.
+
+| Etapa | Regra do host e evidência necessária |
+|---|---|
+| Preparar | Exigir titular/projeto autorizados, modelo com saída PNG, quantidade 1 e dimensão admitida. Criar intenção única por titular, projeto e chave do cliente. Repetição do mesmo pedido devolve a mesma intenção; parâmetros diferentes com a mesma chave são conflito. |
+| Confirmar | Mostrar conta/modelo, finalidade, dimensão, moeda e teto no pedido de aprovação. Vincular cotação, validade, limite e parâmetros à mesma fotografia imutável da ação. Recusar cotação sem teto verificável. Negativa ou expiração antes do despacho nunca invoca o provedor. |
+| Reservar e despachar | No host, conferir autorização e orçamento disponíveis na admissão; reservar o teto em unidades inteiras e gravar a tentativa antes da chamada. Decisões concorrentes não podem autorizar a mesma verba duas vezes. |
+| Recuperar | Se o processo cair depois do possível envio, reconciliar pelo mesmo identificador. Sem prova de não admissão ou idempotência válida no provedor, preservar reserva e marcar `outcome_unknown`, sem reenviar nem trocar conta. Cancelamento solicitado não é estorno. |
+| Guardar e liquidar | Validar formato por decodificação limitada, dimensão, tamanho em bytes e SHA-256. Gravar sob ID opaco privado; só liberar referência após persistência do conteúdo. Uma falha de gravação deve retomar a mesma saída, nunca gerar novamente. Liquidar uma só vez por recibo; valor final não comprovado é desconhecido, não zero. |
+
+**Primeiro teste de contrato (fake determinístico, sem rede).** Usar dois
+titulares, dois projetos e uma única conta de teste. Fixar cotação de 100
+micro-USD, orçamento 150 e PNG pequeno conhecido. Dois pedidos diferentes e
+concorrentes não reservam 200; a repetição de um pedido admitido retorna o
+mesmo job. Uma decisão negativa faz zero submissões. Injetar queda antes do
+envio, após aceitação sem resposta e após gravação dos bytes antes do commit.
+Em cada retomada verificar estado, número de submissões, reservas, recibos e
+digest baixado. Com consulta por chave: reconciliar e liquidar uma vez; sem
+consulta nem idempotência: não reenviar, não liberar a reserva e permitir
+conciliação explícita. Negar acesso entre titulares e entre projetos mesmo com
+o ID correto; recusar saída inválida ou acima do limite, sem registrar prompt,
+segredo ou URL temporária.
+
+**Ordem para habilitar.** Rever esta fronteira com os mantenedores do SDK e
+definir responsável; implementar primeiro o contrato e sua conformidade no
+SDK e adotar um pin testado. Antes de expor a ação, comprovar isolamento de
+projeto (#82), aprovação e recibos (#54, #57), custo e teto (#53, #60) e
+armazenamento, autorização, compartilhamento e retenção do arquivo (#107).
+O encerramento de #54 não demonstra aprovação nem recibo de mídia. A #107 é
+P3, pós-V1: este refinamento não antecipa a fase nem altera o escopo do MVP.
+É necessária decisão explícita dos mantenedores sobre o recorte de artefatos
+antes de expor a ação. A integração do host precisa demonstrar o fluxo pelo
+Desktop (solicitar, aprovar, reiniciar e reabrir a imagem). A homologação real
+é separada: modelo, conta de teste e limite aprovados, uma imagem, recibo e
+artefato verificados. Esta proposta não cria API, não habilita cobrança e não
+constitui aceite da #286.
+
+**Decisões ainda abertas:** mantenedores do SDK e do host devem acordar a
+fronteira e o responsável, recorte de artefato e retenção após V1, contrato de
+cotação e reconciliação para resultados desconhecidos; a escolha do modelo,
+conta de teste e teto de gasto são decisões de homologação, não deste texto.
+Não autoriza implementar SDK ou host, chamar um provedor ou antecipar release.
