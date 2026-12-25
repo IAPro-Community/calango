@@ -1454,7 +1454,7 @@ paths:
       operationId: exportPrivacy
       tags: [privacy]
       summary: Export the owner's data
-      description: "Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values). Stored credentials are left out, but messages, memories, instructions and prompts are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved."
+      description: "Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) vault item metadata (without envelopes or values), skills with their text, and authorized projects and worktrees (paths only, never their files). Stored credentials are left out, but messages, memories, instructions, prompts, task descriptions and skills are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved."
       responses:
         "200":
           description: The owner export document.
@@ -1462,7 +1462,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [manifest, agents, memories, conversations, provider_accounts, routines, tasks, devices, vault_items]
+                required: [manifest, agents, memories, conversations, provider_accounts, routines, tasks, devices, vault_items, skills, projects, worktrees]
                 properties:
                   manifest:
                     type: object
@@ -1475,7 +1475,7 @@ paths:
                       consistency: { type: string, enum: [per_collection], description: "Each collection is read on its own; there is no snapshot across collections." }
                       counts:
                         type: object
-                        required: [agents, memories, conversations, messages, provider_accounts, routines, tasks, devices, vault_items]
+                        required: [agents, memories, conversations, messages, provider_accounts, routines, tasks, devices, vault_items, skills, projects, worktrees]
                         properties:
                           agents: { type: integer }
                           memories: { type: integer }
@@ -1486,6 +1486,9 @@ paths:
                           tasks: { type: integer }
                           devices: { type: integer }
                           vault_items: { type: integer }
+                          skills: { type: integer }
+                          projects: { type: integer }
+                          worktrees: { type: integer }
                   agents: { type: array, items: { type: object } }
                   memories: { type: array, items: { type: object } }
                   conversations: { type: array, items: { type: object } }
@@ -1494,6 +1497,9 @@ paths:
                   tasks: { type: array, items: { type: object } }
                   devices: { type: array, items: { type: object } }
                   vault_items: { type: array, items: { type: object } }
+                  skills: { type: array, items: { type: object } }
+                  projects: { type: array, items: { type: object } }
+                  worktrees: { type: array, items: { type: object } }
         "401": { $ref: "#/components/responses/Error" }
   /v1/discovery:
     get:
