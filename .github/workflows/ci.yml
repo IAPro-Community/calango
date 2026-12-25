@@ -514,7 +514,7 @@ jobs:
         shell: bash
         run: |
           shopt -s globstar nullglob
-          for tela in conversations approvals routines agents skills usage audit settings terminal browser devices; do
+          for tela in conversations approvals routines tasks agents skills usage audit settings terminal browser devices; do
             for tema in dark light; do
               nome="desktop-$tela-$tema.png"
               arquivos=(apps/desktop/e2e-results/**/"$nome")

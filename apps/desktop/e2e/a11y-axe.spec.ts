@@ -10,6 +10,7 @@ const screens = [
   ['conversations', 'navConversations'],
   ['approvals', 'navApprovals'],
   ['routines', 'navRoutines'],
+  ['tasks', 'navTasks'],
   ['agents', 'navAgents'],
   ['skills', 'navSkills'],
   ['usage', 'navUsage'],
@@ -35,6 +36,13 @@ test('a11y axe: telas Electron sem violações WCAG A/AA no tema escuro', async 
   for (const [slug, key] of screens) {
     await page.getByRole('button', { name: t(key), exact: true }).click();
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    if (slug === 'tasks') {
+      // Quadro com uma tarefa e os detalhes abertos: vazio, ele não mostra as linhas.
+      await page.getByLabel(t('taskName'), { exact: true }).fill('Revisar contrato');
+      await page.getByRole('button', { name: t('taskCreateSubmit'), exact: true }).click();
+      await page.getByRole('listitem').getByText('Revisar contrato').click();
+      await expect(page.getByText('task.created')).toBeVisible();
+    }
     const violations = await page.evaluate(async (tags: string[]) => {
       const axe = (
         window as unknown as {
