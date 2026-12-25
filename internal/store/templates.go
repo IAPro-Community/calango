@@ -11,7 +11,8 @@ import (
 
 // InsertTemplate writes a whole template in one transaction: new agents (with
 // their provider chain), routines and skills. Routines already present with the
-// same owner/agent/name and skills with the same owner/content hash are skipped.
+// same owner/agent/name are skipped, as are skills whose content the account or the
+// same agent already has.
 // Any failure rolls the whole import back.
 func (s *Store) InsertTemplate(ctx context.Context, ownerID string, agents []core.TemplateAgent, routines []core.Routine, skills []core.Skill) (core.InsertedTemplate, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -66,8 +67,9 @@ func (s *Store) InsertTemplate(ctx context.Context, ownerID string, agents []cor
 	for _, sk := range skills {
 		var existing string
 		err := tx.QueryRowContext(ctx,
-			`SELECT id FROM skills WHERE owner_id = ? AND content_hash = ? AND deleted_at IS NULL LIMIT 1`,
-			ownerID, sk.ContentHash).Scan(&existing)
+			`SELECT id FROM skills WHERE owner_id = ? AND content_hash = ? AND deleted_at IS NULL
+				AND (scope = 'account' OR agent_id = ?) LIMIT 1`,
+			ownerID, sk.ContentHash, nullIfEmpty(sk.AgentID)).Scan(&existing)
 		if err == nil {
 			continue
 		}
