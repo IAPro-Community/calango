@@ -39,6 +39,7 @@ const (
 // daemon's contract; there is no second gateway, scheduler or agent engine.
 var headlessCommands = map[string]bool{
 	"agents": true, "ask": true, "run": true, "conversations": true, "mcp-control": true,
+	"pairing-code": true,
 }
 
 // apiBaseURL returns the loopback HTTP base URL for CALANGO_ADDR. The bearer token
@@ -275,6 +276,8 @@ func runHeadless(ctx context.Context, cfg config.Config, args []string, stdout, 
 		return headlessRun(ctx, client, args[1:], stdout, stderr)
 	case "ask":
 		return headlessAsk(ctx, client, args[1:], stdout, stderr)
+	case "pairing-code":
+		return headlessPairingCode(ctx, client, args[1:], stdout, stderr)
 	case "mcp-control":
 		if err := serveControlMCP(ctx, client); err != nil {
 			fmt.Fprintln(stderr, "calango mcp-control:", err)
