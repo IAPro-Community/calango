@@ -12,6 +12,7 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 | [Pareamento de dispositivos](pareamento.md) | códigos de pareamento, escopos e revogação |
 | [Calango no VPS](vps.md) | imagem Docker, chave do cofre, volume de dados e TLS |
 | [Orquestrador Maestro](maestro.md) | instalar, vincular a agentes e atualizar |
+| [Linha de comando](linha-de-comando.md) | usar o Calango por script e expor o controle por MCP |
 | [Privacidade](privacidade.md) | o que fica guardado, onde fica e o que sai da máquina |
 
 ## O que existe em cada fase
@@ -19,8 +20,10 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 | Recurso | Situação |
 |---|---|
 | App desktop (agentes, conversas, aprovações, rotinas, consumo, configurações, auditoria) | disponível, a partir do código |
-| Contas Codex (login do Codex CLI) e Anthropic (chave de API) | disponível |
-| Conectores MCP com aprovação para ações de escrita | disponível por API, sem tela no app |
+| Contas Codex (login do Codex CLI), Claude Code (login do CLI) e Anthropic (chave de API) | integradas; homologação com contas reais pendente (#53) |
+| Projetos com worktree por tarefa, alterações e editor | integrado; uso com agentes em paralelo ainda pendente (#90) |
+| Modelos portáteis de agentes e skills propostas | só pela API, sem tela |
+| Conectores MCP | Em **Configurações > Conectores MCP**, veja o nome e o transporte dos conectores já cadastrados. **Testar catálogo** consulta a contagem de ferramentas sem executá-las; com um conector local, o teste pode iniciar o processo configurado. Cadastro e permissões permanecem na API; esta tela não aprova ações de escrita. |
 | Cofre de segredos criptografado | disponível |
 | Pareamento de dispositivos por API e tela desktop com QR Code | integrado; cliente móvel pendente |
 | Imagem Docker para VPS | build, volume, instalador e Compose/Caddy testados em ambiente controlado; publicação e homologação pública pendentes |
@@ -30,11 +33,11 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 | Aplicativo de celular | fase 2 |
 | Desktop conectado a um nó remoto, execução PC/VPS | fase 3 |
 | Terminal, preview, browser interno e importação de skills | fundações integradas; controle por agente e ADE completo ainda pendentes |
-| Web pessoal | candidato #214 com conversa, rotina, aprovações e E2E; integração e homologação pendentes |
+| Web pessoal | integrado na `develop` (#214): conversa, rotina diária, aprovações e E2E com provider fake; o cliente só entra no binário depois de `npm run web:build`; TLS, provider real e piloto de sete dias pendentes |
 | Canais e computer use | fases futuras; não são recursos do piloto |
 
 ## Como este guia é mantido
 
-- Os comandos originais foram executados no Linux em 25/11/2026, sobre `develop` em `5a11c81`. As atualizações deste guia refletem código e evidências integradas posteriores; não substituem uma nova execução dos comandos, nem a homologação Windows/macOS.
+- Os comandos originais foram executados no Linux em 25/11/2026, sobre `develop` em `5a11c81`. Em 18/12/2026, sobre `develop` em `ea97d78`, os comandos de pareamento, token, VPS (imagem, chave, volume, recriação do contêiner), Maestro e piloto Web foram executados de novo num ambiente local limpo, com provider fake. Ficaram sem nova execução: o app desktop com tela (`desktop:start`), Windows e macOS, o instalador `deploy/install.sh` e o acesso por TLS.
 - A cada milestone, quem fechar a milestone revisa a tabela acima e as seções "Fases futuras" de cada página.
 - Detalhes de engenharia ficam em [`DEV/`](../../DEV/INDEX.md). Este guia aponta para lá em vez de repetir.

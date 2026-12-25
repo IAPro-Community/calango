@@ -30,6 +30,9 @@ func TestMain(m *testing.M) {
 	if name == "codex" {
 		os.Exit(fakeCodexMain(os.Args[1:]))
 	}
+	if name == "claude" {
+		os.Exit(fakeClaudeMain(os.Args[1:]))
+	}
 	os.Exit(m.Run())
 }
 
@@ -50,12 +53,26 @@ func fakeCodexMain(args []string) int {
 	write := func(file, content string) {
 		_ = os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600)
 	}
+	waitForChild := func() bool {
+		child := exec.Command(self)
+		child.Env = append(os.Environ(), fakeChildEnv+"=1")
+		if err := child.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return false
+		}
+		write("child.pid", strconv.Itoa(child.Process.Pid))
+		_ = child.Wait()
+		return true
+	}
 	if len(args) == 0 {
 		return 2
 	}
 	switch args[0] {
 	case "login":
 		write("login_home.txt", os.Getenv("CODEX_HOME"))
+		if has("FAKE_LOGIN_CHILD") && !waitForChild() {
+			return 2
+		}
 		if has("FAKE_SIGNED_OUT") {
 			fmt.Println("Not logged in")
 			return 1
@@ -68,18 +85,16 @@ func fakeCodexMain(args []string) int {
 		write("stdin.txt", string(stdin))
 		write("home.txt", os.Getenv("CODEX_HOME"))
 		write("mcp_token.txt", os.Getenv("CALANGO_MCP_TOKEN"))
-		if has("FAKE_CHILD") {
-			child := exec.Command(self)
-			child.Env = append(os.Environ(), fakeChildEnv+"=1")
-			if err := child.Start(); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				return 2
-			}
-			write("child.pid", strconv.Itoa(child.Process.Pid))
-			_ = child.Wait()
+		if has("FAKE_CHILD") && !waitForChild() {
+			return 2
 		}
 		if has("FAKE_HANG") {
 			time.Sleep(30 * time.Second)
+		}
+		if has("FAKE_AUTH_FAIL") {
+			fmt.Println(`{"type":"thread.started","thread_id":"synthetic"}`)
+			fmt.Println(`{"type":"turn.failed","error":{"message":"authentication required fixture-auth-secret"}}`)
+			return 4
 		}
 		if has("FAKE_EXEC_FAIL") {
 			fmt.Fprintln(os.Stderr, "boom with secret-prompt")
@@ -103,7 +118,16 @@ func fakeCodexMain(args []string) int {
 		} else {
 			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":7,"output_tokens":3}}`)
 		}
+		if has("FAKE_AUTH_EXIT_FAIL") {
+			fmt.Fprintln(os.Stderr, "authentication required fixture-auth-secret")
+			return 4
+		}
 		return 0
+	case "app-server":
+		if has("FAKE_RPC_CHILD") && waitForChild() {
+			return 0
+		}
+		return 2
 	}
 	return 2
 }

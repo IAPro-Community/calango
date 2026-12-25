@@ -38,6 +38,47 @@ async function sendWeb(page: Page, message: string) {
   await page.getByRole('button', { name: t('actionSend'), exact: true }).click();
 }
 
+// Pick the next routine time in the same OS time zone as the daemon, which uses
+// time.Local. The API assertion below is the guard against any clock/zone mismatch.
+async function setFuturePlanTime(page: Page, desktop: Desktop) {
+  const time = await desktop.app.evaluate(() => {
+    const future = new Date(Date.now() + 12 * 60 * 60 * 1000);
+    return [future.getHours(), future.getMinutes()].map((part) => String(part).padStart(2, '0')).join(':');
+  });
+  await page.getByLabel(t('webPlanTimeLabel')).fill(time);
+}
+
+async function getFuturePlan(desktop: Desktop) {
+  const routines = await desktop.api<{ id: string; next_run_at: string }[]>('GET', '/v1/routines');
+  expect(routines).toHaveLength(1);
+  const [routine] = routines;
+  // Both tests finish within 150 seconds. A cron tick cannot become due while they run.
+  expect(Date.parse(routine.next_run_at)).toBeGreaterThan(Date.now() + 150_000);
+  return routine;
+}
+
+async function listPlanOccurrences(desktop: Desktop, routineId: string) {
+  return desktop.api<{ occurrence_id: string; status: string }[]>('GET', `/v1/routines/${routineId}/runs`);
+}
+
+async function expectManualOccurrences(desktop: Desktop, routineId: string, states: string[]) {
+  await expect
+    .poll(
+      async () => {
+        const rows = await listPlanOccurrences(desktop, routineId);
+        return rows.map((row) => ({
+          manual: row.occurrence_id.startsWith(`${routineId}@manual:`),
+          status: row.status,
+        }));
+      },
+      { timeout: 60_000 },
+    )
+    .toEqual(states.map((status) => ({ manual: true, status })));
+  const rows = await listPlanOccurrences(desktop, routineId);
+  expect(rows).toHaveLength(states.length);
+  expect(new Set(rows.map((row) => row.occurrence_id)).size).toBe(states.length);
+}
+
 test('web: queda e reconexão anunciam o estado e não duplicam a mensagem', async ({ desktop, browser }) => {
   test.setTimeout(120_000);
   await onboard(desktop.page);
@@ -214,13 +255,20 @@ test('web: plano diário mostra histórico e custo depois de executar', async ({
 
   try {
     await pair(page, desktop, web.baseUrl, 'Plan E2E');
+    await setFuturePlanTime(page, desktop);
     await page.getByLabel(t('routinePrompt')).fill('Planejar o dia do gate');
     await page.getByRole('button', { name: t('webPlanCreate'), exact: true }).click();
-    await page.getByRole('button', { name: t('webPlanRunNow'), exact: true }).click();
+    const runNow = page.getByRole('button', { name: t('webPlanRunNow'), exact: true });
+    await expect(runNow).toBeVisible();
+    const routine = await getFuturePlan(desktop);
+    expect(await listPlanOccurrences(desktop, routine.id)).toHaveLength(0);
+    await runNow.click();
     await expect(page.getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 35_000 });
+    await expectManualOccurrences(desktop, routine.id, ['done']);
 
-    // History: the run is listed with a terminal state, not left pending.
-    const history = page.locator('section').filter({ has: page.getByRole('heading', { name: t('webPlanHistory') }) });
+    // History: exactly the one manual occurrence is listed with a terminal state.
+    const history = page.getByRole('region', { name: t('webPlanHistory'), exact: true });
+    await expect(history.getByRole('listitem')).toHaveCount(1, { timeout: 30_000 });
     await expect(history.getByText(t('webPlanStateDone'), { exact: true })).toBeVisible({ timeout: 30_000 });
     // Cost: the three cards render the gateway amounts for the period, and the usage the
     // run actually spent is persisted (the fake provider reports 7 in / 3 out tokens).
@@ -278,6 +326,24 @@ test('web: aprovar ação externa executa a ferramenta uma única vez e registra
     expect(existsSync(effects)).toBe(true);
     expect(readFileSync(effects, 'utf8').trim().split('\n')).toHaveLength(1);
     await expect(page.getByText(t('webApprovalOutcomeCompleted'), { exact: false }).first()).toBeVisible();
+
+    // A fresh browser load must reconstruct the completed receipt from persisted
+    // state, without offering the decision again or replaying the tool.
+    const beforeReload = await desktop.api<{ id: string; outcome: string }[]>('GET', '/v1/approvals?status=approved');
+    expect(beforeReload).toHaveLength(1);
+    const recordedEffects = readFileSync(effects, 'utf8');
+
+    await page.reload();
+    await expect(page.getByRole('navigation')).toBeVisible();
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: t('navApprovals'), exact: true })
+      .click();
+    await expect(page.getByText(t('webApprovalOutcomeCompleted'), { exact: false }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: t('actionApprove'), exact: true })).toHaveCount(0);
+    const afterReload = await desktop.api<{ id: string; outcome: string }[]>('GET', '/v1/approvals?status=approved');
+    expect(afterReload).toEqual(beforeReload);
+    expect(readFileSync(effects, 'utf8')).toBe(recordedEffects);
   } finally {
     await web.context.close();
   }
@@ -342,20 +408,49 @@ test('web: plano diário registra falha e recupera após edição', async ({ des
 
   try {
     await pair(page, desktop, web.baseUrl, 'Failure Plan E2E');
+    await setFuturePlanTime(page, desktop);
     await page.getByLabel(t('routinePrompt')).fill('Plano com falha [e2e:fail]');
     await page.getByRole('button', { name: t('webPlanCreate'), exact: true }).click();
-    await page.getByRole('button', { name: t('webPlanRunNow'), exact: true }).click();
+    const runNow = page.getByRole('button', { name: t('webPlanRunNow'), exact: true });
+    await expect(runNow).toBeVisible();
+    const routine = await getFuturePlan(desktop);
+    expect(await listPlanOccurrences(desktop, routine.id)).toHaveLength(0);
+    await runNow.click();
+    await expectManualOccurrences(desktop, routine.id, ['failed']);
 
-    const history = page.locator('section').filter({ has: page.getByRole('heading', { name: t('webPlanHistory') }) });
-    await expect(history.getByText(t('webPlanStateFailed'), { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+    const history = page.getByRole('region', { name: t('webPlanHistory'), exact: true });
+    const rows = history.getByRole('listitem');
+    // In English both the error hint and the status label read "failed".
+    // The status Badge is the rounded mono span, not the body-text error hint.
+    const statuses = rows.locator('span.rounded-full.font-mono');
+    await expect(rows).toHaveCount(1, { timeout: 30_000 });
+    await expect(statuses).toHaveText([t('webPlanStateFailed')], { timeout: 60_000 });
+    await expect(statuses).toBeVisible();
+    await expect(rows.locator('span.font-body')).toHaveText([t('webPlanFailedHint')]);
+    await expect(rows.locator('span.font-body')).toBeVisible();
 
     await page.getByRole('button', { name: t('webPlanEdit'), exact: true }).click();
     await page.getByLabel(t('routinePrompt')).fill('Plano recuperado');
     await page.getByRole('button', { name: t('webPlanSaveChanges'), exact: true }).click();
-    await page.getByRole('button', { name: t('webPlanRunNow'), exact: true }).click();
+    await expect(runNow).toBeVisible();
+    expect((await getFuturePlan(desktop)).id).toBe(routine.id);
+    await runNow.click();
 
     await expect(page.getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 35_000 });
-    await expect(history.getByText(t('webPlanStateDone'), { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expectManualOccurrences(desktop, routine.id, ['failed', 'done']);
+    await expect(rows).toHaveCount(2, { timeout: 30_000 });
+    await expect(statuses).toHaveText([t('webPlanStateFailed'), t('webPlanStateDone')], { timeout: 30_000 });
+    // The history and API both list occurrences in scheduled order. With exactly
+    // two rows, assert the badge and hint of each row rather than picking a match.
+    const failedRow = rows.nth(0);
+    const doneRow = rows.nth(1);
+    await expect(failedRow.locator('span.rounded-full.font-mono')).toHaveText(t('webPlanStateFailed'));
+    await expect(failedRow.locator('span.rounded-full.font-mono')).toBeVisible();
+    await expect(failedRow.locator('span.font-body')).toHaveText(t('webPlanFailedHint'));
+    await expect(failedRow.locator('span.font-body')).toBeVisible();
+    await expect(doneRow.locator('span.rounded-full.font-mono')).toHaveText(t('webPlanStateDone'));
+    await expect(doneRow.locator('span.rounded-full.font-mono')).toBeVisible();
+    await expect(doneRow.locator('span.font-body')).toHaveCount(0);
   } finally {
     await web.context.close();
   }

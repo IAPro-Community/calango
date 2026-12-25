@@ -26,6 +26,8 @@ docker build -f deploy/Dockerfile.node -t calango/calango .
 docker build -f deploy/Dockerfile.node --target maestro -t calango/calango:maestro .
 ```
 
+Na imagem o nó escuta em `0.0.0.0` e o cliente Web vem desligado (`/web/` responde 401). Ligá-lo exige compilar o cliente antes do build, `CALANGO_WEB=1` e um proxy com TLS: veja [Como ligar o Web](../../DEV/WEB_PILOTO.md#41-como-ligar-o-web).
+
 ### 2. Criar a chave do cofre
 
 No contêiner não há cofre do sistema. Sem chave, o nó para com `OS keyring unavailable`. Gere uma chave de 32 bytes num arquivo que só o usuário do contêiner (uid 65532) consiga ler:
@@ -77,6 +79,38 @@ A porta 7317 nunca deve ficar aberta sem TLS. Dois caminhos:
 - **Rede privada** (WireGuard ou Tailscale), sem porta pública.
 
 O instalador `deploy/install.sh` gera Compose e Caddy, configura o segredo do cofre e mantém o nó sem porta publicada. A integração com TLS interno foi testada em ambiente controlado; DNS/certificados públicos e rede privada ainda exigem homologação. Veja [Deployment](../../DEV/DEPLOYMENT.md) antes de expor qualquer serviço.
+
+### 6. Pré-checagem do piloto Web (somente em ambiente autorizado)
+
+O guia manual acima é para a API. No VPS com Caddy do instalador, o Web começa
+desligado: use `--enable-web` na instalação do candidato. Reinstalar sem essa flag
+preserva a escolha; `--disable-web` desliga o Web sem apagar o volume. Habilitar a
+interface não cria nós separados para os participantes.
+
+Da máquina que abrirá o Web, confirme DNS e o certificado antes de parear. O comando
+abaixo não envia código, cookie ou token; substitua o domínio pelo nó de teste.
+Ambas as linhas devem mostrar `200`, com HTML no índice e JavaScript no asset.
+Um proxy com fallback para HTML pode devolver `200` para os dois caminhos, mas isso não é um Web funcional. Não use `-k`: certificado não confiável é
+motivo para interromper a homologação.
+
+```sh
+base=https://calango.example.com
+for path in /web/ /web/theme-boot.js; do
+  response=$(curl --silent --show-error --max-time 10 --output /dev/null \
+    --write-out '%{http_code} %{content_type}' "$base$path") || exit 1
+  printf '%s %s\n' "$response" "$path"
+  # Ignora parâmetros como charset, mas não aceita HTML no lugar do script.
+  case "$path ${response%%;*}" in
+    '/web/ 200 text/html' | '/web/theme-boot.js 200 text/javascript' | \
+    '/web/theme-boot.js 200 application/javascript') ;;
+    *) exit 1 ;;
+  esac
+done
+```
+
+Se a saúde da API estiver OK mas o Web falhar, confirme a flag, os assets do candidato
+e o roteamento do Caddy. Essa checagem não substitui o pareamento, a validação de
+isolamento ou o [roteiro do piloto](../../DEV/WEB_PILOTO.md#5-roteiro-de-validação-visual-obrigatório-antes-do-piloto).
 
 ## Limitações conhecidas
 

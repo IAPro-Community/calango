@@ -599,3 +599,24 @@ func TestFailureLimiterPrunesOriginsThatDoNotComeBack(t *testing.T) {
 		t.Fatalf("the new origin is missing: %v", limiter.hits)
 	}
 }
+
+func TestWebSessionCanOrganizeConversationsAndStillDeniesPrivileges(t *testing.T) {
+	h := newTestHandler(t)
+	code := issuePairingCode(t, h, "")
+	cookie, sess := loginWeb(t, h, code)
+
+	created := call(t, h, http.MethodPost, "/v1/conversations", testToken, `{"agent_id":"missing"}`)
+	if created.Code == http.StatusCreated {
+		t.Fatalf("unexpected conversation created without agent: %s", created.Body.String())
+	}
+	// PATCH /v1/conversations/{id} is allowed for the browser session; unknown id
+	// still gets 404 from the service, not 403 from the route allowlist.
+	rec := webCall(t, h, http.MethodPatch, "/v1/conversations/conv-missing", `{"pinned":true}`, cookie, sess.CSRFToken)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("PATCH conversation = %d, want 404; body %s", rec.Code, rec.Body.String())
+	}
+	missingCSRF := webCall(t, h, http.MethodPatch, "/v1/conversations/conv-missing", `{"pinned":true}`, cookie, "")
+	if missingCSRF.Code != http.StatusForbidden {
+		t.Fatalf("PATCH without CSRF = %d, want 403", missingCSRF.Code)
+	}
+}

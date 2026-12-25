@@ -3,8 +3,10 @@ import type { VaultItem } from '@calango/sdk-ts';
 import { bridge } from '../bridge';
 import { usePoll } from '../usePoll';
 import type { ScreenProps } from './props';
+import { ConnectorCatalogCard } from './ConnectorCatalogCard';
 import { Button, Card, Field, Input, PageHeader, Select } from '@';
 import { setThemePreference, useThemePreference, type ThemePreference } from '../theme';
+import { setLanguagePreference, useLanguagePreference, type LanguagePreference } from '../language';
 
 export function SettingsScreen({ client, t }: ScreenProps) {
   const load = useCallback(() => client.listVaultItems(), [client]);
@@ -23,6 +25,7 @@ export function SettingsScreen({ client, t }: ScreenProps) {
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [launchBusy, setLaunchBusy] = useState(false);
   const theme = useThemePreference();
+  const language = useLanguagePreference();
 
   useEffect(() => {
     let active = true;
@@ -106,7 +109,7 @@ export function SettingsScreen({ client, t }: ScreenProps) {
   }
 
   return (
-    <section className="flex flex-col gap-md">
+    <section className="flex flex-col gap-md" aria-busy={items === null && loadError === null}>
       <PageHeader title={t('navSettings')} />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-start gap-md">
         <Card title={t('settingsSecretAddTitle')}>
@@ -183,7 +186,19 @@ export function SettingsScreen({ client, t }: ScreenProps) {
               <option value="system">{t('settingsThemeSystem')}</option>
             </Select>
           </Field>
+          <Field label={t('settingsLanguage')} hint={t('settingsLanguageHint')}>
+            <Select
+              value={language}
+              onChange={(event) => setLanguagePreference(event.target.value as LanguagePreference)}
+            >
+              <option value="system">{t('settingsLanguageSystem')}</option>
+              <option value="pt-BR">{t('settingsLanguagePt')}</option>
+              <option value="en">{t('settingsLanguageEn')}</option>
+              <option value="es">{t('settingsLanguageEs')}</option>
+            </Select>
+          </Field>
         </Card>
+        <ConnectorCatalogCard client={client} t={t} />
         <Card title={t('settingsStartupTitle')}>
           <p className="muted">{t('settingsStartupDescription')}</p>
           <label className="check-label">

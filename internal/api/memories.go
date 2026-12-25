@@ -84,12 +84,12 @@ func (h *handler) createMemory(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, fmt.Errorf("%w: scope_id is only used with scope agent", core.ErrInvalidInput))
 		return
 	}
-	m, err := h.memories.Create(r.Context(), h.ownerID, core.Memory{
+	m, err := h.memories.CreateAudited(r.Context(), h.ownerID, core.Memory{
 		Scope:   scope,
 		AgentID: body.ScopeID,
 		Kind:    core.MemoryKind(body.Kind),
 		Text:    body.Text,
-	})
+	}, h.auditActorID(r))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -105,7 +105,7 @@ func (h *handler) updateMemory(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
-	m, err := h.memories.Update(r.Context(), h.ownerID, r.PathValue("id"), body.Text)
+	m, err := h.memories.UpdateAudited(r.Context(), h.ownerID, r.PathValue("id"), body.Text, h.auditActorID(r))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -114,7 +114,7 @@ func (h *handler) updateMemory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) deleteMemory(w http.ResponseWriter, r *http.Request) {
-	if err := h.memories.Delete(r.Context(), h.ownerID, r.PathValue("id")); err != nil {
+	if err := h.memories.DeleteAudited(r.Context(), h.ownerID, r.PathValue("id"), h.auditActorID(r)); err != nil {
 		writeServiceError(w, err)
 		return
 	}

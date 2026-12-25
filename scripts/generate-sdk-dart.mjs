@@ -77,9 +77,15 @@ function identifier(text, where) {
   return name;
 }
 
-// enumMember maps an OpenAPI enum value to a Dart identifier, escaping reserved words.
+// enumMember maps an OpenAPI enum value to a Dart identifier, escaping reserved
+// words and values that do not start with a letter (for example "1" from an
+// enum of booleans written as strings), which would otherwise emit invalid Dart.
 function enumMember(value) {
-  const name = camel(value);
+  let name = camel(value);
+  if (!/^[A-Za-z]/.test(name)) name = `v${name}`;
+  if (!/^[A-Za-z][A-Za-z0-9]*$/.test(name)) {
+    unsupported(`enum value ${JSON.stringify(value)}`, 'does not map to a valid Dart identifier');
+  }
   if (!dartReserved.has(name) && !enumMemberReserved.has(name)) return name;
   return `${name}Value`;
 }

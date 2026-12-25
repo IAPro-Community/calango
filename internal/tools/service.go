@@ -42,6 +42,9 @@ type Service struct {
 
 	mu       sync.Mutex
 	sessions map[string]*mcp.ClientSession
+
+	// Diagnostics are serialized independently of the live agent sessions.
+	probeMu sync.Mutex
 }
 
 // NewService builds the service.
@@ -172,7 +175,7 @@ func (s *Service) RemoteTools(ctx context.Context, c core.Connector) ([]*mcp.Too
 	var out []*mcp.Tool
 	for t, err := range sess.Tools(ctx, nil) {
 		if err != nil {
-			s.drop(c.ID)
+			s.dropIfCurrent(c.ID, sess)
 			return nil, ErrUnavailable
 		}
 		out = append(out, t)
@@ -193,7 +196,7 @@ func (s *Service) CallRemote(ctx context.Context, c core.Connector, tool string,
 	}
 	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		s.drop(c.ID)
+		s.dropIfCurrent(c.ID, sess)
 		return nil, ErrCallFailed
 	}
 	return res, nil
@@ -258,6 +261,20 @@ func (s *Service) drop(connectorID string) {
 	if ok {
 		_ = sess.Close()
 	}
+}
+
+// dropIfCurrent invalidates only the session that returned the error.
+// Another request may already have replaced it while the failed call returned.
+func (s *Service) dropIfCurrent(connectorID string, observed *mcp.ClientSession) {
+	s.mu.Lock()
+	current, ok := s.sessions[connectorID]
+	if !ok || current != observed {
+		s.mu.Unlock()
+		return
+	}
+	delete(s.sessions, connectorID)
+	s.mu.Unlock()
+	_ = current.Close()
 }
 
 // transportFor builds the MCP transport. A stdio server gets only PATH and HOME from

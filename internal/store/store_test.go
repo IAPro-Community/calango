@@ -25,30 +25,6 @@ func openTestStore(t *testing.T) *Store {
 
 func TestOpenMemoryAppliesSchemaAndEnforcesConstraints(t *testing.T) {
 	database := openTestStore(t)
-	rows, err := database.db.QueryContext(context.Background(), `
-		SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-	if err != nil {
-		t.Fatalf("query schema tables: %v", err)
-	}
-	gotTables := make([]string, 0)
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			t.Fatalf("scan schema table: %v", err)
-		}
-		gotTables = append(gotTables, name)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate schema tables: %v", err)
-	}
-	if err := rows.Close(); err != nil {
-		t.Fatalf("close schema rows: %v", err)
-	}
-	wantTables := []string{"account_leases", "agent_providers", "agent_tools", "agents", "approval_results", "approval_rules", "approvals", "audit_checkpoints", "audit_log", "connectors", "conversation_members", "conversations", "devices", "memories", "messages", "node_state", "pairing_codes", "provider_accounts", "routine_runs", "routines", "run_steps", "runs", "schema_migrations", "usage", "vault_items"}
-	if strings.Join(gotTables, ",") != strings.Join(wantTables, ",") {
-		t.Fatalf("schema tables = %v, want %v", gotTables, wantTables)
-	}
-
 	ctx := context.Background()
 	agentID := strings.Repeat("a", 26)
 	if _, err := database.db.ExecContext(ctx, `

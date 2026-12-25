@@ -45,6 +45,8 @@ Instalação (rodar de novo é seguro: mantém chave, dados e token):
   --dir DIR          diretório de instalação (padrão: /opt/calango)
   --subnet CIDR      sub-rede interna do Compose (padrão: 172.30.117.0/24)
   --tls-internal     certificado da CA interna do Caddy (só testes/rede local)
+  --enable-web       serve /web/ só pelo proxy TLS do VPS (desligado por padrão)
+  --disable-web      desliga /web/; sem flag, mantém a escolha gravada
   --no-pull          não baixa a imagem (usa a que já está no Docker)
 
 Remoção:
@@ -59,11 +61,11 @@ Outros:
 EOF
 }
 
-print_compose() {
+print_default_compose() {
 	cat <<'EOF'
 # Calango no VPS: nó + proxy Caddy com TLS automático.
 # Gerado por deploy/install.sh (sh deploy/install.sh --print-compose); a CI exige os dois iguais.
-# Variáveis no .env ao lado: CALANGO_IMAGE, CALANGO_DOMAIN, CALANGO_SUBNET e CALANGO_TLS.
+# Variáveis no .env: CALANGO_IMAGE, CALANGO_DOMAIN, CALANGO_SUBNET, CALANGO_TLS e CALANGO_WEB.
 # A chave do cofre fica em ./secrets/vault.key (base64 de 32 bytes, dono 65532, modo 0400).
 name: calango
 
@@ -87,6 +89,7 @@ services:
     environment:
       CALANGO_ADDR: 0.0.0.0:7317
       CALANGO_DATA_DIR: /data
+      CALANGO_WEB: ${CALANGO_WEB:-0}
       CALANGO_VAULT_KEY_FILE: /run/secrets/calango_vault_key
       # Só o proxy e o próprio nó estão nesta rede; o nó não publica porta no host.
       CALANGO_TRUSTED_PROXIES: ${CALANGO_SUBNET:-172.30.117.0/24}
@@ -156,6 +159,18 @@ volumes:
   caddy-data:
   caddy-config:
 EOF
+}
+
+# O fixture roda no loopback em portas altas reservadas ao teste; o padrão não muda.
+print_compose() {
+	if [ "$TEST_LOOPBACK" = 1 ]; then
+		print_default_compose | sed \
+			-e 's/"80:80"/"127.0.0.1:18080:80"/' \
+			-e 's/"443:443"/"127.0.0.1:18443:443"/' \
+			-e 's/"443:443\/udp"/"127.0.0.1:18443:443\/udp"/'
+	else
+		print_default_compose
+	fi
 }
 
 print_caddyfile() {
@@ -310,26 +325,53 @@ wait_node_healthy() {
 	die "o nó não ficou saudável. Veja: docker compose -f $DIR/docker-compose.yml logs calango"
 }
 
-check_proxy() {
+check_proxy() (
 	if ! command -v curl >/dev/null 2>&1; then
-		warn "curl não encontrado; pulei a conferência de https://$DOMAIN/healthz pelo proxy."
+		warn "curl não encontrado; pulei a conferência de https://$DOMAIN pelo proxy."
 		return 0
 	fi
-	insecure=""
-	[ "$TLS" = internal ] && insecure="--insecure"
+	ca=""
+	if [ "$TEST_LOOPBACK" = 1 ]; then
+		ca=$(mktemp)
+		trap 'rm -f "$ca"' EXIT
+	fi
+	proxy_curl() {
+		if [ -n "$ca" ]; then
+			compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt >"$ca" 2>/dev/null || return 1
+			curl -fsS --max-time 10 --cacert "$ca" "$@"
+		elif [ "$TLS" = internal ]; then
+			curl -fsS --max-time 10 --insecure "$@"
+		else
+			curl -fsS --max-time 10 "$@"
+		fi
+	}
 	i=0
 	while [ "$i" -lt 30 ]; do
 		# --resolve fala com o Caddy local sem depender do DNS já ter propagado.
 		# shellcheck disable=SC2086
-		if curl -fsS --max-time 10 $insecure --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/healthz" >/dev/null 2>&1; then
+		if proxy_curl --resolve "$DOMAIN:$PROXY_HTTPS_PORT:127.0.0.1" "https://$DOMAIN:$PROXY_HTTPS_PORT/healthz" >/dev/null 2>&1; then
 			say "Proxy OK: https://$DOMAIN/healthz respondeu."
+			if [ "$WEB" = 1 ]; then
+				# Um 200 sozinho pode ser HTML de fallback em vez do JavaScript do app.
+				# shellcheck disable=SC2086
+				if web_response=$(proxy_curl --resolve "$DOMAIN:$PROXY_HTTPS_PORT:127.0.0.1" \
+					-o /dev/null -w '%{http_code} %{content_type}' "https://$DOMAIN:$PROXY_HTTPS_PORT/web/theme-boot.js" 2>/dev/null); then
+					web_response=$(printf '%s' "${web_response%%;*}" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+				else
+					web_response=""
+				fi
+				case "$web_response" in
+				'200 application/javascript' | '200 text/javascript') say "Web OK pelo proxy: https://$DOMAIN/web/" ;;
+				*) warn "Web habilitado, mas /web/theme-boot.js não respondeu 200 com tipo JavaScript. Confira a imagem e a rota do proxy." ;;
+				esac
+			fi
 			return 0
 		fi
 		i=$((i + 1))
 		sleep 3
 	done
 	warn "https://$DOMAIN/healthz ainda não respondeu pelo proxy. Confira se o DNS de $DOMAIN aponta para este VPS e se as portas 80 e 443 estão abertas; o Caddy tenta de novo sozinho (docker compose -f $DIR/docker-compose.yml logs proxy)."
-}
+)
 
 install() {
 	require_root
@@ -368,6 +410,20 @@ install() {
 
 	[ -n "$TLS" ] || TLS=$(env_get "$envfile" CALANGO_TLS)
 	[ -n "$TLS" ] || TLS=acme
+	if [ "$TEST_LOOPBACK" = 1 ]; then
+		[ "$DOMAIN" = calango.test ] && [ "$TLS" = internal ] ||
+			die "portas locais de teste exigem calango.test com TLS interno"
+	fi
+
+	[ -n "$WEB" ] || WEB=$(env_get "$envfile" CALANGO_WEB)
+	[ -n "$WEB" ] || WEB=0
+	case "$WEB" in
+	0 | 1) ;;
+	*) die "CALANGO_WEB deve ser 0 ou 1; passe --enable-web ou --disable-web." ;;
+	esac
+	# A opção gravada não deve ser sobrescrita pelo ambiente de quem invocou o instalador.
+	export CALANGO_WEB="$WEB"
+
 
 	mkdir -p "$DIR"
 	chmod 750 "$DIR"
@@ -389,6 +445,7 @@ CALANGO_IMAGE=$pinned
 CALANGO_DOMAIN=$DOMAIN
 CALANGO_SUBNET=$SUBNET
 CALANGO_TLS=$TLS
+CALANGO_WEB=$WEB
 EOF
 	print_compose | write_file "$DIR/docker-compose.yml" 644
 	print_caddyfile | write_file "$DIR/Caddyfile" 644
@@ -453,6 +510,12 @@ uninstall() {
 }
 
 main() {
+	TEST_LOOPBACK=${CALANGO_TEST_LOOPBACK:-0}
+	case "$TEST_LOOPBACK" in
+	0) PROXY_HTTPS_PORT=443 ;;
+	1) PROXY_HTTPS_PORT=18443 ;;
+	*) die "CALANGO_TEST_LOOPBACK aceita apenas 0 ou 1" ;;
+	esac
 	DIR=$DEFAULT_DIR
 	DOMAIN=""
 	VERSION=""
@@ -460,6 +523,7 @@ main() {
 	IMAGE=""
 	SUBNET=""
 	TLS=""
+	WEB=""
 	PULL=1
 	ACTION=install
 	PURGE=0
@@ -473,6 +537,8 @@ main() {
 		--dir) [ $# -ge 2 ] || die "$1 precisa de valor"; DIR=$2; shift ;;
 		--subnet) [ $# -ge 2 ] || die "$1 precisa de valor"; SUBNET=$2; shift ;;
 		--tls-internal) TLS=internal ;;
+		--enable-web) WEB=1 ;;
+		--disable-web) WEB=0 ;;
 		--no-pull) PULL=0 ;;
 		--uninstall) ACTION=uninstall ;;
 		--purge) PURGE=1 ;;

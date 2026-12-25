@@ -92,10 +92,39 @@ jobs:
       - run: npm ci
       - name: Build the Web client for the embedded assets
         run: npm run web:build
+      - run: npm run web:legal:check
       - run: go vet ./...
       - run: go run honnef.co/go/tools/cmd/staticcheck@2025.1.1 ./...
+      - name: Regressão repetida de steer e fila por agente
+        run: go test -race ./internal/conversations -run '^Test(SteerQueuedRunStopsItAndQueuesGuidedContinuation|SteerRunningRunInterruptsAndContinuesWithPartialOutput|AgentQueuedRunsResumeInFIFOOrderAcrossDMs|CancelingQueuedAgentRunDoesNotStarveNext)$' -count=20 -timeout 5m
       - run: go test ./... -count=1
       - run: go test -race ./... -count=1 -timeout 5m
+      - name: Validar chave embutida e transição de licença (#331)
+        run: npm run test:release-key
+      - name: Validar backup offline entre binários Linux (#63)
+        timeout-minutes: 5
+        run: |
+          previous_ref=49f70e70b439269e413a3481cd7becf56fab5ced
+          work="$(mktemp -d "$RUNNER_TEMP/calango-backup.XXXXXX")"
+          cleanup() {
+            status=$?
+            if [[ -d "$work/previous-source" ]]; then
+              git worktree remove "$work/previous-source" || status=1
+            fi
+            rm -rf -- "$work" || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          git fetch --no-tags --depth=1 origin "$previous_ref"
+          git worktree add --detach "$work/previous-source" "$previous_ref"
+          CGO_ENABLED=0 GOWORK=off GOFLAGS=-mod=readonly \
+            go -C "$work/previous-source" build -o "$work/previous" ./cmd/calango
+          CGO_ENABLED=0 GOWORK=off GOFLAGS=-mod=readonly \
+            go build -o "$work/current" ./cmd/calango
+          npm run backup:restore:test -- \
+            --previous-binary "$work/previous" \
+            --current-binary "$work/current" \
+            --summary "$GITHUB_STEP_SUMMARY"
       - run: test -z "$(gofmt -l cmd internal)"
 
   cross-build:
@@ -165,7 +194,7 @@ jobs:
 
   # Pacotes Linux do desktop (#40): gera .deb e AppImage, confere LICENSE/NOTICE/third_party no
   # pacote e valida instalação, atualização, daemon instalado e remoção em contêineres limpos.
-  # Não publica nada: nenhum artefato é enviado.
+  # Entrega temporária para teste interno via Actions, sem publicação em Releases.
   desktop-linux-package:
     runs-on: ubuntu-latest
     steps:
@@ -180,9 +209,57 @@ jobs:
       - run: npm ci
       - name: Build the Web client for the embedded assets
         run: npm run web:build
+      - name: Chave pública descartável para o pacote de homologação
+        # O repositório não tem CALANGO_LICENSE_PUBLIC_KEY_EMBED; o pacote de CI é de homologação e
+        # usa só uma chave PÚBLICA descartável (formato Ed25519 32 bytes). A chave privada nunca
+        # existe: licenças reais só verificam com a chave de release (release-image.yml).
+        run: |
+          if [ -z "${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}" ]; then
+            echo "CALANGO_LICENSE_PUBLIC_KEY_EMBED=$(head -c 32 /dev/urandom | base64 -w0)" >> "$GITHUB_ENV"
+            echo "::notice::chave pública descartável usada no pacote de homologação"
+          else
+            echo "CALANGO_LICENSE_PUBLIC_KEY_EMBED=${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}" >> "$GITHUB_ENV"
+          fi
       - run: npm run desktop:package:linux
-      - run: sha256sum apps/desktop/release/Calango-*-linux-*
       - run: npm run desktop:package:linux:test
+      - name: Validar licença no payload desktop temporário (#331)
+        env:
+          CALANGO_LICENSE_TEST_DESKTOP: "1"
+        run: npm run test:release-key
+      - name: Validar AppImage x64 e gerar checksums do beta interno
+        shell: bash
+        run: |
+          shopt -s nullglob
+          release="$PWD/apps/desktop/release"
+          verifier="$PWD/scripts/verify-desktop-package.mjs"
+          deb=("$release"/Calango-*-linux-amd64.deb)
+          appimage=("$release"/Calango-*-linux-x86_64.AppImage)
+          if (( ${#deb[@]} != 1 || ${#appimage[@]} != 1 )); then
+            echo "::error::Esperado exatamente um .deb amd64 e um AppImage x86_64."
+            exit 1
+          fi
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          (
+            cd "$tmp"
+            "${appimage[0]}" --appimage-extract >/dev/null
+            node "$verifier" --resources squashfs-root/resources --daemon calango
+          )
+          cd "$release"
+          printf 'commit %s\nrun %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > ORIGEM.txt
+          sha256sum -- "${deb[0]##*/}" "${appimage[0]##*/}" ORIGEM.txt > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calango-linux-interno-nao-assinado-x64
+          path: |
+            apps/desktop/release/Calango-*-linux-amd64.deb
+            apps/desktop/release/Calango-*-linux-x86_64.AppImage
+            apps/desktop/release/SHA256SUMS
+            apps/desktop/release/ORIGEM.txt
+            DEV/PACOTE_DESKTOP_LINUX_MACOS.md
+          retention-days: 14
+          if-no-files-found: error
   # Build nativo da imagem arm64 (sem push) e execução do binário com /healthz.
   node-image-arm64:
     runs-on: ubuntu-24.04-arm
@@ -305,27 +382,58 @@ jobs:
       - name: Build the node image
         run: docker build -f deploy/Dockerfile.node -t calango/calango:ci .
       - name: Instalação limpa
-        run: sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
+        run: sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
       - name: Healthz pelo proxy, token e idempotência
         run: |
           c="sudo docker compose -f /opt/calango/docker-compose.yml"
-          curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          ca="$RUNNER_TEMP/calango-test-ca.crt"
+          $c exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > "$ca"
+          test -s "$ca"
+          curl -fsS --cacert "$ca" --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/healthz
+          web_response() {
+            curl -sS --cacert "$ca" --max-time 10 -o /dev/null -w '%{http_code} %{content_type}' \
+              --resolve calango.test:18443:127.0.0.1 "https://calango.test:18443$1"
+          }
+          web_status() {
+            local response
+            response=$(web_response /web/theme-boot.js) || return 1
+            printf '%s\n' "${response%% *}"
+          }
+          check_web_assets() {
+            local index script
+            index=$(web_response /web/) || return 1
+            script=$(web_response /web/theme-boot.js) || return 1
+            if [[ "${index%%;*}" == "200 text/html" ]]; then
+              case "${script%%;*}" in
+                '200 text/javascript' | '200 application/javascript') return 0 ;;
+              esac
+            fi
+            printf 'Unexpected Web response: /web/=%s; theme-boot.js=%s\n' "$index" "$script" >&2
+            return 1
+          }
+          # With Web disabled, anonymous asset requests fall through to API authentication.
+          test "$(web_status)" = 401
           if curl -fsS --max-time 3 http://127.0.0.1:7317/healthz; then
             echo "::error::a porta do nó não deveria estar publicada"; exit 1
           fi
           key1=$(sudo sha256sum /opt/calango/secrets/vault.key)
           tok1=$($c exec -T calango calango print-token | sha256sum)
-          code=$(curl -s -k -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $($c exec -T calango calango print-token)" \
-            --resolve calango.test:443:127.0.0.1 https://calango.test/v1/devices)
+          code=$(curl -sS --cacert "$ca" -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $($c exec -T calango calango print-token)" \
+            --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/v1/devices)
           test "$code" = 200
-          sudo sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal --enable-web
+          check_web_assets
           test "$key1" = "$(sudo sha256sum /opt/calango/secrets/vault.key)"
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
           sudo sh deploy/install.sh --uninstall
           docker volume inspect calango_calango-data >/dev/null
-          sudo sh deploy/install.sh --image calango/calango:ci --no-pull
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --image calango/calango:ci --no-pull
           test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
-          curl -fsS -k --resolve calango.test:443:127.0.0.1 https://calango.test/healthz
+          curl -fsS --cacert "$ca" --resolve calango.test:18443:127.0.0.1 https://calango.test:18443/healthz
+          check_web_assets
+          sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --image calango/calango:ci --no-pull --disable-web
+          test "$(web_status)" = 401
+          test "$tok1" = "$($c exec -T calango calango print-token | sha256sum)"
       - name: Logs em caso de falha
         if: failure()
         run: sudo docker compose -f /opt/calango/docker-compose.yml logs --no-color || true
@@ -392,9 +500,31 @@ jobs:
       - run: npm run desktop:build
       - name: Install Chromium for Web E2E
         run: npm exec --workspace apps/desktop -- playwright install --with-deps chromium
+      - name: Refuse direct Playwright outside the virtual display
+        run: |
+          log=$(mktemp)
+          if env -u CALANGO_E2E_VIRTUAL_DISPLAY -u DISPLAY npm exec --workspace apps/desktop -- playwright test --list >"$log" 2>&1; then
+            echo 'A entrada direta deveria recusar o display.' >&2
+            exit 1
+          fi
+          grep -F 'E2E cancelado: use npm run desktop:e2e' "$log"
       - name: Run Playwright Electron and Web E2E
-        run: xvfb-run -a npm run desktop:e2e
-      - name: Upload Web design evidence
+        run: npm run desktop:e2e
+      - name: Conferir capturas das telas Electron nos dois temas
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          for tela in conversations approvals routines agents skills usage audit settings terminal browser devices; do
+            for tema in dark light; do
+              nome="desktop-$tela-$tema.png"
+              arquivos=(apps/desktop/e2e-results/**/"$nome")
+              if (( ${#arquivos[@]} == 0 )) || [[ ! -s "${arquivos[0]}" ]]; then
+                echo "::error::Captura de revisão ausente ou vazia: $nome"
+                exit 1
+              fi
+            done
+          done
+      - name: Publicar evidências visuais do Web, catálogo e Electron
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
@@ -402,6 +532,7 @@ jobs:
           path: |
             apps/desktop/e2e-results/**/web-*.png
             apps/desktop/e2e-results/**/catalog-*.png
+            apps/desktop/e2e-results/**/desktop-*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload traces and screenshots of failures
@@ -430,6 +561,19 @@ jobs:
       - run: npm ci
       - name: Build the Web client for the embedded assets
         run: npm run web:build
+      - name: Chave pública descartável para o pacote de homologação
+        shell: pwsh
+        run: |
+          $repoKey = "${{ vars.CALANGO_LICENSE_PUBLIC_KEY_EMBED }}"
+          if ([string]::IsNullOrWhiteSpace($repoKey)) {
+            $bytes = [byte[]]::new(32)
+            [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+            $key = [Convert]::ToBase64String($bytes)
+            "CALANGO_LICENSE_PUBLIC_KEY_EMBED=$key" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+            Write-Output "::notice::chave pública descartável usada no pacote de homologação"
+          } else {
+            "CALANGO_LICENSE_PUBLIC_KEY_EMBED=$repoKey" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          }
       - run: npm run desktop:package:win
       - name: Gerar checksum
         shell: pwsh
@@ -440,35 +584,110 @@ jobs:
           "$hash  $($exe.Name)" | Out-File -Encoding ascii "$($exe.FullName).sha256"
           "INSTALLER=$($exe.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           Get-Content "$($exe.FullName).sha256"
-      - name: Instalar, subir o daemon instalado e desinstalar
+      - name: Validar preservação de APPDATA após reinstalação NSIS
+        timeout-minutes: 8
         shell: pwsh
         run: |
-          $dir = Join-Path $env:RUNNER_TEMP 'Calango'
-          Start-Process -Wait -FilePath $env:INSTALLER -ArgumentList '/S', "/D=$dir"
-          $daemon = Join-Path $dir 'resources\bin\calango.exe'
-          foreach ($f in 'Calango.exe', 'resources\bin\calango.exe', 'resources\legal\LICENSE', 'resources\legal\NOTICE', 'resources\legal\third_party\iapro-sdk\LICENSE', 'resources\legal\third_party\agenticos\LICENSE') {
-            if (-not (Test-Path (Join-Path $dir $f))) { throw "faltando no pacote instalado: $f" }
+          # Hosted runner only: never use a pre-existing user profile.
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not $env:APPDATA -or -not $env:RUNNER_TEMP) {
+            throw 'requires a disposable GitHub-hosted Windows runner'
           }
-          # Chave de teste descartável: o keyring do Windows fica fora deste smoke (#55).
+          $dir = Join-Path $env:RUNNER_TEMP 'Calango'
+          $data = Join-Path $env:APPDATA 'calango'
+          $daemon = Join-Path $dir 'resources\bin\calango.exe'
+          $uninstaller = Join-Path $dir 'Uninstall Calango.exe'
+          if ((Test-Path -LiteralPath $dir) -or (Test-Path -LiteralPath $data)) {
+            throw 'refusing to use an existing installation or data directory'
+          }
+          $env:CALANGO_DATA_DIR = $null
+          $env:CALANGO_VAULT_KEY_FILE = $null
+          # Synthetic key only: Windows native keyring remains out of scope (#55).
           $bytes = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
           $env:CALANGO_VAULT_KEY = [Convert]::ToBase64String($bytes)
-          $env:CALANGO_DATA_DIR = Join-Path $env:RUNNER_TEMP 'calango-data'
+          [Array]::Clear($bytes, 0, $bytes.Length)
           $env:CALANGO_ADDR = '127.0.0.1:7317'
-          $out = Join-Path $env:RUNNER_TEMP 'daemon.out'; $err = Join-Path $env:RUNNER_TEMP 'daemon.err'
-          $proc = Start-Process -PassThru -NoNewWindow -FilePath $daemon -RedirectStandardOutput $out -RedirectStandardError $err
-          $ok = $false
-          for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
-            try { $ok = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:7317/healthz).StatusCode -eq 200 } catch { Start-Sleep 1 }
+          $base = "http://$($env:CALANGO_ADDR)"
+
+          function Invoke-Nsis([string]$Program, [string[]]$Arguments) {
+            # The step timeout bounds the wait for the NSIS process and its children.
+            $p = Start-Process -Wait -PassThru -FilePath $Program -ArgumentList $Arguments
+            if ($p.ExitCode -ne 0) { throw 'NSIS process returned a failure' }
           }
-          $token = (& $daemon print-token).Trim()
-          Write-Output "::add-mask::$token"
-          Stop-Process -Id $proc.Id -Force
-          Get-Content $out, $err
-          if (-not $ok) { throw 'daemon instalado não respondeu /healthz' }
-          if ((Get-Content -Raw $out, $err) -match [regex]::Escape($token)) { throw 'log do daemon contém o token' }
-          Start-Process -Wait -FilePath (Join-Path $dir 'Uninstall Calango.exe') -ArgumentList '/S'
-          for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $dir 'Calango.exe')); $i++) { Start-Sleep 1 }
-          if (Test-Path (Join-Path $dir 'Calango.exe')) { throw 'desinstalação não removeu o aplicativo' }
+          function Install-Calango {
+            Invoke-Nsis $env:INSTALLER @('/S', "/D=$dir")
+            if (-not (Test-Path -LiteralPath (Join-Path $dir 'Calango.exe') -PathType Leaf)) {
+              throw 'missing from installed package: Calango.exe'
+            }
+            node scripts/verify-desktop-package.mjs --resources (Join-Path $dir 'resources') --daemon calango.exe
+            if ($LASTEXITCODE -ne 0) { throw 'installed package integrity check failed' }
+          }
+          function Uninstall-Calango {
+            Invoke-Nsis $uninstaller @('/S')
+            if ((Test-Path $daemon) -or (Test-Path (Join-Path $dir 'Calango.exe'))) {
+              throw 'uninstall did not remove package binaries'
+            }
+          }
+          function Read-Canary([string]$Phase, [string]$ExpectedToken = '') {
+            $out = Join-Path $env:RUNNER_TEMP "nsis-$Phase.out"
+            $err = Join-Path $env:RUNNER_TEMP "nsis-$Phase.err"
+            $p = Start-Process -PassThru -NoNewWindow -FilePath $daemon -RedirectStandardOutput $out -RedirectStandardError $err
+            $token = $null
+            try {
+              $ok = $false
+              for ($i = 0; $i -lt 30 -and -not $ok -and -not $p.HasExited; $i++) {
+                try { $ok = (Invoke-WebRequest -UseBasicParsing "$base/healthz" -TimeoutSec 2).StatusCode -eq 200 }
+                catch { Start-Sleep 1 }
+              }
+              if (-not $ok -or $p.HasExited) { throw 'installed daemon did not become healthy and stay running' }
+              try { $token = (& $daemon print-token 2>$null | Out-String).Trim() }
+              catch { throw 'installed daemon did not return a valid local token' }
+              if ($LASTEXITCODE -ne 0 -or $token -notmatch '^[A-Za-z0-9_-]{32,128}$') {
+                throw 'installed daemon did not return a valid local token'
+              }
+              if ($ExpectedToken -and $token -cne $ExpectedToken) { throw 'local authentication changed after reinstall' }
+              try {
+                $metadata = @((Invoke-RestMethod "$base/v1/vault" -Headers @{ Authorization = "Bearer $token" } `
+                  -TimeoutSec 5 -ErrorAction Stop) | Where-Object { $_.name -ceq 'api-token' })
+              } catch {
+                throw 'authenticated vault metadata request failed'
+              }
+              if ($p.HasExited) { throw 'installed daemon exited before confirming vault metadata' }
+              if ($metadata.Count -ne 1 -or -not $metadata[0].created_at -or -not $metadata[0].updated_at) {
+                throw 'expected exactly one valid api-token metadata record'
+              }
+              return @{ Token = $token; Created = $metadata[0].created_at; Updated = $metadata[0].updated_at }
+            } finally {
+              if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+              if (-not $p.WaitForExit(5000)) { throw 'daemon did not stop' }
+              if ($token -and (Get-Content -Raw $out, $err) -cmatch [regex]::Escape($token)) {
+                throw 'daemon log contained the local token'
+              }
+            }
+          }
+
+          try {
+            Install-Calango
+            $before = Read-Canary 'before'
+            if (-not (Test-Path -LiteralPath $data -PathType Container)) { throw 'default APPDATA was not used' }
+            Uninstall-Calango
+            if (-not (Test-Path -LiteralPath $data -PathType Container)) { throw 'uninstall removed default APPDATA' }
+            Install-Calango
+            $after = Read-Canary 'after' $before.Token
+            if ($before.Created -cne $after.Created -or $before.Updated -cne $after.Updated) {
+              throw 'api-token vault metadata changed after reinstall'
+            }
+            Write-Output 'PASS: same-user unsigned reinstall preserved local authentication and vault metadata.'
+          } finally {
+            try {
+              if (Test-Path -LiteralPath $uninstaller) { Uninstall-Calango }
+            } finally {
+              $env:CALANGO_VAULT_KEY = $null
+              if (Test-Path -LiteralPath $data) { Remove-Item -LiteralPath $data -Recurse -Force }
+              foreach ($f in 'nsis-before.out', 'nsis-before.err', 'nsis-after.out', 'nsis-after.err') {
+                Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP $f) -ErrorAction SilentlyContinue
+              }
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: calango-windows-interno-nao-assinado

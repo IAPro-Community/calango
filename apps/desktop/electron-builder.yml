@@ -46,6 +46,11 @@ linux:
   extraResources:
     - from: ../../bin/linux-x64/calango
       to: bin/calango
+  # The builder copies appOutDir after its generated AppRun. Ship our launcher
+  # there so AppImage never injects an automatic --no-sandbox fallback.
+  extraFiles:
+    - from: scripts/AppRun
+      to: AppRun
   target:
     - target: deb
       arch: [x64]
@@ -82,6 +87,8 @@ deb:
     - libgbm1
   # O campo license do package.json do desktop não é usado para não alterar o lockfile.
   fpm: ['--license', 'AGPL-3.0']
+appImage:
+  executableArgs: []
 mac:
   extraResources:
     - from: ../../bin/darwin-${arch}/calango

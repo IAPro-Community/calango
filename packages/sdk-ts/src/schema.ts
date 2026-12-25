@@ -313,8 +313,31 @@ export interface paths {
         /** List agents */
         get: operations["listAgents"];
         put?: never;
-        /** Create agent */
+        /**
+         * Create agent
+         * @description Creates an agent. An optional Idempotency-Key header (max 200 chars) makes creation idempotent per owner: repeating the key returns 200 with the existing agent instead of creating another.
+         */
         post: operations["createAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft an agent from a description
+         * @description Turns a natural-language description into an editable structured draft (name, role, instructions, budget, suggested model, approval). Persists nothing and never derives tools, connectors or grants from the text; missing fields are listed in needs and complete is false.
+         */
+        post: operations["draftAgent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -411,7 +434,7 @@ export interface paths {
         put?: never;
         /**
          * Create provider account
-         * @description The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
+         * @description The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. The claude default label uses the shared ~/.claude login; other claude labels get an isolated HOME with CLAUDE_CONFIG_DIR. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
          */
         post: operations["createProviderAccount"];
         delete?: never;
@@ -498,6 +521,48 @@ export interface paths {
          * @description A stdio connector runs its command with args as a child process whose environment holds only PATH and HOME. An http connector is a remote MCP endpoint. V1 sends no credentials to either.
          */
         post: operations["createConnector"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connectors/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List connector metadata for the local owner
+         * @description Requires the local owner bearer. Returns only id, name and transport; does not connect or start a process.
+         */
+        get: operations["listConnectorSummaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connectors/{id}/catalog-probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test the configured catalog for the local owner without executing tools
+         * @description Requires the local owner bearer. May start the configured local process. Returns only a tool count.
+         */
+        post: operations["probeConnectorCatalog"];
         delete?: never;
         options?: never;
         head?: never;
@@ -593,6 +658,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Active tasks owned by the authenticated node owner
+         * @description Bearer/device API. Cookie sessions retain the existing pilot allowlist and cannot use the new Board routes.
+         */
+        get: operations["listTasks"];
+        put?: never;
+        /**
+         * Create work without dispatching an agent
+         * @description A source run is an owned provenance reference, not proof that submitted text was authored by an agent. Reusing a creation key cannot revive a deleted task.
+         */
+        post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Read one live task and its latest real run status */
+        get: operations["getTask"];
+        /**
+         * Replace editable fields using an expected editorial revision
+         * @description Revision is a decimal string to avoid JavaScript precision loss. Runs never complete the editorial task automatically. Closing or reassigning a task with queued/running/waiting-approval work is refused.
+         */
+        put: operations["replaceTask"];
+        post?: never;
+        /** Tombstone an idle task without removing run or audit history */
+        delete: operations["deleteTask"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Actual runs of a task, including historical runs after deletion */
+        get: operations["listTaskRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Append-only task audit history, retained after deletion */
+        get: operations["getTaskHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/conversations": {
         parameters: {
             query?: never;
@@ -600,7 +751,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List conversations */
+        /**
+         * List conversations with organization state
+         * @description Returns the owner's conversations with pinned/archived flags, the agent partner, unread agent message count and last_read_at. q filters by title or agent name (case-insensitive substring); archived conversations are included.
+         */
         get: operations["listConversations"];
         put?: never;
         /** Create a direct message with an agent */
@@ -609,6 +763,28 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Pin, archive or mark a conversation read
+         * @description Updates the owner's organization state. Nil fields keep their value. Archiving never cancels a run nor deletes history. read=true sets last_read_at to now, clearing the unread counter.
+         */
+        patch: operations["organizeConversation"];
         trace?: never;
     };
     "/v1/conversations/{id}/messages": {
@@ -840,6 +1016,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List proposed and approved skills
+         * @description Skills proposed by an agent or the person and approved before use (issue #124). Only active skills are eligible for runs. Imported Claude Code/Codex skills stay under /v1/skill-imports.
+         */
+        get: operations["listSkills"];
+        put?: never;
+        /**
+         * Propose a skill
+         * @description Creates a proposed skill (source agent or user). Identical content is deduplicated and returns 200 with the existing skill. Content carrying secrets or instruction-override attempts is refused with 400.
+         */
+        post: operations["proposeSkill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/skills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Read one skill */
+        get: operations["getSkill"];
+        put?: never;
+        post?: never;
+        /** Delete a skill (logical) */
+        delete: operations["deleteSkill"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit or review a skill
+         * @description Every change of text or status bumps the version, and edits re-run the safety checks. Every PATCH requires the positive integer version originally read by the client. A missing or invalid version answers 400; a different version answers 409 and changes nothing. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
+         */
+        patch: operations["reviewSkill"];
+        trace?: never;
+    };
+    "/v1/templates/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export agents as a portable template
+         * @description Builds a versioned JSON manifest from the owner's agents (all, or agent_id). Only allowlisted fields are exported: no credentials, history, memory, ids, paths, grants or tokens.
+         */
+        get: operations["exportTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/templates/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a template import without writing
+         * @description Reports what would be created or skipped. The detail of an agent names the provider account chosen when the owner has more than one of that kind, and any approval level that is not imported.
+         */
+        post: operations["previewTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/templates/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a template (requires confirm=true)
+         * @description Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true and the digest of the preview: if the plan or the chosen provider accounts changed since then, answers 409 and writes nothing. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts.
+         */
+        post: operations["importTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/memories": {
         parameters: {
             query?: never;
@@ -967,6 +1251,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/privacy/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the owner's data
+         * @description Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values), skills with their text, and authorized projects and worktrees (paths only, never their files). Stored credentials are left out, but messages, memories, instructions, prompts, task descriptions and skills are exported verbatim and may carry secrets the owner pasted. Older v1 documents may omit skills, projects, worktrees and their counts; absence means not exported, not zero records. The current server emits all three collections and their counts. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved.
+         */
+        get: operations["exportPrivacy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * First-use availability report
+         * @description Reports what the node has (providers, vault items, connectors, agents) as availability and counts only; never secrets, prompts, results or raw paths. Requires read scope.
+         */
+        get: operations["getDiscovery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/license": {
         parameters: {
             query?: never;
@@ -1001,6 +1325,180 @@ export interface paths {
         get: operations["getUsage"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List authorized projects */
+        get: operations["listADEProjects"];
+        put?: never;
+        /** Authorize a repository directory as a project */
+        post: operations["createADEProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/projects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Get one project */
+        get: operations["getADEProject"];
+        put?: never;
+        post?: never;
+        /** Remove a project with no active worktrees */
+        delete: operations["deleteADEProject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List worktrees, optionally of one task */
+        get: operations["listADEWorktrees"];
+        put?: never;
+        /** Create an isolated branch and checkout for a task */
+        post: operations["createADEWorktree"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Working tree changes of a worktree */
+        get: operations["diffADEWorktree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge the worktree branch into the project default branch after a clean SDK merge preview
+         * @description Refuses with 409 when the project checkout is not on its default branch (it is never switched), when the worktree has uncommitted changes or is on another branch, and on conflicts. The checkout is removed after the merge and the worktree becomes discarded. If files ignored by Git remain in it, nothing is deleted and the worktree stays active.
+         */
+        post: operations["mergeADEWorktree"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** List files of an active worktree, bounded */
+        get: operations["listADEFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Read one worktree file (base64), bounded to 1 MiB */
+        get: operations["readADEFile"];
+        /** Write one worktree file; expected guards concurrent edits */
+        put: operations["writeADEFile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/file-diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Unified diff of one worktree path versus HEAD */
+        get: operations["diffADEFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard a clean worktree; requires confirm=true, keeps the branch */
+        post: operations["discardADEWorktree"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1042,6 +1540,15 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        ConnectorSummary: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            transport: "stdio" | "http";
+        };
+        ConnectorCatalogProbe: {
+            tool_count: number;
+        };
         ConnectorTool: {
             name: string;
             description: string;
@@ -1082,7 +1589,7 @@ export interface components {
         };
         ProviderAccountInput: {
             /** @enum {string} */
-            kind: "codex" | "anthropic";
+            kind: "codex" | "claude" | "anthropic";
             /** @description The default label is the account that migrated agents use. */
             label: string;
         };
@@ -1094,7 +1601,7 @@ export interface components {
         ProviderAccount: {
             id: string;
             /** @enum {string} */
-            kind: "codex" | "anthropic";
+            kind: "codex" | "claude" | "anthropic";
             label: string;
             /** @description kind/label. The gateway name for usage and the value of a chain entry's account in responses. */
             key: string;
@@ -1270,6 +1777,67 @@ export interface components {
             /** @enum {string} */
             result: "created" | "unchanged" | "replaced";
         };
+        /**
+         * @description Editorial state, independent of the status of any individual run.
+         * @enum {string}
+         */
+        TaskState: "open" | "done" | "cancelled";
+        TaskCreate: {
+            /** @description Trimmed title; the daemon enforces a 200-byte UTF-8 bound. */
+            title: string;
+            /** @description Optional text, bounded to 64 KiB of UTF-8. */
+            description?: string;
+            /** @description Optional owned assignee; empty means unassigned. */
+            agent_id?: string;
+            /** @description Optional owned provenance reference; not an authorship attestation. */
+            source_run_id?: string;
+        };
+        TaskReplace: {
+            title: string;
+            description?: string;
+            /** @description Empty clears the assignee when no run is active. */
+            agent_id?: string;
+            state: components["schemas"]["TaskState"];
+            /** @description Expected editorial revision, never a JavaScript number. */
+            revision: string;
+        };
+        Task: {
+            id: string;
+            title: string;
+            description: string;
+            agent_id?: string;
+            /** @enum {string} */
+            origin: "manual" | "run_reference";
+            source_run_id?: string;
+            /** @description Agent of the referenced run, not proof of submitted text authorship. */
+            source_agent_id?: string;
+            state: components["schemas"]["TaskState"];
+            revision: string;
+            latest_run_id?: string;
+            /** @enum {string} */
+            latest_run_status?: "queued" | "running" | "waiting_approval" | "done" | "failed" | "stopped";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        TaskHistoryEntry: {
+            id: string;
+            /** Format: date-time */
+            at: string;
+            actor_kind: string;
+            actor_id: string;
+            action: string;
+            facts: {
+                revision?: string;
+                state?: components["schemas"]["TaskState"];
+                agent_id?: string;
+                /** @enum {string} */
+                origin?: "manual" | "run_reference";
+                source_run_id?: string;
+                run_id?: string;
+            };
+        };
         Conversation: {
             id: string;
             /** @enum {string} */
@@ -1277,6 +1845,18 @@ export interface components {
             title: string;
             /** Format: date-time */
             created_at: string;
+            agent_id?: string;
+            agent_name?: string;
+            pinned?: boolean;
+            archived?: boolean;
+            unread?: number;
+            /** Format: date-time */
+            last_read_at?: string;
+        };
+        ConversationOrganization: {
+            pinned?: boolean;
+            archived?: boolean;
+            read?: boolean;
         };
         Message: {
             id: string;
@@ -1293,6 +1873,8 @@ export interface components {
             agent_id: string;
             conversation_id: string;
             source_message_id: string;
+            /** @description Durable task association, preserved across retry and steer. */
+            task_id?: string;
             /** @enum {string} */
             trigger: "message" | "routine" | "task";
             /** @enum {string} */
@@ -1439,6 +2021,204 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        Skill: {
+            id: string;
+            /** @enum {string} */
+            scope: "account" | "agent";
+            scope_id?: string;
+            name: string;
+            description: string;
+            body_md: string;
+            /** @enum {string} */
+            source: "user" | "agent" | "import";
+            /** @enum {string} */
+            status: "proposed" | "active" | "inactive" | "rejected" | "expired";
+            version: number;
+            /** Format: date-time */
+            approved_at?: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SkillInput: {
+            /** @enum {string} */
+            scope?: "account" | "agent";
+            scope_id?: string;
+            name: string;
+            description?: string;
+            body_md: string;
+            /** @enum {string} */
+            source?: "user" | "agent" | "import";
+        };
+        SkillPatch: {
+            name?: string;
+            description?: string;
+            body_md?: string;
+            /** @enum {string} */
+            action?: "approve" | "reject" | "deactivate";
+            /** @description Version originally read by the client. Required for edits and status changes. */
+            version: number;
+        };
+        AgentDraft: {
+            name: string;
+            role: string;
+            instructions: string;
+            token_limit_month: number;
+            /** @enum {string} */
+            approval_level: "always" | "sensitive";
+            /** @enum {string} */
+            run_on: "pc" | "vps" | "auto";
+            suggested_model?: string;
+            available_kinds?: string[];
+            needs?: string[];
+            notes?: string[];
+            complete: boolean;
+        };
+        TemplateManifest: {
+            schema_version: number;
+            id?: string;
+            title?: string;
+            description?: string;
+            skills?: components["schemas"]["TemplateSkill"][];
+            agents: components["schemas"]["TemplateAgent"][];
+        };
+        TemplateSkill: {
+            /** @description Identifies the skill inside the manifest when two share a name. Agents reference a skill by ref or, without one, by name. */
+            ref?: string;
+            name: string;
+            description?: string;
+            body_md: string;
+        };
+        TemplateAgent: {
+            name: string;
+            role?: string;
+            instructions: string;
+            models: components["schemas"]["TemplateModel"][];
+            /** @enum {string} */
+            reasoning_effort?: "low" | "medium" | "high" | "max";
+            /** @enum {string} */
+            run_on?: "pc" | "vps" | "auto";
+            token_limit_month: number;
+            /** @enum {string} */
+            approval_level?: "always" | "sensitive" | "trusted";
+            skills?: string[];
+            routines?: components["schemas"]["TemplateRoutine"][];
+        };
+        TemplateModel: {
+            provider_kind: string;
+            model: string;
+        };
+        TemplateRoutine: {
+            name: string;
+            prompt: string;
+            /** @enum {string} */
+            trigger_kind: "cron" | "interval";
+            schedule: string;
+            /** @enum {string} */
+            run_on?: "pc" | "vps" | "auto";
+            quiet_start?: number;
+            quiet_end?: number;
+            max_retries?: number;
+            /** @enum {string} */
+            notify_on?: "always" | "news" | "failure";
+        };
+        ADEProject: {
+            id: string;
+            name: string;
+            repo_path: string;
+            default_base: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ADEProjectInput: {
+            name: string;
+            repo_path: string;
+            default_base?: string;
+        };
+        ADEWorktree: {
+            id: string;
+            project_id: string;
+            task_id: string;
+            branch: string;
+            path: string;
+            base_commit: string;
+            /** @enum {string} */
+            state: "active" | "discarded";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ADEWorktreeInput: {
+            project_id: string;
+            task_id?: string;
+            name: string;
+            base?: string;
+        };
+        ADEWorktreeDiscardInput: {
+            confirm: boolean;
+        };
+        ADETreeEntry: {
+            path: string;
+            dir: boolean;
+            /** Format: int64 */
+            size?: number;
+        };
+        ADEFile: {
+            path: string;
+            /** @description base64 */
+            content: string;
+        };
+        ADEFileWrite: {
+            path: string;
+            /** @description base64 of the content the editor loaded, empty when the file was empty. Omit it only to create a file; an existing file then answers 409. */
+            expected?: string;
+            /** @description base64 */
+            content: string;
+        };
+        ADEFileDiff: {
+            path: string;
+            diff: string;
+        };
+        ADEChange: {
+            path: string;
+            index?: string;
+            worktree?: string;
+            original_path?: string;
+        };
+        ADEWorktreeDiff: {
+            worktree_id: string;
+            changes: components["schemas"]["ADEChange"][];
+        };
+        TemplatePlanItem: {
+            name: string;
+            /** @enum {string} */
+            action: "create" | "skip";
+            detail?: string;
+        };
+        TemplatePlan: {
+            /** @description Identifies the manifest, this plan and the provider accounts it binds. Send it as plan to import. */
+            digest: string;
+            manifest_id?: string;
+            agents: components["schemas"]["TemplatePlanItem"][];
+            routines: components["schemas"]["TemplatePlanItem"][];
+            skills: components["schemas"]["TemplatePlanItem"][];
+        };
+        TemplateResult: {
+            manifest_id?: string;
+            created_agents: number;
+            created_routines: number;
+            created_skills: number;
+            skipped_agents: number;
+            skipped_routines: number;
+            skipped_skills: number;
+            agent_ids?: string[];
         };
         Memory: {
             id: string;
@@ -2020,7 +2800,9 @@ export interface operations {
     createAgent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2030,6 +2812,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Existing agent for the same Idempotency-Key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agent"];
+                };
+            };
             /** @description Created */
             201: {
                 headers: {
@@ -2037,6 +2828,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Agent"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    draftAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    description: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Draft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDraft"];
                 };
             };
             400: components["responses"]["Error"];
@@ -2331,6 +3149,54 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
+    listConnectorSummaries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorSummary"][];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    probeConnectorCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorCatalogProbe"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+        };
+    };
     deleteConnector: {
         parameters: {
             query?: never;
@@ -2426,9 +3292,184 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
-    listConversations: {
+    listTasks: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tasks, newest first, with the latest persisted run status when present */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"][];
+                };
+            };
+        };
+    };
+    createTask: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskCreate"];
+            };
+        };
+        responses: {
+            /** @description Created, or the same existing task for this owner and key */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Task */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    replaceTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskReplace"];
+            };
+        };
+        responses: {
+            /** @description Updated task */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    deleteTask: {
+        parameters: {
+            query: {
+                /** @description Expected positive signed-64-bit editorial revision, encoded as a decimal string. */
+                revision: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted or already tombstoned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listTaskRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Runs in admission order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"][];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getTaskHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mutations and run admissions in durable audit order; no title or description in facts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskHistoryEntry"][];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    listConversations: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2473,6 +3514,34 @@ export interface operations {
             };
         };
     };
+    organizeConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationOrganization"];
+            };
+        };
+        responses: {
+            /** @description Updated conversation view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     listMessages: {
         parameters: {
             query?: never;
@@ -2511,6 +3580,8 @@ export interface operations {
             content: {
                 "application/json": {
                     body: string;
+                    /** @description Optional owned open task. Its association and audit are committed atomically with message/run admission before the existing gateway dispatches. */
+                    task_id?: string;
                 };
             };
         };
@@ -2881,6 +3952,226 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    listSkills: {
+        parameters: {
+            query?: {
+                status?: "proposed" | "active" | "inactive" | "rejected" | "expired";
+                scope?: "account" | "agent";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"][];
+                };
+            };
+        };
+    };
+    proposeSkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillInput"];
+            };
+        };
+        responses: {
+            /** @description An equivalent skill already exists */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getSkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteSkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    reviewSkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    exportTemplate: {
+        parameters: {
+            query?: {
+                agent_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The manifest. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateManifest"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    previewTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateManifest"];
+            };
+        };
+        responses: {
+            /** @description Import plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplatePlan"];
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    importTemplate: {
+        parameters: {
+            query: {
+                /** @description Must be true or 1 to write; any other value is refused with 400. */
+                confirm: string;
+                /** @description The digest returned by the preview the person confirmed. */
+                plan: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateManifest"];
+            };
+        };
+        responses: {
+            /** @description Idempotent import (nothing new) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateResult"];
+                };
+            };
+            /** @description Imported */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateResult"];
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     listMemories: {
         parameters: {
             query?: {
@@ -3099,6 +4390,105 @@ export interface operations {
             400: components["responses"]["Error"];
         };
     };
+    exportPrivacy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The owner export document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        manifest: {
+                            schema_version: number;
+                            owner_id: string;
+                            /** Format: date-time */
+                            generated_at: string;
+                            /** @description True when the document has free text exported verbatim. It may carry secrets the owner pasted; review it before sharing the file. */
+                            unreviewed_free_text: boolean;
+                            /**
+                             * @description Each collection is read on its own; there is no snapshot across collections.
+                             * @enum {string}
+                             */
+                            consistency: "per_collection";
+                            counts: {
+                                agents: number;
+                                memories: number;
+                                conversations: number;
+                                messages: number;
+                                provider_accounts: number;
+                                routines: number;
+                                tasks: number;
+                                devices: number;
+                                vault_items: number;
+                                skills?: number;
+                                projects?: number;
+                                worktrees?: number;
+                            };
+                        };
+                        agents: Record<string, never>[];
+                        memories: Record<string, never>[];
+                        conversations: Record<string, never>[];
+                        provider_accounts: Record<string, never>[];
+                        routines: Record<string, never>[];
+                        tasks: Record<string, never>[];
+                        devices: Record<string, never>[];
+                        vault_items: Record<string, never>[];
+                        skills?: Record<string, never>[];
+                        projects?: Record<string, never>[];
+                        worktrees?: Record<string, never>[];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    getDiscovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Availability and counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        node: {
+                            up: boolean;
+                        };
+                        providers: {
+                            account_count: number;
+                            kinds: string[];
+                        };
+                        vault: {
+                            item_count: number;
+                        };
+                        connectors: {
+                            count: number;
+                            transports: string[];
+                        };
+                        agents: {
+                            count: number;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
     getLicense: {
         parameters: {
             query?: never;
@@ -3141,6 +4531,323 @@ export interface operations {
                     "application/json": components["schemas"]["UsageRow"][];
                 };
             };
+        };
+    };
+    listADEProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEProject"][];
+                };
+            };
+        };
+    };
+    createADEProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ADEProjectInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEProject"];
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getADEProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEProject"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteADEProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listADEWorktrees: {
+        parameters: {
+            query?: {
+                task_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEWorktree"][];
+                };
+            };
+        };
+    };
+    createADEWorktree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ADEWorktreeInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEWorktree"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    diffADEWorktree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEWorktreeDiff"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    mergeADEWorktree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Merged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEWorktree"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listADEFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADETreeEntry"][];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    readADEFile: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEFile"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    writeADEFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ADEFileWrite"];
+            };
+        };
+        responses: {
+            /** @description Written */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    diffADEFile: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEFileDiff"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    discardADEWorktree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ADEWorktreeDiscardInput"];
+            };
+        };
+        responses: {
+            /** @description Discarded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
 }

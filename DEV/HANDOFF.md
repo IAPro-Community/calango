@@ -1,8 +1,20 @@
 # Handoff
 
-- Updated: 2026-11-25.
+- Updated: 2026-12-20. O bloco corrente abaixo prevalece sobre os registros históricos restantes.
 
-## Confirmed state
+## Ralph Linux — retomada corrente
+
+- Ambos os clones usam `integration/overnight-linux`. Par final publicado: Calango `873e923` (`a49c01e` docs, `e4dd912` escalada SIGKILL, `6ad7414` sweep pós-exit, `9578ac4` guard de chave, `873e923` chave descartável na CI) e SDK `acdcf59`; pin remoto `v0.0.0-20261220044606-acdcf596f235`. Gate integral `run-FK2m69mk` 14/14, E2E32/32 + duas frias32/32, schema20 nativo4/4, CI e scan verdes.
+- Inventário atual **119 itens** (94 issues+8 PRs Calango;13 issues+4 PRs SDK), classificação individual em `overnight/STATUS.md`. Mantenedores fecharam7 issues concorrentemente; PR333 (outro ator) e PR332 desta missão estão OPEN.
+- Instaladores finalizados em `../.overnight/entrega/873e923.../`: deb `10a5f9ff…4c68`, AppImage `1c4c6265…8ee9`. São **builds de desenvolvimento** (`CALANGO_ALLOW_DEV_PACKAGE=1`, sem chave embutida); os alvos de pacote já recusam distribuir sem chave; não usar como artefato pago. PR332 e PR44 aguardam promoção humana (GOAL proíbe integrar PR no GitHub).
+- Licença PR310: dois commits de Kyoto portados, sem mudar a branch original ou configurar chave real/release.14/14 no daemon/payload real, configuração privada sem merge indevido; Docker minimal/maestro/development0 também sob umask077 após corrigir somente o modo das licenças sintéticas. Fixture nunca substitui daemon normal, inclusive sob interrupção; falhas anteriores preservadas.
+- Backend Tasks tem revisão independente APPROVE; estado editorial não equivale a conclusão do run e run_reference não atesta autoria de texto livre. Não existe Board visual novo aprovado, nem ativação de Remote/Nexus.
+- Gate integral limpo, E2Es sem retries, pacotes/checksums e publicação desta rodada estão concluídos conforme os três primeiros bullets. Próximo passo é exclusivamente humano: revisar e promover PR332/PR44, e homologar o `.deb` na sessão Linux real. Não usar os pacotes f4f16e6 como se contivessem o source atual.
+- Evidências e estado durável: `../.overnight/ralph-sdk36-95an6bil/`, `../.overnight/checkpoint.md` e `../.omx/state/pendencias-linux/ralph-progress.json`. Dois agentes readonly já utilizados; líder mantém PRs/integração/revisão final. OpenCode retornou429 duas vezes, sem opinião nem fallback pago.
+- Não repetir a exceção de main321, já consumida/restaurada; não promover SDKmain, criar release, instalar no host, usar conta paga/pessoal ou contornar sandbox. Hardware, providers autorizados, jurídico e piloto humano têm critérios separados.
+
+
+## Histórico anterior à rodada Linux
 
 - Go 1.27.4 installed in `~/.local/opt/go` (link at `~/.local/bin/go`). Project minimum is Go 1.23.
 - Phase 0: configuration and CI for six builds implemented. `go test`, `go test -race`, `go vet`, `gofmt`, six cross builds and a local health check passed (details in `DEV/VERIFY.md`).

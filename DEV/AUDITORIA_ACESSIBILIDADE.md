@@ -85,6 +85,30 @@ O desktop só tem tema escuro. No claro, `moss` (3,81:1) e `tangerine` (2,08:1) 
 
 São verificações estáticas e não substituem o teste no app.
 
+## Alto contraste e zoom de 200% no desktop (emulação em Linux)
+
+Teste: `apps/desktop/e2e/a11y-display.spec.ts`, em `npm run desktop:e2e`, nas 11 telas do menu, com daemon real e perfil temporário.
+
+| Verificação | Como |
+|---|---|
+| Alto contraste | `page.emulateMedia({ forcedColors: 'active' })` no Chromium do Electron. O teste confirma que `(forced-colors: active)` é falso antes e verdadeiro depois, e guarda uma captura de cada tela |
+| Foco | Tab a partir do primeiro item do menu até voltar a ele (uma volta completa; se passar de 80 controles sem fechar a volta, o teste falha): todo controle recebe contorno visível (mínimo de 2 px, cor diferente do fundo). Campos de data são exceção: o Chromium desenha o foco no subcampo, não no `input` |
+| Item ativo do menu | Sem olhar cor, ele difere dos outros em peso da fonte, borda ou sublinhado, e `aria-current="page"` está em um item só |
+| Zoom | `webContents.setZoomFactor(2)` com a janela em 1440 × 900. O teste confirma que o fator foi aplicado e que a largura da página em pixels CSS caiu para a metade |
+| Rolagem horizontal | `scrollWidth` da página não passa de `clientWidth` |
+| Teclado a 200% | Todo controle visível e habilitado é alcançado por Tab, fica dentro da janela e não fica coberto por outro elemento ao receber foco (em grupo de rádios, Tab para no marcado) |
+| O teste acusa defeito? | Um terceiro teste injeta CSS que tira o contorno, iguala o item ativo aos outros e alarga a página, e espera os três achados |
+
+Resultado em 18/12/2026, develop `ea97d78`:
+
+| # | Tela | Achado | Critério | Severidade | Situação |
+|---|---|---|---|---|---|
+| D16 | Todas, em alto contraste | O item ativo do menu perde o fundo verde e o quadrado de cor (o sistema troca as cores de fundo). Sobram o negrito e uma borda de tom um pouco diferente da dos outros itens | 1.4.1, 1.4.11 | Baixa | Aberto. O negrito cumpre "sem depender só de cor", mas é uma pista fraca. Sugestão: no `NavItem`, `forced-colors:border-2` no item ativo. Fica para depois do #282, que altera `nav-item.tsx` e `theme.css` |
+| — | Todas, a 200% | Nenhum: sem rolagem horizontal da página, todos os controles alcançados por Tab, visíveis e sem cobertura, foco com contorno de pelo menos 2 px | 1.4.4, 1.4.10, 2.4.7, 2.4.11 | Sem achado | Registrado no teste |
+| — | Todas, em alto contraste | Nenhum: todo controle tem contorno de foco visível (pelo menos 2 px, cor do sistema) | 2.4.7, 2.4.11 | Sem achado | Registrado no teste |
+
+Limites: é emulação do Chromium em Linux, não o modo de alto contraste do Windows nem o Narrador ou o NVDA; o zoom do Electron é o fator de página, não a escala do sistema operacional. O teste no Windows real, com pessoa, segue pendente, assim como leitor de tela e celular.
+
 ## Como repetir
 
 1. `npm ci` e `npm run desktop:build`.

@@ -70,6 +70,41 @@ describe('ApprovalsScreen', () => {
     expect(await screen.findByText(new RegExp(t('webApprovalOutcomeCompleted')))).toBeInTheDocument();
   });
 
+  it('mostra decisões recentes de qualquer estado antes de limitar o histórico a vinte recibos', async () => {
+    const older = Array.from({ length: 20 }, (_, index) => ({
+      ...approval,
+      id: `older-${index}`,
+      action: `anterior-${index}`,
+      status: 'approved' as const,
+      decided_at: `2026-11-29T10:${String(index).padStart(2, '0')}:00Z`,
+    }));
+    const denied = {
+      ...approval,
+      id: 'denied',
+      action: 'negativa recente',
+      status: 'denied' as const,
+      outcome: 'not_run' as const,
+      decided_at: '2026-11-30T11:00:00Z',
+    };
+    const expired = {
+      ...denied,
+      id: 'expired',
+      action: 'expiração recente',
+      status: 'expired' as const,
+      decided_at: '2026-11-30T12:00:00Z',
+    };
+    const api = createFakeApi({ approvals: [...older, denied, expired] });
+    await primeSession(api);
+    renderWithProviders(<ApprovalsScreen />);
+
+    const items = await screen.findAllByRole('listitem');
+    expect(items).toHaveLength(20);
+    expect(items[0]).toHaveTextContent('expiração recente');
+    expect(items[1]).toHaveTextContent('negativa recente');
+    expect(items[2]).toHaveTextContent('anterior-19');
+    expect(screen.queryByText('anterior-0')).not.toBeInTheDocument();
+  });
+
   it('distingue decisão sem recibo de execução concluída', async () => {
     const withoutReceipt = {
       ...approval,

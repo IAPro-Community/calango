@@ -21,7 +21,8 @@ Dentro dela:
 |---|---|
 | `calango.db` | banco SQLite: agentes, conversas e mensagens, execuções, rotinas, memórias, aprovações, uso, dispositivos, auditoria e o cofre (criptografado) |
 | `accounts/` | uma pasta `CODEX_HOME` para cada conta Codex extra, com o login dela |
-| `maestro/` | versões instaladas do Maestro e o login do Codex de cada uma |
+| `maestro/` | versões instaladas do Maestro (`versions/<versão>`) e o perfil de login do Codex do Maestro (`.codex`), um só para todas as versões |
+| `skills/` | índice e cópias das skills que você importou |
 | `workspace/` | pasta de trabalho dos agentes |
 
 A pasta é criada só para o seu usuário. O conteúdo é privado: conversas, memórias e arquivos de trabalho.
@@ -52,7 +53,7 @@ Outros pontos:
 
 ## Quem acessa o nó
 
-- O processo `calango` do desktop escuta só em `127.0.0.1`. A API aceita o token local ou um token de dispositivo pareado, e o navegador só é aceito com a origem do próprio app.
+- O processo `calango` do desktop escuta só em `127.0.0.1`. A API aceita o token local ou um token de dispositivo pareado, e o navegador só é aceito com a origem do próprio app. O cliente Web, quando compilado e ligado, é servido pelo próprio daemon em `/web/`, na mesma origem: depois do pareamento a sessão vive num cookie `HttpOnly`, e ela termina quando o nó reinicia, após 2 horas sem uso ou 12 horas no total.
 - Cada dispositivo pareado tem escopo próprio e pode ser revogado ([Pareamento](pareamento.md)).
 - Num VPS, o acesso de fora deve passar por TLS ([Calango no VPS](vps.md)).
 
@@ -60,6 +61,10 @@ Outros pontos:
 
 - **Memórias:** apagar uma memória a tira do uso na hora. A remoção física acontece 30 dias depois, numa limpeza diária.
 - **Auditoria:** ações importantes (aprovações, troca de versão do Maestro, entre outras) ficam numa cadeia de registros encadeados por hash. A tela **Auditoria** verifica a cadeia e exporta em JSONL ou CSV.
+- **Exportar seus dados:** `GET /v1/privacy/export` devolve um JSON com agentes, memórias, conversas, rotinas, tarefas, skills, projetos autorizados, dispositivos e os nomes dos itens do cofre. Chaves e tokens guardados no cofre não saem.
+  - **Revise o arquivo antes de compartilhar.** Mensagens, memórias, instruções e prompts saem como foram escritos. Se você colou uma senha numa conversa, ela está no arquivo.
+  - Exportações v1 antigas podem não conter as coleções de skills, projetos e worktrees nem seus totais. A ausência significa que o documento não exportou esses dados, não que existam zero registros.
+  - O documento inteiro é montado em memória. Cada coleção é lida separadamente: qualquer escrita durante a exportação pode aparecer em uma parte do arquivo e não em outra.
 - **Apagar tudo:**
   1. feche o app e confirme que o processo `calango` terminou;
   2. apague a pasta de dados;
