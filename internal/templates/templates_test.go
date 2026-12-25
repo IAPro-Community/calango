@@ -295,3 +295,121 @@ func TestConflictRollsBackTheWholeImport(t *testing.T) {
 		t.Fatalf("conflict wrote agents: %d", len(list))
 	}
 }
+
+func (f *fixture) agent(owner, name string) string {
+	f.t.Helper()
+	svc, err := agents.NewService(f.st, func() time.Time { return f.now }, core.NewID)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	v, err := svc.Create(context.Background(), owner, core.Agent{
+		Name: name, Instructions: "Instruções de " + name + ".", TokenLimitMonth: 5000,
+		Providers: []core.ProviderRef{{AccountID: f.account[owner], Model: "gpt-5"}},
+	})
+	if err != nil {
+		f.t.Fatalf("create agent %s: %v", name, err)
+	}
+	return v.ID
+}
+
+func (f *fixture) skill(owner, agentID, name, body string) {
+	f.t.Helper()
+	in := skills.ProposeInput{Name: name, BodyMD: body, Source: core.SkillSourceUser}
+	if agentID != "" {
+		in.Scope, in.AgentID = core.SkillScopeAgent, agentID
+	}
+	if _, created, err := f.skillS.Propose(context.Background(), owner, in); err != nil || !created {
+		f.t.Fatalf("propose %s: created=%v err=%v", name, created, err)
+	}
+}
+
+// Dois agentes com skills de mesmo nome e conteúdo distinto, mais uma skill da conta:
+// a ida e volta mantém cada corpo com o seu dono, e repetir a importação não duplica.
+func TestRoundTripKeepsHomonymousSkillsWithTheirAgents(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	const bodyA, bodyB, bodyAll = "Revise os testes de unidade.", "Revise a documentação do projeto.", "Resuma o dia em três linhas."
+	f.skill("owner-a", f.agent("owner-a", "Ana"), "Revisar", bodyA)
+	f.skill("owner-a", f.agent("owner-a", "Bia"), "Revisar", bodyB)
+	f.skill("owner-a", "", "Resumir", bodyAll)
+
+	m, err := f.svc.Export(ctx, "owner-a", "")
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("exported manifest invalid: %v", err)
+	}
+	for round := range 2 {
+		if _, err := f.svc.Import(ctx, "owner-b", m); err != nil {
+			t.Fatalf("import %d: %v", round, err)
+		}
+		names := map[string]string{"": ""}
+		ags, err := f.st.ListAgents(ctx, "owner-b")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range ags {
+			names[a.ID] = a.Name
+		}
+		list, err := f.st.ListSkills(ctx, "owner-b", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, sk := range list {
+			got[names[sk.AgentID]+"/"+sk.Name] = sk.BodyMD
+			if sk.Status != core.SkillInactive {
+				t.Fatalf("imported skill is %s", sk.Status)
+			}
+		}
+		want := map[string]string{"Ana/Revisar": bodyA, "Bia/Revisar": bodyB, "/Resumir": bodyAll}
+		if len(list) != len(want) {
+			t.Fatalf("round %d: %d skills, want %d: %v", round, len(list), len(want), got)
+		}
+		for k, body := range want {
+			if got[k] != body {
+				t.Fatalf("round %d: %s = %q, want %q", round, k, got[k], body)
+			}
+		}
+	}
+}
+
+// Um template é conteúdo de terceiros: não concede modo de confiança a um agente.
+func TestImportNeverGrantsTrustedApproval(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	m := validManifest()
+	m.Agents[0].ApprovalLevel = string(core.ApprovalTrusted)
+	plan, err := f.svc.Preview(ctx, "owner-b", m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plan.Agents[0].Detail, "trusted") {
+		t.Fatalf("preview does not declare the downgrade: %+v", plan.Agents[0])
+	}
+	for round := range 2 {
+		if _, err := f.svc.Import(ctx, "owner-b", m); err != nil {
+			t.Fatalf("import %d: %v", round, err)
+		}
+	}
+	list, err := f.st.ListAgents(ctx, "owner-b")
+	if err != nil || len(list) != 1 || list[0].ApprovalLevel != core.ApprovalSensitive {
+		t.Fatalf("agents = %+v err=%v", list, err)
+	}
+}
+
+func TestPreviewDeclaresTheAccountChosenAmongSeveral(t *testing.T) {
+	f := newFixture(t)
+	second := core.ProviderAccount{ID: mustID(t, f.now), OwnerID: "owner-b", Kind: "codex", Label: "trabalho", CreatedAt: f.now, UpdatedAt: f.now}
+	if err := f.st.InsertProviderAccount(context.Background(), second); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := f.svc.Preview(context.Background(), "owner-b", validManifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := plan.Agents[0].Detail; !strings.Contains(d, "1 of 2 codex accounts") {
+		t.Fatalf("preview hides the account choice: %q", d)
+	}
+}

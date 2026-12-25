@@ -98,7 +98,17 @@ func (s *Service) CreateIdempotent(ctx context.Context, ownerID string, in core.
 	in.CreationKey = key
 	v, err := s.Create(ctx, ownerID, in)
 	if err != nil {
-		return View{}, false, err
+		if errors.Is(err, core.ErrInvalidInput) {
+			return View{}, false, err
+		}
+		// A concurrent call with the same key may have won: the unique index refused this
+		// insert, so the caller gets the agent the other call created.
+		existing, lookupErr := s.repo.GetAgentByCreationKey(ctx, ownerID, key)
+		if lookupErr != nil {
+			return View{}, false, err
+		}
+		v, err := s.view(ctx, existing)
+		return v, false, err
 	}
 	return v, true, nil
 }

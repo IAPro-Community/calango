@@ -154,13 +154,18 @@ func (s *ProposalService) Get(ctx context.Context, ownerID, id string) (core.Ski
 }
 
 // Review edits and/or transitions a skill. Editing bumps the version; approving
-// requires the edited content to pass the same safety checks as a proposal.
+// requires the edited content to pass the same safety checks as a proposal. An
+// approval covers only the text that was reviewed: changing an active skill without
+// approving it again sends it back to proposed. A proposal past its expiry can no
+// longer be edited or approved, even before the expiry sweep marks it.
 func (s *ProposalService) Review(ctx context.Context, ownerID, id string, in ReviewInput) (core.Skill, error) {
 	sk, err := s.repo.GetSkill(ctx, ownerID, id)
 	if err != nil {
 		return core.Skill{}, err
 	}
 	now := s.now().UTC()
+	before := sk
+	overdue := sk.Status == core.SkillProposed && sk.ExpiresAt != nil && !now.Before(*sk.ExpiresAt)
 	changed := false
 	if in.Name != nil {
 		sk.Name = *in.Name
@@ -175,7 +180,7 @@ func (s *ProposalService) Review(ctx context.Context, ownerID, id string, in Rev
 		changed = true
 	}
 	if changed {
-		if sk.Status == core.SkillRejected || sk.Status == core.SkillExpired {
+		if sk.Status == core.SkillRejected || sk.Status == core.SkillExpired || overdue {
 			return core.Skill{}, fmt.Errorf("%w: rejected or expired skills cannot be edited", core.ErrConflict)
 		}
 		sk.Normalize()
@@ -195,13 +200,21 @@ func (s *ProposalService) Review(ctx context.Context, ownerID, id string, in Rev
 			sk.ContentHash = hash
 			sk.Version++
 		}
+		if sk.Name != before.Name || sk.Description != before.Description || sk.BodyMD != before.BodyMD {
+			sk.ApprovedAt = nil
+			if sk.Status == core.SkillActive {
+				expires := now.Add(s.proposalTTL)
+				sk.Status = core.SkillProposed
+				sk.ExpiresAt = &expires
+			}
+		}
 		sk.UpdatedAt = now
 	}
 
 	switch in.Action {
 	case "":
 	case "approve":
-		if sk.Status == core.SkillExpired || sk.Status == core.SkillRejected {
+		if sk.Status == core.SkillExpired || sk.Status == core.SkillRejected || overdue {
 			return core.Skill{}, fmt.Errorf("%w: expired or rejected skills cannot be approved", core.ErrConflict)
 		}
 		sk.Status = core.SkillActive
@@ -223,8 +236,6 @@ func (s *ProposalService) Review(ctx context.Context, ownerID, id string, in Rev
 	if err := s.repo.UpdateSkill(ctx, sk); err != nil {
 		return core.Skill{}, err
 	}
-	// The content hash is recomputed on edit, so a skill with no content change
-	// keeps ApprovedAt; editing an approved skill does not silently re-approve new text.
 	switch in.Action {
 	case "approve":
 		s.record(ctx, "skill.approved", sk, nil)

@@ -85,17 +85,27 @@ export function ConversationsScreen() {
   async function organize(conversationId: string, patch: { pinned?: boolean; archived?: boolean; read?: boolean }) {
     setOrganizeError(null);
     try {
-      // Atualiza a lista a partir da resposta do daemon sem esperar outro GET:
-      // o estado de organização é durável por owner no servidor.
+      // Atualiza a lista a partir da resposta do daemon sem esperar outro GET. Só os
+      // campos deste pedido são aplicados: uma resposta atrasada não desfaz outra mudança.
       const updated = await client.organizeConversation(conversationId, patch);
-      if (data !== null) {
-        setData({
-          ...data,
-          conversations: data.conversations.map((item) => (item.id === conversationId ? updated : item)),
-        });
-      }
+      const applied: Partial<Conversation> = {
+        ...(patch.pinned === undefined ? {} : { pinned: updated.pinned }),
+        ...(patch.archived === undefined ? {} : { archived: updated.archived }),
+        ...(patch.read === undefined ? {} : { unread: updated.unread, last_read_at: updated.last_read_at }),
+      };
+      setData(
+        (current) =>
+          current && {
+            ...current,
+            conversations: current.conversations.map((item) =>
+              item.id === conversationId ? { ...item, ...applied } : item,
+            ),
+          },
+      );
+      // Descarta uma leitura iniciada antes desta gravação, que traria o estado antigo.
+      refresh();
     } catch (err) {
-      setOrganizeError(err instanceof Error ? err.message : String(err));
+      setOrganizeError(t(errorKey(err)));
     }
   }
 

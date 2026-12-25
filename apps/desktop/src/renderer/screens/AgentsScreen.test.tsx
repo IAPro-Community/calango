@@ -268,3 +268,40 @@ describe('AgentsScreen rascunho por descrição (#123)', () => {
     );
   });
 });
+
+describe('AgentsScreen chave de criação (#123)', () => {
+  it('mantém a chave ao repetir a mesma criação e usa outra na criação seguinte', async () => {
+    const user = userEvent.setup();
+    const keys: (string | undefined)[] = [];
+    const names: string[] = [];
+    const client = fakeClient({
+      listAgents: async () => [],
+      listProviderAccounts: async () => [anAccount()],
+      listProviderModels: async () => [{ id: 'gpt-fake', label: 'GPT Fake' }],
+      createAgent: async (input, key) => {
+        keys.push(key);
+        names.push(input.name);
+        // A primeira resposta se perde: o daemon pode ter gravado o agente.
+        if (keys.length === 1) throw new Error('offline');
+        return anAgent({ name: input.name });
+      },
+    });
+    render(<AgentsScreen client={client} t={t} />);
+    const name = await screen.findByLabelText(t('agentName'));
+    const create = screen.getByRole('button', { name: t('agentCreate') });
+    await user.type(name, 'Bia');
+    await waitFor(() => expect(create).toBeEnabled());
+    await user.click(create);
+    expect(await screen.findByText('offline')).toBeInTheDocument();
+    await user.click(create);
+    await waitFor(() => expect(name).toHaveValue(''));
+    await user.type(name, 'Caio');
+    await user.click(create);
+    await waitFor(() => expect(keys).toHaveLength(3));
+
+    expect(names).toEqual(['Bia', 'Bia', 'Caio']);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+});
