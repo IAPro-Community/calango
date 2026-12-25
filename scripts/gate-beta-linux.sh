@@ -46,6 +46,13 @@ ask() { # item, instrução
 }
 wait_for() { read -r -p "$1 Pressione Enter ao terminar. " _ || true; }
 installed() { dpkg-query -W -f='${Status} ${Version}' calango-desktop 2>/dev/null; }
+# Builds diferentes têm a mesma versão; o que identifica o pacote instalado é a lista de md5.
+same_build() {
+  local want
+  want="$(dpkg-deb -I "$deb" md5sums 2>/dev/null)" && [ -n "$want" ] &&
+    [[ "$(installed)" = "install ok installed "* ]] &&
+    [ "$(dpkg-query --control-show calango-desktop md5sums 2>/dev/null)" = "$want" ]
+}
 
 stop() { # motivo
   line ""
@@ -111,15 +118,15 @@ result "Origem do artefato" "${origin%%|*}" "${origin#*|}"
 case "$os" in Pop!_OS*) result "Pop!_OS real" PASSOU "$os" ;; *) result "Pop!_OS real" PENDENTE "sistema atual: $os" ;; esac
 
 existed=no
-[ -f "$data" ] && existed=yes
+[ -f "$data" ] && [ -n "$(installed)" ] && ! same_build && existed=yes
 printf '\nInstale ou atualize em outro terminal:\n  sudo apt install "%s"\n' "$deb"
 wait_for ""
-auto "Versão do artefato instalada" test "$(installed)" = "install ok installed $version"
+auto "Pacote do artefato instalado" same_build
 auto "Entrada de menu instalada" test -f /usr/share/applications/calango-desktop.desktop
 if [ "$existed" = yes ]; then
   ask "Atualizar por cima sem perder dados" "Abra o app: agentes, conversas e rotinas de antes continuam lá?"
 else
-  result "Atualizar por cima sem perder dados" PENDENTE "não havia versão anterior; rode de novo com um pacote mais novo"
+  result "Atualizar por cima sem perder dados" PENDENTE "não havia outra build instalada com dados; rode de novo com um pacote mais novo"
 fi
 ask "Abrir pelo menu" "Abra Calango Desktop pelo menu de aplicativos."
 auto "Daemon responde em 127.0.0.1:7317" curl -fsS --max-time 5 http://127.0.0.1:7317/healthz

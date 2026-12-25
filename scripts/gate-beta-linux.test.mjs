@@ -15,10 +15,11 @@ const skip = process.platform !== 'linux' || !['zip', 'unzip', 'dpkg-deb'].every
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const COMMIT = 'a'.repeat(40);
 const DEB = 'Calango-0.1.0-linux-amd64.deb';
+const BUILD = `${'1'.repeat(32)}  opt/Calango/calango-desktop\n`;
 const APPIMAGE = 'Calango-0.1.0-linux-x86_64.AppImage';
 
 // run monta o artefato, deixa change alterar os arquivos e devolve a saída do roteiro.
-function run(t, { change = () => {}, manifest, github = {}, noGitHub = false, input = '' } = {}) {
+function run(t, { change = () => {}, manifest, github = {}, noGitHub = false, input = '', installed } = {}) {
   const base = mkdtempSync(path.join(tmpdir(), 'gate-beta-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const release = path.join(base, 'zip', 'apps', 'desktop', 'release');
@@ -28,6 +29,7 @@ function run(t, { change = () => {}, manifest, github = {}, noGitHub = false, in
     path.join(base, 'pkg', 'DEBIAN', 'control'),
     'Package: calango-desktop\nVersion: 0.1.0\nArchitecture: amd64\nMaintainer: teste <teste@example.com>\nDescription: teste\n',
   );
+  writeFileSync(path.join(base, 'pkg', 'DEBIAN', 'md5sums'), BUILD);
   execFileSync('dpkg-deb', ['--build', path.join(base, 'pkg'), path.join(release, DEB)], { stdio: 'ignore' });
   writeFileSync(path.join(release, APPIMAGE), 'appimage sintético');
   writeFileSync(path.join(release, 'ORIGEM.txt'), `commit ${COMMIT}\nrun 42\n`);
@@ -54,6 +56,17 @@ function run(t, { change = () => {}, manifest, github = {}, noGitHub = false, in
       : `#!/bin/sh\ncase "$2" in */artifacts) echo '${answer.digest}' ;; *) echo '${answer.run}' ;; esac\n`,
   );
   chmodSync(path.join(bin, 'gh'), 0o755);
+  // installed é o md5sums do pacote que já está no computador; todas as builds são 0.1.0.
+  writeFileSync(path.join(base, 'instalado'), installed ?? '');
+  writeFileSync(
+    path.join(bin, 'dpkg-query'),
+    installed === undefined
+      ? '#!/bin/sh\nexit 1\n'
+      : `#!/bin/sh\ncase "$1" in --control-show) cat '${base}/instalado' ;; *) printf 'install ok installed 0.1.0' ;; esac\n`,
+  );
+  chmodSync(path.join(bin, 'dpkg-query'), 0o755);
+  mkdirSync(path.join(base, '.config', 'calango'), { recursive: true });
+  writeFileSync(path.join(base, '.config', 'calango', 'calango.db'), '');
   const report = path.join(base, 'relatorio.md');
   const result = spawnSync('bash', [script, zip, report], {
     input,
@@ -105,4 +118,15 @@ test('origem que o GitHub não confirma interrompe antes da instalação', { ski
   refused(run(t, { noGitHub: true }), /origem não confirmada/);
   refused(run(t, { noGitHub: true, input: 'n\n' }), /origem não confirmada/);
   assert.match(run(t, { noGitHub: true, input: 's\n' }).report, /conferido pela pessoa na página da execução/);
+});
+
+test('outra build com a mesma versão não conta como o pacote instalado', { skip }, (t) => {
+  const other = run(t, { installed: `${'2'.repeat(32)}  opt/Calango/calango-desktop\n` });
+  assert.match(other.report, /\| Pacote do artefato instalado \| FALHOU \|/);
+  const absent = run(t);
+  assert.match(absent.report, /\| Pacote do artefato instalado \| FALHOU \|/);
+  // Já instalado antes de começar: confere, mas não demonstra atualização.
+  const same = run(t, { installed: BUILD });
+  assert.match(same.report, /\| Pacote do artefato instalado \| PASSOU \|/);
+  assert.match(same.report, /\| Atualizar por cima sem perder dados \| PENDENTE \| não havia outra build/);
 });
