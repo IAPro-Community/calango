@@ -30,6 +30,7 @@ import (
 	"calango/internal/skills"
 	"calango/internal/store"
 	"calango/internal/tasks"
+	"calango/internal/templates"
 	"calango/internal/tools"
 	"calango/internal/usage"
 	"calango/internal/vault"
@@ -163,6 +164,10 @@ func newTestEnvWithStore(t *testing.T, database *store.Store, trusted []netip.Pr
 	if err != nil {
 		t.Fatalf("skills book: %v", err)
 	}
+	templateSvc, err := templates.NewService(templates.Config{Repo: database, Now: now, NewID: core.NewID})
+	if err != nil {
+		t.Fatalf("templates service: %v", err)
+	}
 	// Cleanups run last-in first-out: release blocked runs, then wait for them to end.
 	t.Cleanup(convSvc.Wait)
 	if releaseGateway != nil {
@@ -188,6 +193,7 @@ func newTestEnvWithStore(t *testing.T, database *store.Store, trusted []netip.Pr
 		Privacy:        privacySvc,
 		Discovery:      discoverySvc,
 		SkillsBook:     skillBook,
+		Templates:      templateSvc,
 		Tools:          toolsSvc,
 		License:        licenseMgr,
 		Token:          localToken,

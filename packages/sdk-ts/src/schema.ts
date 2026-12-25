@@ -1016,6 +1016,66 @@ export interface paths {
         patch: operations["reviewSkill"];
         trace?: never;
     };
+    "/v1/templates/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export agents as a portable template
+         * @description Builds a versioned JSON manifest from the owner's agents (all, or agent_id). Only allowlisted fields are exported: no credentials, history, memory, ids, paths, grants or tokens.
+         */
+        get: operations["exportTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/templates/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a template import without writing
+         * @description Reports what would be created or skipped. The detail of an agent names the provider account chosen when the owner has more than one of that kind, and any approval level that is not imported.
+         */
+        post: operations["previewTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/templates/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a template (requires confirm=true)
+         * @description Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true and the digest of the preview: if the plan or the chosen provider accounts changed since then, answers 409 and writes nothing. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts.
+         */
+        post: operations["importTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/memories": {
         parameters: {
             query?: never;
@@ -1768,6 +1828,78 @@ export interface components {
             action?: "approve" | "reject" | "deactivate";
             /** @description Version the person reviewed. Required to approve; an older version answers 409. */
             version?: number;
+        };
+        TemplateManifest: {
+            schema_version: number;
+            id?: string;
+            title?: string;
+            description?: string;
+            skills?: components["schemas"]["TemplateSkill"][];
+            agents: components["schemas"]["TemplateAgent"][];
+        };
+        TemplateSkill: {
+            /** @description Identifies the skill inside the manifest when two share a name. Agents reference a skill by ref or, without one, by name. */
+            ref?: string;
+            name: string;
+            description?: string;
+            body_md: string;
+        };
+        TemplateAgent: {
+            name: string;
+            role?: string;
+            instructions: string;
+            models: components["schemas"]["TemplateModel"][];
+            /** @enum {string} */
+            reasoning_effort?: "low" | "medium" | "high" | "max";
+            /** @enum {string} */
+            run_on?: "pc" | "vps" | "auto";
+            token_limit_month: number;
+            /** @enum {string} */
+            approval_level?: "always" | "sensitive" | "trusted";
+            skills?: string[];
+            routines?: components["schemas"]["TemplateRoutine"][];
+        };
+        TemplateModel: {
+            provider_kind: string;
+            model: string;
+        };
+        TemplateRoutine: {
+            name: string;
+            prompt: string;
+            /** @enum {string} */
+            trigger_kind: "cron" | "interval";
+            schedule: string;
+            /** @enum {string} */
+            run_on?: "pc" | "vps" | "auto";
+            quiet_start?: number;
+            quiet_end?: number;
+            max_retries?: number;
+            /** @enum {string} */
+            notify_on?: "always" | "news" | "failure";
+        };
+        TemplatePlanItem: {
+            name: string;
+            /** @enum {string} */
+            action: "create" | "skip";
+            detail?: string;
+        };
+        TemplatePlan: {
+            /** @description Identifies the manifest, this plan and the provider accounts it binds. Send it as plan to import. */
+            digest: string;
+            manifest_id?: string;
+            agents: components["schemas"]["TemplatePlanItem"][];
+            routines: components["schemas"]["TemplatePlanItem"][];
+            skills: components["schemas"]["TemplatePlanItem"][];
+        };
+        TemplateResult: {
+            manifest_id?: string;
+            created_agents: number;
+            created_routines: number;
+            created_skills: number;
+            skipped_agents: number;
+            skipped_routines: number;
+            skipped_skills: number;
+            agent_ids?: string[];
         };
         Memory: {
             id: string;
@@ -3561,6 +3693,95 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    exportTemplate: {
+        parameters: {
+            query?: {
+                agent_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The manifest. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateManifest"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    previewTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateManifest"];
+            };
+        };
+        responses: {
+            /** @description Import plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplatePlan"];
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    importTemplate: {
+        parameters: {
+            query: {
+                /** @description Must be true or 1 to write; any other value is refused with 400. */
+                confirm: string;
+                /** @description The digest returned by the preview the person confirmed. */
+                plan: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateManifest"];
+            };
+        };
+        responses: {
+            /** @description Idempotent import (nothing new) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateResult"];
+                };
+            };
+            /** @description Imported */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateResult"];
+                };
+            };
+            400: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };

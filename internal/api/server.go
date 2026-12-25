@@ -29,6 +29,7 @@ import (
 	"calango/internal/routines"
 	"calango/internal/skills"
 	"calango/internal/tasks"
+	"calango/internal/templates"
 	"calango/internal/tools"
 	"calango/internal/usage"
 )
@@ -63,6 +64,8 @@ type Config struct {
 	Skills *skills.Library
 	// SkillsBook manages proposed and approved skills (#124). Nil disables /v1/skills.
 	SkillsBook *skills.ProposalService
+	// Templates exports, previews and imports portable agent templates (#218). Nil disables its routes.
+	Templates *templates.Service
 	// Vault stores secrets and never returns a secret value.
 	Vault VaultStore
 	// Audit reads the audit chain and exports.
@@ -109,6 +112,7 @@ type handler struct {
 	terminal      *pty.Manager
 	skills        *skills.Library
 	skillsBook    *skills.ProposalService
+	templates     *templates.Service
 	localToken    *auth.LocalToken
 	ownerID       string
 	deviceID      string
@@ -135,7 +139,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		approvals: cfg.Approvals, devices: cfg.Devices, usage: cfg.Usage,
 		vault: cfg.Vault, audit: cfg.Audit, privacy: cfg.Privacy, discovery: cfg.Discovery, license: cfg.License, conversations: cfg.Conversations,
 		events: cfg.Events, routines: cfg.Routines, tools: cfg.Tools, tasks: cfg.Tasks,
-		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, skillsBook: cfg.SkillsBook, localToken: cfg.Token, ownerID: cfg.OwnerID,
+		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, skillsBook: cfg.SkillsBook, templates: cfg.Templates, localToken: cfg.Token, ownerID: cfg.OwnerID,
 		deviceID: cfg.DeviceID, pairLimit: newAttemptLimiter(pairAttemptsPerWindow, pairWindow, time.Now),
 		trusted: cfg.TrustedProxies, loc: cfg.Timezone, webSessions: newWebSessionStore(time.Now),
 		webLoginLimit: newFailureLimiter(webLoginFailureLimit, webLoginFailureWindow, time.Now),
@@ -168,6 +172,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	}
 	if h.skillsBook != nil {
 		h.registerSkillBook(v1)
+	}
+	if h.templates != nil {
+		h.registerTemplates(v1)
 	}
 	if h.skills != nil {
 		h.registerSkills(v1)

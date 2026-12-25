@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"calango/internal/core"
+	"calango/internal/templates"
 )
 
 // Error codes returned in the "code" field. They match the Error schema in api/openapi.yaml.
@@ -40,7 +41,7 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, codeNotFound, err.Error())
 	case errors.Is(err, core.ErrConflict):
 		writeError(w, http.StatusConflict, codeConflict, err.Error())
-	case errors.Is(err, core.ErrInvalidInput):
+	case errors.Is(err, core.ErrInvalidInput), errors.Is(err, templates.ErrBlocked):
 		writeError(w, http.StatusBadRequest, codeInvalidInput, err.Error())
 	case errors.Is(err, core.ErrUnauthorized):
 		writeError(w, http.StatusUnauthorized, codeUnauthorized, err.Error())

@@ -33,6 +33,7 @@ import (
 	"calango/internal/skills"
 	"calango/internal/store"
 	"calango/internal/tasks"
+	"calango/internal/templates"
 	"calango/internal/tools"
 	"calango/internal/usage"
 	"calango/internal/vault"
@@ -396,6 +397,22 @@ func main() {
 	} else if n > 0 {
 		log.Printf("web devices: revoked %d left from the previous run", n)
 	}
+	templateSvc, err := templates.NewService(templates.Config{
+		Repo: database, Now: time.Now, NewID: core.NewID, Loc: time.Local,
+		Audit: func(ctx context.Context, action, subject string, facts map[string]any) error {
+			id, err := core.NewID(time.Now())
+			if err != nil {
+				return err
+			}
+			return database.AppendAudit(ctx, core.AuditEvent{
+				ID: id, At: time.Now(), ActorKind: "owner", ActorID: localOwnerID,
+				Action: action, Subject: subject, Facts: facts,
+			})
+		},
+	})
+	if err != nil {
+		log.Fatalf("templates service: %v", err)
+	}
 	handler, err := api.NewHandler(api.Config{
 		Agents:         agentSvc,
 		Accounts:       providerSvc,
@@ -414,6 +431,7 @@ func main() {
 		Maestro:        maestroManager,
 		Skills:         skillLib,
 		SkillsBook:     skillBook,
+		Templates:      templateSvc,
 		Tools:          toolsSvc,
 		Terminal:       terminal,
 		License:        licenseMgr,

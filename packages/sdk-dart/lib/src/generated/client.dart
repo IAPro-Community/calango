@@ -742,6 +742,52 @@ final class CalangoClient {
     );
   }
 
+  /// Export agents as a portable template
+  ///
+  /// Builds a versioned JSON manifest from the owner's agents (all, or agent_id). Only allowlisted fields are exported: no credentials, history, memory, ids, paths, grants or tokens.
+  Future<TemplateManifest> exportTemplate({String? agentId}) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/templates/export',
+      query: <String, String?>{
+        'agent_id': agentId,
+      },
+    );
+    return TemplateManifest.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Preview a template import without writing
+  ///
+  /// Reports what would be created or skipped. The detail of an agent names the provider account chosen when the owner has more than one of that kind, and any approval level that is not imported.
+  Future<TemplatePlan> previewTemplate(TemplateManifest body) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/templates/preview',
+      body: body.toJson(),
+    );
+    return TemplatePlan.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Import a template (requires confirm=true)
+  ///
+  /// Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true and the digest of the preview: if the plan or the chosen provider accounts changed since then, answers 409 and writes nothing. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts.
+  ///
+  /// [confirm]: Must be true or 1 to write; any other value is refused with 400.
+  ///
+  /// [plan]: The digest returned by the preview the person confirmed.
+  Future<TemplateResult> importTemplate(TemplateManifest body, {required String confirm, required String plan}) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/templates/import',
+      query: <String, String?>{
+        'confirm': confirm,
+        'plan': plan,
+      },
+      body: body.toJson(),
+    );
+    return TemplateResult.fromJson(response as Map<String, Object?>);
+  }
+
   /// List memories
   Future<List<Memory>> listMemories({ListMemoriesScope? scope, String? scopeId}) async {
     final response = await _transport.sendJson(
