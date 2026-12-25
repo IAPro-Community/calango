@@ -285,12 +285,35 @@ func (s *Service) CreateWorktree(ctx context.Context, ownerID, projectID, taskID
 	}
 	w := core.ADEWorktree{ID: id, OwnerID: ownerID, ProjectID: project.ID, TaskID: taskID, Branch: branch, Path: dest, BaseCommit: baseCommit, State: core.WorktreeActive, CreatedAt: now, UpdatedAt: now}
 	if err := s.cfg.Repo.InsertADEWorktree(ctx, w); err != nil {
-		// Best effort cleanup of a checkout that could not be recorded.
-		_ = os.RemoveAll(dest)
-		return core.ADEWorktree{}, err
+		return core.ADEWorktree{}, errors.Join(err, undoWorktree(ctx, client, project.RepoPath, dest, branch, baseCommit))
 	}
 	s.audit(ctx, ownerID, "ade.worktree.created", "worktree:"+w.ID, map[string]any{"project_id": project.ID, "branch": branch})
 	return w, nil
+}
+
+// undoWorktree removes a checkout and branch created moments ago that could not be
+// recorded. The branch is deleted only while it still points at its base commit. It runs
+// even if ctx was cancelled, since that may be why the record failed.
+func undoWorktree(ctx context.Context, client gitops.Client, repo, dest, branch, baseCommit string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if _, err := runGit(ctx, client, repo, "worktree", "remove", "--force", "--", dest); err != nil {
+		return fmt.Errorf("undo worktree checkout: %w", err)
+	}
+	if _, err := runGit(ctx, client, repo, "update-ref", "-d", "refs/heads/"+branch, baseCommit); err != nil {
+		return fmt.Errorf("undo worktree branch: %w", err)
+	}
+	return nil
+}
+
+// currentBranch returns the short name of the branch checked out in dir, or an empty
+// string when HEAD is detached.
+func currentBranch(ctx context.Context, client gitops.Client, dir string) string {
+	out, err := runGit(ctx, client, dir, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.TrimSpace(string(out)), "refs/heads/")
 }
 
 // ListWorktrees returns the owner's worktrees, optionally by task.
@@ -319,7 +342,11 @@ func (s *Service) Keep(ctx context.Context, ownerID, id string) (core.ADEWorktre
 }
 
 // Merge merges the worktree branch into the project's default branch using the
-// SDK merge preview; it refuses on conflicts and never force-merges.
+// SDK merge preview; it refuses on conflicts and never force-merges. Git merges into the
+// branch open in the project checkout, so it also refuses when that is not the default
+// branch, without switching it, and when the worktree has work that is not committed.
+// The checkout is removed afterwards; if files Git ignores remain in it, the worktree
+// stays active so the person can keep them and discard it later.
 func (s *Service) Merge(ctx context.Context, ownerID, id string) (core.ADEWorktree, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -343,6 +370,19 @@ func (s *Service) Merge(ctx context.Context, ownerID, id string) (core.ADEWorktr
 	if err != nil {
 		return core.ADEWorktree{}, fmt.Errorf("%w: default branch %q does not exist", core.ErrInvalidInput, target)
 	}
+	if open := currentBranch(ctx, client, project.RepoPath); open != target {
+		return core.ADEWorktree{}, fmt.Errorf("%w: the project checkout is not on %q; switch to it before merging", core.ErrConflict, target)
+	}
+	if currentBranch(ctx, client, w.Path) != w.Branch {
+		return core.ADEWorktree{}, fmt.Errorf("%w: the worktree is not on its branch %q", core.ErrConflict, w.Branch)
+	}
+	pending, err := client.Status(ctx, w.Path)
+	if err != nil {
+		return core.ADEWorktree{}, fmt.Errorf("worktree status: %w", err)
+	}
+	if len(pending) != 0 {
+		return core.ADEWorktree{}, fmt.Errorf("%w: worktree has uncommitted changes", core.ErrConflict)
+	}
 	preview, err := client.PreviewMerge(ctx, project.RepoPath, strings.TrimSpace(string(targetCommit)), strings.TrimSpace(head))
 	if err != nil {
 		return core.ADEWorktree{}, fmt.Errorf("merge preview: %w", err)
@@ -360,13 +400,19 @@ func (s *Service) Merge(ctx context.Context, ownerID, id string) (core.ADEWorktr
 	if out, err := runGitCombined(ctx, client, project.RepoPath, mergeArgs...); err != nil {
 		return core.ADEWorktree{}, fmt.Errorf("merge branch: %w %s", err, strings.TrimSpace(string(out)))
 	}
+	s.audit(ctx, ownerID, "ade.worktree.merged", "worktree:"+w.ID, map[string]any{"branch": w.Branch})
+	if err := removeCheckout(ctx, client, project.RepoPath, w.Path, head); err != nil {
+		if errors.Is(err, core.ErrConflict) {
+			return w, nil
+		}
+		return core.ADEWorktree{}, err
+	}
 	now := s.cfg.Now().UTC()
 	if err := s.cfg.Repo.SetADEWorktreeState(ctx, ownerID, w.ID, core.WorktreeDiscarded, now); err != nil {
 		return core.ADEWorktree{}, err
 	}
 	w.State = core.WorktreeDiscarded
 	w.UpdatedAt = now
-	s.audit(ctx, ownerID, "ade.worktree.merged", "worktree:"+w.ID, map[string]any{"branch": w.Branch})
 	return w, nil
 }
 
@@ -387,35 +433,18 @@ func (s *Service) Discard(ctx context.Context, ownerID, id string, confirm bool)
 		return fmt.Errorf("%w: worktree is not active", core.ErrConflict)
 	}
 	client := gitClient()
-	head, err := client.Head(ctx, w.Path)
-	if err != nil || strings.TrimSpace(head) == "" {
-		return fmt.Errorf("%w: worktree head unavailable", core.ErrInvalidInput)
-	}
-	// Integration commit for the SDK precondition: the project HEAD is used as
-	// the base of an already-integrated branch. If the branch is not yet
-	// integrated (has unmerged commits), RemoveWorktree refuses; fall back to
-	// its head only after a clean status check, documented as discard.
-	integration, err := client.Head(ctx, project.RepoPath)
-	if err != nil {
-		return fmt.Errorf("project head unavailable: %w", err)
-	}
-	removeErr := client.RemoveWorktree(ctx, gitops.WorktreeRemovePlan{
-		Source: project.RepoPath, Target: w.Path, ExpectedHead: strings.TrimSpace(head), IntegrationCommit: strings.TrimSpace(integration),
-	}, func(ctx context.Context, p gitops.WorktreeRemovePlan, effect func() error) error {
-		if p.Source != project.RepoPath || p.Target != w.Path {
-			return gitops.ErrInvalidPlan
+	if _, err := os.Lstat(w.Path); errors.Is(err, os.ErrNotExist) {
+		// The checkout is already gone: drop Git's registration and close the record.
+		if _, err := runGit(ctx, client, project.RepoPath, "worktree", "prune"); err != nil {
+			return fmt.Errorf("prune worktrees: %w", err)
 		}
-		return effect()
-	})
-	if removeErr != nil {
-		// Discarding a task's worktree is an explicit, confirmed action; SDK
-		// refuses unmerged branches. Remove the checkout via git without force
-		// only when clean, and keep the branch for recovery.
-		if statusErr := ensureClean(ctx, client, w.Path); statusErr != nil {
-			return fmt.Errorf("%w: worktree has uncommitted changes", core.ErrConflict)
+	} else {
+		head, err := client.Head(ctx, w.Path)
+		if err != nil || strings.TrimSpace(head) == "" {
+			return fmt.Errorf("%w: worktree head unavailable", core.ErrInvalidInput)
 		}
-		if _, err := runGit(ctx, client, project.RepoPath, "worktree", "remove", "--", w.Path); err != nil {
-			return fmt.Errorf("remove worktree: %w", err)
+		if err := removeCheckout(ctx, client, project.RepoPath, w.Path, head); err != nil {
+			return err
 		}
 	}
 	now := s.cfg.Now().UTC()
@@ -423,6 +452,35 @@ func (s *Service) Discard(ctx context.Context, ownerID, id string, confirm bool)
 		return err
 	}
 	s.audit(ctx, ownerID, "ade.worktree.discarded", "worktree:"+w.ID, map[string]any{"branch": w.Branch})
+	return nil
+}
+
+// removeCheckout removes a clean worktree checkout without force and keeps its branch.
+func removeCheckout(ctx context.Context, client gitops.Client, repo, path, head string) error {
+	// Integration commit for the SDK precondition: the project HEAD is used as
+	// the base of an already-integrated branch. If the branch is not yet
+	// integrated (has unmerged commits), RemoveWorktree refuses; fall back to
+	// a plain removal only after a clean status check.
+	integration, err := client.Head(ctx, repo)
+	if err != nil {
+		return fmt.Errorf("project head unavailable: %w", err)
+	}
+	if err := ensureClean(ctx, client, path); err != nil {
+		return fmt.Errorf("%w: worktree has uncommitted or ignored files", core.ErrConflict)
+	}
+	removeErr := client.RemoveWorktree(ctx, gitops.WorktreeRemovePlan{
+		Source: repo, Target: path, ExpectedHead: strings.TrimSpace(head), IntegrationCommit: strings.TrimSpace(integration),
+	}, func(ctx context.Context, p gitops.WorktreeRemovePlan, effect func() error) error {
+		if p.Source != repo || p.Target != path {
+			return gitops.ErrInvalidPlan
+		}
+		return effect()
+	})
+	if removeErr != nil {
+		if _, err := runGit(ctx, client, repo, "worktree", "remove", "--", path); err != nil {
+			return fmt.Errorf("remove worktree: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -465,6 +523,9 @@ func (s *Service) ResolveTaskDir(ctx context.Context, ownerID, requested string)
 		return "", fmt.Errorf("%w: directory is required", core.ErrInvalidInput)
 	}
 	if w, err := s.cfg.Repo.GetADEWorktree(ctx, ownerID, requested); err == nil {
+		if w.State != core.WorktreeActive {
+			return "", fmt.Errorf("%w: worktree is not active", core.ErrInvalidInput)
+		}
 		return w.Path, nil
 	}
 	projects, err := s.cfg.Repo.ListADEProjects(ctx, ownerID)
@@ -484,7 +545,17 @@ func (s *Service) ResolveTaskDir(ctx context.Context, ownerID, requested string)
 		if real == p.RepoPath || strings.HasPrefix(real, p.RepoPath+string(filepath.Separator)) {
 			return real, nil
 		}
-		if strings.HasPrefix(real, filepath.Clean(s.cfg.WorktreesDir)+string(filepath.Separator)) {
+	}
+	worktrees, err := s.cfg.Repo.ListADEWorktrees(ctx, ownerID, "")
+	if err != nil {
+		return "", err
+	}
+	for _, w := range worktrees {
+		if w.State != core.WorktreeActive {
+			continue
+		}
+		path, err := filepath.EvalSymlinks(w.Path)
+		if err == nil && (real == path || strings.HasPrefix(real, path+string(filepath.Separator))) {
 			return real, nil
 		}
 	}

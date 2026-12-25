@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ConversationsScreen } from './ConversationsScreen';
 import { conversationFixture, createFakeApi, messageFixture, runFixture } from '../test/fakeApi';
 import { t } from '../test/i18n';
@@ -174,5 +174,46 @@ describe('ConversationsScreen', () => {
     expect(api.state.conversations.find((c) => c.id === 'conv-2')?.pinned).toBe(true);
     expect(api.state.conversations.find((c) => c.id === 'conv-1')?.archived).toBe(true);
     expect(window.localStorage.getItem('calango.web.conversationOrganization.v1')).toBeNull();
+  }, 15000);
+
+  it('mantém as duas mudanças quando as respostas de organização chegam fora de ordem', async () => {
+    const api = createFakeApi({
+      conversations: [
+        conversationFixture({ id: 'conv-1', title: 'Plano de hoje' }),
+        conversationFixture({ id: 'conv-2', title: 'Compras' }),
+      ],
+    });
+    await primeSession(api);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let delivered = false;
+    let patches = 0;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await api.fetch(input, init);
+      if (init?.method === 'PATCH') {
+        patches += 1;
+        if (patches === 1) {
+          await held;
+          delivered = true;
+        }
+      }
+      return response;
+    });
+    renderWithProviders(<ConversationsScreen />);
+
+    // Fixar fica sem resposta; arquivar a mesma conversa responde antes.
+    await userEvent.click(await screen.findByRole('button', { name: `${t('conversationPin')}: Compras` }));
+    await userEvent.click(screen.getByRole('button', { name: `${t('conversationArchive')}: Compras` }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Compras$/ })).not.toBeInTheDocument());
+    release();
+    await waitFor(() => expect(delivered).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.queryByRole('button', { name: /Compras$/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: t('conversationShowArchived') }));
+    expect(screen.getByRole('button', { name: `${t('conversationUnpin')}: Compras` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `${t('conversationRestore')}: Compras` })).toBeInTheDocument();
   }, 15000);
 });
