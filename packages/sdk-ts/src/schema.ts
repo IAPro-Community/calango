@@ -1011,7 +1011,7 @@ export interface paths {
         head?: never;
         /**
          * Edit or review a skill
-         * @description Edits bump the version and re-run the safety checks. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
+         * @description Every change of text or status bumps the version, and edits re-run the safety checks. approve requires the version that was reviewed; a review based on an older version answers 409 and changes nothing. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
          */
         patch: operations["reviewSkill"];
         trace?: never;
@@ -1726,6 +1726,8 @@ export interface components {
             body_md?: string;
             /** @enum {string} */
             action?: "approve" | "reject" | "deactivate";
+            /** @description Version the person reviewed. Required to approve; an older version answers 409. */
+            version?: number;
         };
         Memory: {
             id: string;
