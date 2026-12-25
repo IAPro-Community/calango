@@ -39,7 +39,8 @@ func headlessPairingCode(ctx context.Context, client *apiClient, args []string, 
 		Scope     string    `json:"scope"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	if err := json.Unmarshal(raw, &issued); err != nil || !core.ValidPairingCode(issued.Code) || issued.Scope != *scope {
+	if err := json.Unmarshal(raw, &issued); err != nil || !core.ValidPairingCode(issued.Code) || issued.Scope != *scope ||
+		!issued.ExpiresAt.After(time.Now()) {
 		fmt.Fprintln(stderr, "calango: resposta inesperada do daemon ao gerar o código")
 		return exitError
 	}

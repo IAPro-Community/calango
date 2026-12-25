@@ -26,7 +26,7 @@ func pairingClient(t *testing.T, requests *[]string, status int, body string) *a
 
 func TestPairingCodePrintsOnlyTheCode(t *testing.T) {
 	var requests []string
-	c := pairingClient(t, &requests, http.StatusCreated, `{"code":"ABCD2345","scope":"read","expires_at":"2026-12-25T12:00:00Z"}`)
+	c := pairingClient(t, &requests, http.StatusCreated, `{"code":"ABCD2345","scope":"read","expires_at":"2999-01-01T00:00:00Z"}`)
 	var out, errBuf strings.Builder
 	if code := headlessPairingCode(context.Background(), c, []string{"--scope", "read"}, &out, &errBuf); code != exitOK {
 		t.Fatalf("code=%d stderr=%s", code, errBuf.String())
@@ -61,14 +61,17 @@ func TestPairingCodeRefusesUnexpectedAnswers(t *testing.T) {
 	}{
 		"denied":      {http.StatusForbidden, `{"error":{"code":"forbidden","message":"no"}}`},
 		"not json":    {http.StatusCreated, `<html>`},
-		"bad code":    {http.StatusCreated, `{"code":"x","scope":"read","expires_at":"2026-12-25T12:00:00Z"}`},
-		"wider scope": {http.StatusCreated, `{"code":"ABCD2345","scope":"full","expires_at":"2026-12-25T12:00:00Z"}`},
+		"bad code":    {http.StatusCreated, `{"code":"x","scope":"read","expires_at":"2999-01-01T00:00:00Z"}`},
+		"no expiry":   {http.StatusCreated, `{"code":"ABCD2345","scope":"read"}`},
+		"bad expiry":  {http.StatusCreated, `{"code":"ABCD2345","scope":"read","expires_at":"logo"}`},
+		"expired":     {http.StatusCreated, `{"code":"ABCD2345","scope":"read","expires_at":"2020-01-01T00:00:00Z"}`},
+		"wider scope": {http.StatusCreated, `{"code":"ABCD2345","scope":"full","expires_at":"2999-01-01T00:00:00Z"}`},
 	} {
 		var requests []string
 		c := pairingClient(t, &requests, tc.status, tc.body)
 		var out, errBuf strings.Builder
-		if code := headlessPairingCode(context.Background(), c, []string{"--scope=read"}, &out, &errBuf); code != exitError || out.Len() != 0 {
-			t.Errorf("%s: code=%d stdout=%q", name, code, out.String())
+		if code := headlessPairingCode(context.Background(), c, []string{"--scope=read"}, &out, &errBuf); code != exitError || out.Len() != 0 || strings.Contains(errBuf.String(), "ABCD2345") {
+			t.Errorf("%s: code=%d stdout=%q stderr=%q", name, code, out.String(), errBuf.String())
 		}
 	}
 }
