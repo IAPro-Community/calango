@@ -540,3 +540,33 @@ func TestAuthorizeDirChecksTheRootBeforeTheDisk(t *testing.T) {
 		t.Errorf("without a root: %v", err)
 	}
 }
+
+// The editor opens files through the worktree root, so no link takes a read or a write
+// outside it: not a link to a folder, nor one whose target does not exist yet.
+func TestEditorNeverFollowsALinkOutOfTheWorktree(t *testing.T) {
+	f := newADEFixture(t)
+	w := f.worktree(t, "tarefa")
+	outside := t.TempDir()
+	writeFile(t, outside, "segredo.txt")
+	if err := os.Symlink(outside, filepath.Join(w.Path, "pasta")); err != nil {
+		t.Skip("symlinks need a privilege this runner lacks")
+	}
+	if err := os.Symlink(filepath.Join(outside, "futura"), filepath.Join(w.Path, "pendente")); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := f.svc.ReadFile(ctx, "owner", w.ID, "pasta/segredo.txt"); !errors.Is(err, core.ErrInvalidInput) {
+		t.Errorf("read through a link: %v", err)
+	}
+	for _, path := range []string{"pasta/novo.txt", "pendente/novo.txt", "pendente"} {
+		if err := f.svc.WriteFile(ctx, "owner", w.ID, path, nil, "eAo="); !errors.Is(err, core.ErrInvalidInput) {
+			t.Errorf("write to %s: %v", path, err)
+		}
+	}
+	if left, err := os.ReadDir(outside); err != nil || len(left) != 1 {
+		t.Fatalf("something was written outside: %v %v", left, err)
+	}
+	if err := f.svc.WriteFile(ctx, "owner", w.ID, "nova/pasta/arquivo.txt", nil, "eAo="); err != nil {
+		t.Fatalf("write in a new folder: %v", err)
+	}
+}

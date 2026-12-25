@@ -663,74 +663,48 @@ func (s *Service) ListTree(ctx context.Context, ownerID, id string, limit int) (
 	return out, nil
 }
 
-// worktreeFile resolves one relative path inside the worktree, refusing
-// escapes, .git internals and symlinked directories. It returns the real path
-// (after symlinks of the existing part) and its canonical form.
-func (s *Service) worktreeFile(ctx context.Context, ownerID, id, requested string) (core.ADEWorktree, string, error) {
+// worktreeFile checks one relative path and opens the worktree as a root, which the caller
+// closes. Files are opened through that root, so the system refuses any link that leaves
+// the worktree at the moment of the access, even one swapped after the check.
+func (s *Service) worktreeFile(ctx context.Context, ownerID, id, requested string) (*os.Root, string, error) {
 	if requested == "" || strings.ContainsRune(requested, 0) || filepath.IsAbs(requested) {
-		return core.ADEWorktree{}, "", fmt.Errorf("%w: file path must be relative", core.ErrInvalidInput)
+		return nil, "", fmt.Errorf("%w: file path must be relative", core.ErrInvalidInput)
 	}
-	clean := filepath.Clean(filepath.FromSlash(requested))
-	if clean == "." || strings.HasPrefix(clean, "..") || strings.EqualFold(strings.SplitN(clean, string(filepath.Separator), 2)[0], ".git") {
-		return core.ADEWorktree{}, "", fmt.Errorf("%w: file path escapes the worktree", core.ErrInvalidInput)
+	rel := filepath.Clean(filepath.FromSlash(requested))
+	if rel == "." || !filepath.IsLocal(rel) || strings.EqualFold(strings.SplitN(rel, string(filepath.Separator), 2)[0], ".git") {
+		return nil, "", fmt.Errorf("%w: file path escapes the worktree", core.ErrInvalidInput)
 	}
 	w, _, err := s.lookup(ctx, ownerID, id)
 	if err != nil {
-		return core.ADEWorktree{}, "", err
+		return nil, "", err
 	}
 	if w.State != core.WorktreeActive {
-		return core.ADEWorktree{}, "", fmt.Errorf("%w: worktree is not active", core.ErrConflict)
+		return nil, "", fmt.Errorf("%w: worktree is not active", core.ErrConflict)
 	}
-	// Resolve the worktree root too: on Windows t.TempDir can hand out an 8.3
-	// short path while EvalSymlinks returns the long form.
-	root, err := filepath.EvalSymlinks(w.Path)
+	root, err := os.OpenRoot(w.Path)
 	if err != nil {
-		return core.ADEWorktree{}, "", fmt.Errorf("%w: worktree is unavailable", core.ErrInvalidInput)
+		return nil, "", fmt.Errorf("%w: worktree is unavailable", core.ErrInvalidInput)
 	}
-	root = filepath.Clean(root)
-	full := filepath.Join(root, clean)
-	// Resolve symlinks of the deepest existing ancestor and confine it.
-	dir := full
-	for {
-		real, err := filepath.EvalSymlinks(dir)
-		if err == nil {
-			if real != root && !within(root, real) {
-				return core.ADEWorktree{}, "", fmt.Errorf("%w: file path escapes the worktree", core.ErrInvalidInput)
-			}
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return core.ADEWorktree{}, "", fmt.Errorf("%w: file path cannot be resolved", core.ErrInvalidInput)
-		}
-		dir = parent
-	}
-	if real, err := filepath.EvalSymlinks(full); err == nil && real != root && !within(root, real) {
-		return core.ADEWorktree{}, "", fmt.Errorf("%w: file path escapes the worktree", core.ErrInvalidInput)
-	}
-	return w, full, nil
+	return root, rel, nil
 }
+
+// errOutside is the answer for a path the worktree root refused, such as a link out of it.
+var errOutside = fmt.Errorf("%w: file cannot be opened inside the worktree", core.ErrInvalidInput)
 
 // ReadFile returns up to MaxFileBytes of one worktree file. Only regular
 // files are readable.
 func (s *Service) ReadFile(ctx context.Context, ownerID, id, path string) ([]byte, error) {
-	_, full, err := s.worktreeFile(ctx, ownerID, id, path)
+	root, rel, err := s.worktreeFile(ctx, ownerID, id, path)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Lstat(full)
-	if err != nil {
+	defer func() { _ = root.Close() }()
+	data, err := readBounded(root, rel)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%w: file does not exist", core.ErrNotFound)
 	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%w: not a regular file", core.ErrInvalidInput)
-	}
-	if info.Size() > MaxFileBytes {
-		return nil, fmt.Errorf("%w: file exceeds %d bytes", core.ErrInvalidInput, MaxFileBytes)
-	}
-	data, err := readBounded(full)
 	if err != nil {
-		return nil, fmt.Errorf("read file: %w", err)
+		return nil, err
 	}
 	if len(data) > MaxFileBytes {
 		return nil, fmt.Errorf("%w: file exceeds %d bytes", core.ErrInvalidInput, MaxFileBytes)
@@ -740,13 +714,28 @@ func (s *Service) ReadFile(ctx context.Context, ownerID, id, path string) ([]byt
 
 // readBounded reads at most one byte past MaxFileBytes, enough to tell that the file is
 // over the limit. Another process can grow it at any time, so its size is not trusted.
-func readBounded(path string) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
+// The error is fs.ErrNotExist only when nothing at all is at rel.
+func readBounded(root *os.Root, rel string) ([]byte, error) {
+	info, err := root.Lstat(rel)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
+	if err != nil {
+		return nil, errOutside
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: not a regular file", core.ErrInvalidInput)
+	}
+	f, err := root.Open(rel)
+	if err != nil {
+		return nil, fmt.Errorf("read file: %w", err)
+	}
 	defer func() { _ = f.Close() }()
-	return io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read file: %w", err)
+	}
+	return data, nil
 }
 
 // WriteFile replaces one worktree file with confirmation of the expected
@@ -757,13 +746,6 @@ func readBounded(path string) ([]byte, error) {
 // Directories are created as needed. Writing a file that adds or changes
 // content never runs git; commit stays explicit.
 func (s *Service) WriteFile(ctx context.Context, ownerID, id, path string, expectedBase64 *string, contentBase64 string) error {
-	// Serialized so that two writes from the same base cannot both pass the check.
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, full, err := s.worktreeFile(ctx, ownerID, id, path)
-	if err != nil {
-		return err
-	}
 	content, err := base64.StdEncoding.DecodeString(contentBase64)
 	if err != nil {
 		return fmt.Errorf("%w: content must be base64", core.ErrInvalidInput)
@@ -771,10 +753,15 @@ func (s *Service) WriteFile(ctx context.Context, ownerID, id, path string, expec
 	if len(content) > MaxFileBytes {
 		return fmt.Errorf("%w: content exceeds %d bytes", core.ErrInvalidInput, MaxFileBytes)
 	}
-	if info, statErr := os.Lstat(full); statErr == nil && !info.Mode().IsRegular() {
-		return fmt.Errorf("%w: not a regular file", core.ErrInvalidInput)
+	// Serialized so that two writes from the same base cannot both pass the check.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	root, rel, err := s.worktreeFile(ctx, ownerID, id, path)
+	if err != nil {
+		return err
 	}
-	current, readErr := readBounded(full)
+	defer func() { _ = root.Close() }()
+	current, readErr := readBounded(root, rel)
 	switch {
 	case readErr == nil:
 		if expectedBase64 == nil {
@@ -787,13 +774,13 @@ func (s *Service) WriteFile(ctx context.Context, ownerID, id, path string, expec
 		if expectedBase64 != nil {
 			return fmt.Errorf("%w: file changed since it was loaded", core.ErrConflict)
 		}
+		if err := root.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
+			return errOutside
+		}
 	default:
-		return fmt.Errorf("stat file: %w", readErr)
+		return readErr
 	}
-	if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
-		return fmt.Errorf("create directories: %w", err)
-	}
-	if err := os.WriteFile(full, content, 0o600); err != nil {
+	if err := root.WriteFile(rel, content, 0o600); err != nil {
 		return fmt.Errorf("write file: %w", err)
 	}
 	return nil
@@ -802,20 +789,12 @@ func (s *Service) WriteFile(ctx context.Context, ownerID, id, path string, expec
 // FileDiff returns the unified diff of one worktree path (working tree versus
 // HEAD). It is a read-only git invocation through the shared client command.
 func (s *Service) FileDiff(ctx context.Context, ownerID, id, path string) (string, error) {
-	w, full, err := s.worktreeFile(ctx, ownerID, id, path)
+	root, rel, err := s.worktreeFile(ctx, ownerID, id, path)
 	if err != nil {
 		return "", err
 	}
-	client := gitClient()
-	root, err := filepath.EvalSymlinks(w.Path)
-	if err != nil {
-		return "", fmt.Errorf("resolve worktree: %w", err)
-	}
-	rel, err := filepath.Rel(root, full)
-	if err != nil {
-		return "", fmt.Errorf("%w: invalid file path", core.ErrInvalidInput)
-	}
-	out, err := runGitCombined(ctx, client, root, "diff", "HEAD", "--", filepath.ToSlash(rel))
+	defer func() { _ = root.Close() }()
+	out, err := runGitCombined(ctx, gitClient(), root.Name(), "diff", "HEAD", "--", filepath.ToSlash(rel))
 	if err != nil {
 		return "", fmt.Errorf("diff file: %w %s", err, strings.TrimSpace(string(out)))
 	}
