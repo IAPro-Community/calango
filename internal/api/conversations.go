@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
@@ -17,10 +18,24 @@ type createConversationBody struct {
 }
 
 type conversationResponse struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Title     string    `json:"title"`
-	CreatedAt time.Time `json:"created_at"`
+	ID         string     `json:"id"`
+	Kind       string     `json:"kind"`
+	Title      string     `json:"title"`
+	CreatedAt  time.Time  `json:"created_at"`
+	AgentID    string     `json:"agent_id,omitempty"`
+	AgentName  string     `json:"agent_name,omitempty"`
+	Pinned     bool       `json:"pinned"`
+	Archived   bool       `json:"archived"`
+	Unread     int        `json:"unread"`
+	LastReadAt *time.Time `json:"last_read_at,omitempty"`
+}
+
+func conversationViewResponseOf(v core.ConversationView) conversationResponse {
+	return conversationResponse{
+		ID: v.ID, Kind: v.Kind, Title: v.Title, CreatedAt: v.CreatedAt,
+		AgentID: v.AgentID, AgentName: v.AgentName, Pinned: v.Pinned, Archived: v.Archived,
+		Unread: v.Unread, LastReadAt: v.LastReadAt,
+	}
 }
 
 type sendMessageBody struct {
@@ -113,6 +128,7 @@ func runDetailOf(d conversations.RunDetail) runDetailResponse {
 func (h *handler) registerConversations(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/conversations", h.need(core.PermRead, h.listConversations))
 	mux.HandleFunc("POST /v1/conversations", h.need(core.PermWrite, h.createConversation))
+	mux.HandleFunc("PATCH /v1/conversations/{id}", h.need(core.PermWrite, h.organizeConversation))
 	mux.HandleFunc("GET /v1/conversations/{id}/messages", h.need(core.PermRead, h.listMessages))
 	mux.HandleFunc("POST /v1/conversations/{id}/messages", h.need(core.PermWrite, h.sendMessage))
 	mux.HandleFunc("GET /v1/runs/{id}", h.need(core.PermRead, h.getRun))
@@ -122,16 +138,43 @@ func (h *handler) registerConversations(mux *http.ServeMux) {
 }
 
 func (h *handler) listConversations(w http.ResponseWriter, r *http.Request) {
-	list, err := h.conversations.ListConversations(r.Context(), h.ownerID)
+	list, err := h.conversations.ListConversationViews(r.Context(), h.ownerID, r.URL.Query().Get("q"))
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
 	out := make([]conversationResponse, 0, len(list))
-	for _, c := range list {
-		out = append(out, conversationOf(c))
+	for _, v := range list {
+		out = append(out, conversationViewResponseOf(v))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+type organizeConversationBody struct {
+	Pinned   *bool `json:"pinned"`
+	Archived *bool `json:"archived"`
+	Read     *bool `json:"read"`
+}
+
+// organizeConversation stores pinned/archived/read for the owner (#220).
+func (h *handler) organizeConversation(w http.ResponseWriter, r *http.Request) {
+	var body organizeConversationBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	if body.Pinned == nil && body.Archived == nil && body.Read == nil {
+		writeServiceError(w, fmt.Errorf("%w: send pinned, archived or read", core.ErrInvalidInput))
+		return
+	}
+	v, err := h.conversations.UpdateOrganization(r.Context(), h.ownerID, r.PathValue("id"), conversations.OrganizationPatch{
+		Pinned: body.Pinned, Archived: body.Archived, Read: body.Read,
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, conversationViewResponseOf(v))
 }
 
 func (h *handler) createConversation(w http.ResponseWriter, r *http.Request) {
