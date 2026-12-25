@@ -321,12 +321,18 @@ func (s *Service) ListProviderKinds() []ProviderKind {
 	return out
 }
 
+// quotePOSIX quotes a literal value for assignment in a POSIX shell setup hint.
+// The account home can contain spaces, shell quotes, and dollar signs.
+func quotePOSIX(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
+}
+
 func (s *Service) setup(a core.ProviderAccount) string {
 	if a.Kind == core.ProviderKindCodex {
 		spec := sdkspec.MustGet(core.ProviderKindCodex)
 		command := strings.Join(append([]string{"codex"}, spec.LoginCommand()...), " ")
 		if home := s.codexHome(a); home != "" {
-			return "CODEX_HOME=" + home + " " + command
+			return "CODEX_HOME=" + quotePOSIX(home) + " " + command
 		}
 		return command
 	}
@@ -334,7 +340,7 @@ func (s *Service) setup(a core.ProviderAccount) string {
 		spec := sdkspec.MustGet(core.ProviderKindClaude)
 		command := strings.Join(append([]string{"claude"}, spec.LoginCommand()...), " ")
 		if home := s.claudeHome(a); home != "" {
-			return "HOME=" + home + " CLAUDE_CONFIG_DIR=" + filepath.Join(home, ".claude") + " " + command
+			return "HOME=" + quotePOSIX(home) + " CLAUDE_CONFIG_DIR=" + quotePOSIX(filepath.Join(home, ".claude")) + " " + command
 		}
 		return command
 	}
