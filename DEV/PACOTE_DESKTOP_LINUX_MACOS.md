@@ -73,7 +73,7 @@ sha256sum --check SHA256SUMS
 sudo apt install ./Calango-*-linux-amd64.deb
 ```
 
-`ORIGEM.txt` traz o commit e a run que geraram os pacotes. Para percorrer os itens da #285 e gerar o relatório sem dados pessoais, rode `bash scripts/gate-beta-linux.sh <pasta do artefato>`: o script confere o que a máquina prova e pergunta o que só a pessoa vê. O que não for demonstrado fica pendente.
+`ORIGEM.txt` traz o commit e a run que geraram os pacotes. Para percorrer os itens da #285 e gerar o relatório sem dados pessoais, rode `bash scripts/gate-beta-linux.sh <artefato.zip>` com o zip como veio do GitHub Actions, sem descompactar. O script confere o conteúdo, os checksums e o digest publicado pela CI; se algo divergir, para sem sugerir a instalação. Depois pergunta o que só a pessoa vê. O que não for demonstrado fica pendente.
 
 Para testar a atualização, instale primeiro um pacote anterior validado, abra o menu **Calango Desktop**, crie dados descartáveis e instale o pacote novo por cima. Verifique se o app abre pela entrada de menu, se os dados continuam disponíveis e se uma operação que usa o cofre funciona no keyring da sessão. Registre versão do sistema, versão anterior e atual e resultados, sem anexar tokens ou dados pessoais. Instalação/atualização real no Pop!_OS e a integração com seu keyring não são comprovadas pelo contêiner.
 
