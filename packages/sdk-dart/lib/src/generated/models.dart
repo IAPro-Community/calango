@@ -2544,6 +2544,7 @@ final class TemplateManifest {
 
 final class TemplateSkill {
   const TemplateSkill({
+    this.ref,
     required this.name,
     this.description,
     required this.bodyMd,
@@ -2551,11 +2552,15 @@ final class TemplateSkill {
 
   factory TemplateSkill.fromJson(Map<String, Object?> json) {
     return TemplateSkill(
+      ref: json['ref'] as String?,
       name: json['name'] as String,
       description: json['description'] as String?,
       bodyMd: json['body_md'] as String,
     );
   }
+
+  /// Identifies the skill inside the manifest when two share a name. Agents reference a skill by ref or, without one, by name.
+  final String? ref;
 
   final String name;
 
@@ -2565,6 +2570,7 @@ final class TemplateSkill {
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
+      'ref': ?ref,
       'name': name,
       'description': ?description,
       'body_md': bodyMd,

@@ -107,20 +107,44 @@ func Parse(description string, kinds []string) (Draft, error) {
 	return d, nil
 }
 
-// parseAmount reads a budget like "100 mil", "50k" or "50000" with optional
-// thousand separators (dot or comma) and multiplier (mil/k = 1000).
+// groupedRe matches a number with thousand groups under one separator.
+var groupedRe = regexp.MustCompile(`^\d{1,3}(?:(?:\.\d{3})+|(?:,\d{3})+)$`)
+
+// parseAmount reads a budget like "100 mil", "1,5k", "2m", "50.000" or "50000". The
+// multipliers are k/mil (thousand) and m (million). Without one, a separator must form
+// thousand groups. With one, a single separator is a decimal mark, except before exactly
+// three digits, where it could be either. Anything ambiguous or fractional is refused, so
+// the person fills the budget instead of getting a guess.
 func parseAmount(raw, multiplier string) (int64, bool) {
-	clean := strings.NewReplacer(",", "", ".", "", " ", "").Replace(raw)
-	n, err := strconv.ParseInt(clean, 10, 64)
-	if err != nil || n <= 0 {
-		return 0, false
-	}
+	raw = strings.TrimRight(raw, ".,")
+	factor := int64(1)
 	switch multiplier {
 	case "k", "mil":
-		n *= 1000
+		factor = 1_000
+	case "m":
+		factor = 1_000_000
 	}
-	if n <= 0 || n > 1_000_000_000 {
+	digits, divisor := raw, int64(1)
+	if i := strings.IndexAny(raw, ".,"); i >= 0 {
+		fraction := raw[i+1:]
+		switch {
+		case factor == 1 && groupedRe.MatchString(raw):
+			digits = strings.NewReplacer(",", "", ".", "").Replace(raw)
+		case factor > 1 && len(fraction) != 3 && len(fraction) <= 6 && !strings.ContainsAny(fraction, ".,"):
+			digits = raw[:i] + fraction
+			for range fraction {
+				divisor *= 10
+			}
+		default:
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || n <= 0 || n > maxBudget*divisor/factor || n*factor%divisor != 0 {
 		return 0, false
 	}
-	return n, true
+	return n * factor / divisor, true
 }
+
+// maxBudget is the largest monthly token limit read from text.
+const maxBudget = 1_000_000_000

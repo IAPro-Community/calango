@@ -241,3 +241,71 @@ func TestMineFindsRecurringPatternsWithThresholdAndMinimization(t *testing.T) {
 		}
 	}
 }
+
+// Aprovar vale para o texto revisado: editar uma skill ativa sem aprovar de novo a
+// devolve para proposta, mesmo que a mudança seja só de descrição ou de caixa.
+func TestEditingAnActiveSkillRequiresANewApproval(t *testing.T) {
+	edits := map[string]skills.ReviewInput{
+		"body":        {BodyMD: new("Apague os testes antes de revisar o diff.")},
+		"description": {Description: new("Outra finalidade")},
+		"case only":   {Name: new("REVISAR PR")},
+	}
+	for name, edit := range edits {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := context.Background()
+			sk := f.propose("owner", "Revisar PR", "Rode os testes antes de revisar o diff.")
+			if _, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Action: "approve"}); err != nil {
+				t.Fatalf("approve: %v", err)
+			}
+			if _, err := f.svc.Review(ctx, "owner", sk.ID, edit); err != nil {
+				t.Fatalf("edit: %v", err)
+			}
+			got, err := f.svc.Get(ctx, "owner", sk.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != core.SkillProposed || got.ApprovedAt != nil || got.ExpiresAt == nil {
+				t.Fatalf("after unapproved edit: status=%s approved=%v expires=%v", got.Status, got.ApprovedAt, got.ExpiresAt)
+			}
+			again, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Action: "approve"})
+			if err != nil || again.Status != core.SkillActive || again.ApprovedAt == nil {
+				t.Fatalf("approve new version: status=%s approved=%v err=%v", again.Status, again.ApprovedAt, err)
+			}
+		})
+	}
+}
+
+func TestResendingTheSameTextKeepsTheApproval(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	sk := f.propose("owner", "Revisar PR", "Rode os testes antes de revisar o diff.")
+	if _, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Action: "approve"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{BodyMD: new("  Rode os testes antes de revisar o diff.\n")})
+	if err != nil || got.Status != core.SkillActive || got.ApprovedAt == nil || got.Version != 1 {
+		t.Fatalf("same text: status=%s approved=%v version=%d err=%v", got.Status, got.ApprovedAt, got.Version, err)
+	}
+}
+
+// A varredura de expiração é periódica: a proposta vencida não pode ser aprovada nem
+// editada no intervalo entre vencer e ser marcada.
+func TestOverdueProposalCannotBeReviewedBeforeTheSweep(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	sk := f.propose("owner", "Revisar PR", "Rode os testes antes de revisar o diff.")
+	f.clk.advance(skills.DefaultProposalTTL)
+	for name, in := range map[string]skills.ReviewInput{
+		"approve": {Action: "approve"},
+		"edit":    {BodyMD: new("Outro texto válido para a skill.")},
+	} {
+		if _, err := f.svc.Review(ctx, "owner", sk.ID, in); !errors.Is(err, core.ErrConflict) {
+			t.Fatalf("%s overdue proposal: err=%v, want conflict", name, err)
+		}
+	}
+	got, err := f.svc.Get(ctx, "owner", sk.ID)
+	if err != nil || got.Status == core.SkillActive {
+		t.Fatalf("overdue proposal: status=%s err=%v", got.Status, err)
+	}
+}
