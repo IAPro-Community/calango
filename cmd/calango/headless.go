@@ -41,7 +41,8 @@ var headlessCommands = map[string]bool{
 	"agents": true, "ask": true, "run": true, "conversations": true, "mcp-control": true,
 }
 
-// apiBaseURL returns the loopback HTTP base URL for CALANGO_ADDR.
+// apiBaseURL returns the loopback HTTP base URL for CALANGO_ADDR. The bearer token
+// travels without TLS, so an address outside this machine is refused.
 func apiBaseURL(addr string) (string, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -51,6 +52,9 @@ func apiBaseURL(addr string) (string, error) {
 		host = "127.0.0.1"
 	} else if host == "::" {
 		host = "::1"
+	}
+	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return "", fmt.Errorf("CALANGO_ADDR %q: o CLI só fala com o daemon desta máquina (loopback)", addr)
 	}
 	return "http://" + net.JoinHostPort(host, port), nil
 }
@@ -96,7 +100,13 @@ func newAPIClient(ctx context.Context, cfg config.Config) (*apiClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &apiClient{base: base, token: token, http: &http.Client{Timeout: 60 * time.Second}}, nil
+	return &apiClient{base: base, token: token, http: &http.Client{
+		Timeout: 60 * time.Second,
+		// The daemon never redirects; following one could take the token elsewhere.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errors.New("redirecionamento recusado")
+		},
+	}}, nil
 }
 
 // apiError is a non-2xx response from the daemon. Message is the sanitized
@@ -287,12 +297,14 @@ func headlessRun(ctx context.Context, client *apiClient, args []string, stdout, 
 		_, _ = stdout.Write(append(raw, '\n'))
 		return exitOK
 	case "wait":
-		timeout, err := parseWaitTimeout(args[2:], 60*time.Second)
-		if err != nil {
-			fmt.Fprintln(stderr, "calango:", err)
+		fs := flag.NewFlagSet("run wait", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		timeout := fs.Duration("timeout", 60*time.Second, "wait timeout")
+		if extra, err := parseInterspersed(fs, args[2:]); err != nil || len(extra) > 0 || *timeout <= 0 {
+			fmt.Fprintln(stderr, "uso: calango run wait <id> [--timeout 60s]")
 			return exitError
 		}
-		r, code := client.waitRun(ctx, runID, timeout)
+		r, code := client.waitRun(ctx, runID, *timeout)
 		raw, _ := json.Marshal(r)
 		_, _ = stdout.Write(append(raw, '\n'))
 		return code
@@ -310,20 +322,24 @@ func headlessRun(ctx context.Context, client *apiClient, args []string, stdout, 
 	}
 }
 
-func parseWaitTimeout(args []string, def time.Duration) (time.Duration, error) {
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--timeout" || args[i] == "-timeout" {
-			if i+1 >= len(args) {
-				return 0, errors.New("--timeout precisa de um valor")
-			}
-			d, err := time.ParseDuration(args[i+1])
-			if err != nil || d <= 0 {
-				return 0, fmt.Errorf("--timeout inválido: %q", args[i+1])
-			}
-			return d, nil
+// parseInterspersed parses fs from args with options before, between or after the
+// positional arguments, which it returns. Everything after "--" is positional.
+func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
 		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			return positional, nil
+		}
+		if consumed := len(args) - len(rest); consumed > 0 && args[consumed-1] == "--" {
+			return append(positional, rest...), nil
+		}
+		positional = append(positional, rest[0])
+		args = rest[1:]
 	}
-	return def, nil
 }
 
 // headlessAsk creates (or reuses) a DM and sends one idempotent message. It
@@ -336,12 +352,13 @@ func headlessAsk(ctx context.Context, client *apiClient, args []string, stdout, 
 	key := fs.String("idempotency-key", "", "idempotency key for the message (generated when empty)")
 	wait := fs.Bool("wait", false, "wait for the run to finish")
 	timeout := fs.Duration("timeout", 60*time.Second, "wait timeout")
-	if err := fs.Parse(args); err != nil {
+	rest, err := parseInterspersed(fs, args)
+	if err != nil {
 		return exitError
 	}
-	rest := fs.Args()
-	if len(rest) < 2 {
+	if len(rest) < 2 || *timeout <= 0 {
 		fmt.Fprintln(stderr, "uso: calango ask <agent_id> <mensagem> [--conversation id] [--idempotency-key k] [--wait] [--timeout 60s]")
+		fmt.Fprintln(stderr, "     use -- antes da mensagem se ela tiver palavras que começam com -")
 		return exitError
 	}
 	agentID, message := rest[0], strings.Join(rest[1:], " ")

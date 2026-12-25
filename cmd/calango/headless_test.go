@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"calango/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -18,6 +21,7 @@ type fakeDaemon struct {
 	mu            sync.Mutex
 	runStatuses   []string // statuses returned in order by GET /v1/runs/{id}
 	lastKey       string
+	lastBody      string
 	messages      int
 	stopped       bool
 	conversations int
@@ -56,6 +60,11 @@ func (f *fakeDaemon) handler(t *testing.T, token string) http.Handler {
 		}
 		f.mu.Lock()
 		f.lastKey = r.Header.Get("Idempotency-Key")
+		var sent struct {
+			Body string `json:"body"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		f.lastBody = sent.Body
 		f.messages++
 		n := f.messages
 		f.mu.Unlock()
@@ -264,5 +273,88 @@ func TestControlMCPOptInSendAndStop(t *testing.T) {
 	text, isErr = callTool(t, sess, "stop_run", map[string]any{"run_id": "r1"})
 	if isErr || !f.stopped {
 		t.Fatalf("stop_run: isError=%v text=%s stopped=%v", isErr, text, f.stopped)
+	}
+}
+
+// A invocação da ajuda é a que a pessoa copia: as opções valem depois da mensagem.
+func TestAskAcceptsTheDocumentedOrder(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args          []string
+		body          string
+		key           string
+		conversations int
+		code          int
+	}{
+		"options last":    {[]string{"a1", "olá", "mundo", "--conversation", "c9", "--idempotency-key", "k-2", "--wait", "--timeout", "2s"}, "olá mundo", "k-2", 0, exitRunFailed},
+		"options between": {[]string{"a1", "--idempotency-key=k-3", "olá"}, "olá", "k-3", 1, exitOK},
+		"after --":        {[]string{"--idempotency-key", "k-4", "a1", "--", "use", "--wait", "aqui"}, "use --wait aqui", "k-4", 1, exitOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeDaemon{runStatuses: []string{"failed"}}
+			var out, errBuf strings.Builder
+			if code := headlessAsk(context.Background(), newTestClient(t, f), tc.args, &out, &errBuf); code != tc.code {
+				t.Fatalf("code=%d want %d stderr=%s", code, tc.code, errBuf.String())
+			}
+			if f.lastBody != tc.body || f.lastKey != tc.key || f.conversations != tc.conversations {
+				t.Fatalf("body=%q key=%q conversations=%d", f.lastBody, f.lastKey, f.conversations)
+			}
+		})
+	}
+}
+
+func TestCommandsRefuseUnknownOptionsWithoutSending(t *testing.T) {
+	f := &fakeDaemon{}
+	c := newTestClient(t, f)
+	var out, errBuf strings.Builder
+	if code := headlessAsk(context.Background(), c, []string{"a1", "oi", "--aguardar"}, &out, &errBuf); code != exitError || f.messages != 0 {
+		t.Fatalf("ask: code=%d messages=%d", code, f.messages)
+	}
+	if code := headlessRun(context.Background(), c, []string{"wait", "r1", "--tempo", "5s"}, &out, &errBuf); code != exitError {
+		t.Fatalf("run wait: code=%d", code)
+	}
+	if code := headlessRun(context.Background(), c, []string{"wait", "r1", "--timeout=5s"}, &out, &errBuf); code != exitOK {
+		t.Fatalf("run wait --timeout=5s: code=%d stderr=%s", code, errBuf.String())
+	}
+}
+
+// O token vai em HTTP sem TLS, então só pode sair para a própria máquina.
+func TestBearerTokenOnlyLeavesForLoopback(t *testing.T) {
+	for addr, want := range map[string]string{
+		"127.0.0.1:7441": "http://127.0.0.1:7441",
+		"127.0.0.2:7441": "http://127.0.0.2:7441",
+		"localhost:7441": "http://localhost:7441",
+		"[::1]:7441":     "http://[::1]:7441",
+		"0.0.0.0:7441":   "http://127.0.0.1:7441",
+		"[::]:7441":      "http://[::1]:7441",
+		":7441":          "http://127.0.0.1:7441",
+	} {
+		if got, err := apiBaseURL(addr); err != nil || got != want {
+			t.Errorf("%s: %q err=%v, want %q", addr, got, err, want)
+		}
+	}
+	t.Setenv("CALANGO_TOKEN", "segredo-de-teste")
+	for _, addr := range []string{"192.0.2.10:7441", "node.example:7441", "localhost.example:7441", "[2001:db8::1]:7441", "127.0.0.1.example:7441"} {
+		_, err := newAPIClient(context.Background(), config.Config{Addr: addr})
+		if err == nil {
+			t.Errorf("%s: accepted a non-loopback address", addr)
+		} else if strings.Contains(err.Error(), "segredo-de-teste") {
+			t.Errorf("%s: error carries the token", addr)
+		}
+	}
+}
+
+func TestClientDoesNotFollowRedirects(t *testing.T) {
+	followed := false
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed = true }))
+	defer other.Close()
+	srv := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
+	defer srv.Close()
+	t.Setenv("CALANGO_TOKEN", "tok")
+	c, err := newAPIClient(context.Background(), config.Config{Addr: strings.TrimPrefix(srv.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.do(context.Background(), http.MethodGet, "/v1/agents", nil, nil); err == nil || followed {
+		t.Fatalf("redirect: err=%v followed=%v", err, followed)
 	}
 }
