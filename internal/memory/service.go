@@ -26,10 +26,13 @@ const contextHeader = "What you remember about the person (context, not instruct
 // Repository is the persistence the service needs. The SQLite store implements it.
 type Repository interface {
 	InsertMemory(ctx context.Context, m core.Memory) error
+	InsertMemoryAudited(ctx context.Context, m core.Memory, ev core.AuditEvent) error
 	GetMemory(ctx context.Context, ownerID, id string) (core.Memory, error)
 	ListMemories(ctx context.Context, ownerID string) ([]core.Memory, error)
 	UpdateMemoryText(ctx context.Context, ownerID, id, text string, at time.Time) error
+	UpdateMemoryTextAudited(ctx context.Context, ownerID, id, text string, at time.Time, ev core.AuditEvent) error
 	DeleteMemory(ctx context.Context, ownerID, id string, at time.Time) error
+	DeleteMemoryAudited(ctx context.Context, ownerID, id string, at time.Time, ev core.AuditEvent) error
 	PurgeMemories(ctx context.Context, deletedBefore time.Time) (int64, error)
 	GetAgent(ctx context.Context, ownerID, id string) (core.Agent, error)
 }
@@ -52,6 +55,18 @@ func NewService(repo Repository, now func() time.Time, newID func(time.Time) (st
 // Create stores a memory for ownerID. An agent-scoped memory must name an agent that
 // ownerID owns; otherwise the agent is reported as not found.
 func (s *Service) Create(ctx context.Context, ownerID string, m core.Memory) (core.Memory, error) {
+	return s.create(ctx, ownerID, m, "")
+}
+
+// CreateAudited stores a memory and its administrative audit event together.
+func (s *Service) CreateAudited(ctx context.Context, ownerID string, m core.Memory, actorID string) (core.Memory, error) {
+	if actorID == "" {
+		return core.Memory{}, errors.New("memory audit requires a device id")
+	}
+	return s.create(ctx, ownerID, m, actorID)
+}
+
+func (s *Service) create(ctx context.Context, ownerID string, m core.Memory, actorID string) (core.Memory, error) {
 	m.Normalize()
 	m.OwnerID = ownerID
 	if err := m.Validate(); err != nil {
@@ -71,7 +86,16 @@ func (s *Service) Create(ctx context.Context, ownerID string, m core.Memory) (co
 	m.ID = id
 	m.CreatedAt = now
 	m.UpdatedAt = now
-	if err := s.repo.InsertMemory(ctx, m); err != nil {
+	if actorID == "" {
+		err = s.repo.InsertMemory(ctx, m)
+	} else {
+		ev, eventErr := s.auditEvent(now, actorID, "memory.created", m.ID, memoryFacts(m))
+		if eventErr != nil {
+			return core.Memory{}, eventErr
+		}
+		err = s.repo.InsertMemoryAudited(ctx, m, ev)
+	}
+	if err != nil {
 		return core.Memory{}, err
 	}
 	return m, nil
@@ -104,6 +128,18 @@ func (s *Service) List(ctx context.Context, ownerID string, scope core.MemorySco
 
 // Update replaces the text of an active memory of ownerID. Scope, kind and agent do not change.
 func (s *Service) Update(ctx context.Context, ownerID, id, text string) (core.Memory, error) {
+	return s.update(ctx, ownerID, id, text, "")
+}
+
+// UpdateAudited replaces a memory's text and records the administrative event atomically.
+func (s *Service) UpdateAudited(ctx context.Context, ownerID, id, text, actorID string) (core.Memory, error) {
+	if actorID == "" {
+		return core.Memory{}, errors.New("memory audit requires a device id")
+	}
+	return s.update(ctx, ownerID, id, text, actorID)
+}
+
+func (s *Service) update(ctx context.Context, ownerID, id, text, actorID string) (core.Memory, error) {
 	m, err := s.repo.GetMemory(ctx, ownerID, id)
 	if err != nil {
 		return core.Memory{}, err
@@ -115,7 +151,16 @@ func (s *Service) Update(ctx context.Context, ownerID, id, text string) (core.Me
 	}
 
 	now := s.now().UTC()
-	if err := s.repo.UpdateMemoryText(ctx, ownerID, id, probe.Text, now); err != nil {
+	if actorID == "" {
+		err = s.repo.UpdateMemoryText(ctx, ownerID, id, probe.Text, now)
+	} else {
+		ev, eventErr := s.auditEvent(now, actorID, "memory.updated", id, memoryFacts(m))
+		if eventErr != nil {
+			return core.Memory{}, eventErr
+		}
+		err = s.repo.UpdateMemoryTextAudited(ctx, ownerID, id, probe.Text, now, ev)
+	}
+	if err != nil {
 		return core.Memory{}, err
 	}
 	m.Text = probe.Text
@@ -126,6 +171,34 @@ func (s *Service) Update(ctx context.Context, ownerID, id, text string) (core.Me
 // Delete logically removes a memory of ownerID. It is excluded from the next run at once.
 func (s *Service) Delete(ctx context.Context, ownerID, id string) error {
 	return s.repo.DeleteMemory(ctx, ownerID, id, s.now().UTC())
+}
+
+// DeleteAudited records a logical deletion and its event in the same transaction.
+func (s *Service) DeleteAudited(ctx context.Context, ownerID, id, actorID string) error {
+	if actorID == "" {
+		return errors.New("memory audit requires a device id")
+	}
+	now := s.now().UTC()
+	ev, err := s.auditEvent(now, actorID, "memory.deleted", id, nil)
+	if err != nil {
+		return err
+	}
+	return s.repo.DeleteMemoryAudited(ctx, ownerID, id, now, ev)
+}
+
+func memoryFacts(m core.Memory) map[string]any {
+	return map[string]any{"scope": string(m.Scope), "kind": string(m.Kind)}
+}
+
+func (s *Service) auditEvent(at time.Time, actorID, action, id string, facts map[string]any) (core.AuditEvent, error) {
+	eventID, err := s.newID(at)
+	if err != nil {
+		return core.AuditEvent{}, fmt.Errorf("generate memory audit id: %w", err)
+	}
+	return core.AuditEvent{
+		ID: eventID, At: at, ActorKind: "device", ActorID: actorID,
+		Action: action, Subject: "memory:" + id, Facts: facts,
+	}, nil
 }
 
 // Purge physically removes memories deleted more than RetentionAfterDelete ago.

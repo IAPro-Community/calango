@@ -117,6 +117,21 @@ func TestParseBudgetReadsMultipliersAndRefusesAmbiguity(t *testing.T) {
 		"10.00.000 tokens":    0,
 		"2000m tokens":        0, // acima do teto
 		"99999999999k tokens": 0,
+		// A expressão inteira precisa ser um valor válido; um pedaço dela não serve.
+		"-2k tokens":                          0,
+		"1e3 tokens":                          0,
+		"0x10 tokens":                         0,
+		"1000-2000 tokens":                    0,
+		"1000 a 2000 tokens":                  0,
+		"entre 100 mil e 200 mil tokens":      0,
+		"10 500 tokens":                       0,
+		"~5k tokens":                          0,
+		"500 tokens ou 2k tokens":             0,
+		"limite:50k tokens":                   50_000,
+		"(50k tokens)":                        50_000,
+		"modelo gpt-5, 100 mil tokens":        100_000,
+		"modelo gpt-5 e 100 mil tokens":       100_000,
+		"2k tokens. Repito: limite 2k tokens": 2_000,
 	} {
 		d, err := Parse("Agente chamado Ana, modelo x1, "+text, nil)
 		if err != nil {

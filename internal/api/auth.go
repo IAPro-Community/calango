@@ -23,5 +23,6 @@ func (h *handler) rotateToken(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	h.auditAdmin(r, "auth.token_rotated", "token", nil)
 	writeJSON(w, http.StatusOK, rotatedTokenResponse{Token: token})
 }

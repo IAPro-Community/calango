@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"calango/internal/audit"
+	"calango/internal/core"
 )
 
 type fakeAudit struct{ v audit.Verification }
@@ -15,6 +16,8 @@ type fakeAudit struct{ v audit.Verification }
 func (f fakeAudit) VerifyAudit(context.Context) (audit.Verification, error) { return f.v, nil }
 
 func (fakeAudit) ExportAudit(context.Context) (audit.Export, error) { return audit.Export{}, nil }
+
+func (fakeAudit) AppendAudit(context.Context, core.AuditEvent) error { return nil }
 
 func TestAuditVerifyReportsTheFirstBreak(t *testing.T) {
 	h := &handler{

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,9 +13,33 @@ import (
 
 // ListConversationViews returns the owner's conversations with organization
 // state and unread agent messages. query filters by title or agent name
-// (case-insensitive, substring). Archived conversations are included.
+// (case-insensitive, substring). Archived conversations are included. The match runs here
+// because SQLite only folds the case of ASCII letters.
 func (s *Store) ListConversationViews(ctx context.Context, ownerID, query string) ([]core.ConversationView, error) {
-	like := "%" + escapeLike(strings.ToLower(strings.TrimSpace(query))) + "%"
+	views, err := s.conversationViews(ctx, ownerID, "")
+	needle := strings.ToLower(strings.TrimSpace(query))
+	if err != nil || needle == "" {
+		return views, err
+	}
+	return slices.DeleteFunc(views, func(v core.ConversationView) bool {
+		return !strings.Contains(strings.ToLower(v.Title), needle) && !strings.Contains(strings.ToLower(v.AgentName), needle)
+	}), nil
+}
+
+// GetConversationView returns one conversation of the owner with its organization state.
+func (s *Store) GetConversationView(ctx context.Context, ownerID, conversationID string) (core.ConversationView, error) {
+	views, err := s.conversationViews(ctx, ownerID, conversationID)
+	if err != nil {
+		return core.ConversationView{}, err
+	}
+	if len(views) == 0 {
+		return core.ConversationView{}, fmt.Errorf("conversation %s: %w", conversationID, core.ErrNotFound)
+	}
+	return views[0], nil
+}
+
+// conversationViews reads the owner's conversations, or only conversationID when it is set.
+func (s *Store) conversationViews(ctx context.Context, ownerID, conversationID string) ([]core.ConversationView, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id, c.kind, c.title, c.created_at, a.id, a.name,
 		COALESCE(p.pinned, 0), COALESCE(p.archived, 0), p.last_read_at,
 		(SELECT COUNT(*) FROM messages m
@@ -25,8 +50,8 @@ func (s *Store) ListConversationViews(ctx context.Context, ownerID, query string
 		JOIN agents a ON a.id = m.member_id
 		LEFT JOIN conversation_prefs p ON p.conversation_id = c.id AND p.owner_id = a.owner_id
 		WHERE a.owner_id = ?
-		  AND (? = '' OR lower(c.title) LIKE ? ESCAPE '\' OR lower(a.name) LIKE ? ESCAPE '\')
-		ORDER BY c.created_at DESC, c.id DESC`, ownerID, strings.TrimSpace(query), like, like)
+		  AND (? = '' OR c.id = ?)
+		ORDER BY c.created_at DESC, c.id DESC`, ownerID, conversationID, conversationID)
 	if err != nil {
 		return nil, fmt.Errorf("list conversation views: %w", err)
 	}
@@ -96,9 +121,4 @@ func nullableInt(v *bool) any {
 		return 1
 	}
 	return 0
-}
-
-func escapeLike(s string) string {
-	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	return r.Replace(s)
 }

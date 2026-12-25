@@ -39,7 +39,13 @@ func TestSkillsProposalLifecycle(t *testing.T) {
 	if err := json.Unmarshal(edit.Body.Bytes(), &got); err != nil || got.Version != 2 || got.Status != "proposed" {
 		t.Fatalf("after edit: %v %+v", err, got)
 	}
-	approve := call(t, h, http.MethodPatch, "/v1/skills/"+created.ID, testToken, `{"action":"approve"}`)
+	for body, want := range map[string]int{
+		`{"action":"approve"}`:             http.StatusBadRequest, // no version reviewed
+		`{"action":"approve","version":1}`: http.StatusConflict,   // text changed since
+	} {
+		expectStatus(t, call(t, h, http.MethodPatch, "/v1/skills/"+created.ID, testToken, body), want)
+	}
+	approve := call(t, h, http.MethodPatch, "/v1/skills/"+created.ID, testToken, `{"action":"approve","version":2}`)
 	expectStatus(t, approve, http.StatusOK)
 	if err := json.Unmarshal(approve.Body.Bytes(), &got); err != nil || got.Status != "active" || got.ApprovedAt == nil {
 		t.Fatalf("after approve: %v %+v", err, got)
