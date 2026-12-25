@@ -63,6 +63,7 @@ Outros pontos:
 - **Auditoria:** ações importantes (aprovações, troca de versão do Maestro, entre outras) ficam numa cadeia de registros encadeados por hash. A tela **Auditoria** verifica a cadeia e exporta em JSONL ou CSV.
 - **Exportar seus dados:** `GET /v1/privacy/export` devolve um JSON com agentes, memórias, conversas, rotinas, tarefas, skills, projetos autorizados, dispositivos e os nomes dos itens do cofre. Chaves e tokens guardados no cofre não saem.
   - **Revise o arquivo antes de compartilhar.** Mensagens, memórias, instruções e prompts saem como foram escritos. Se você colou uma senha numa conversa, ela está no arquivo.
+  - Exportações v1 antigas podem não conter as coleções de skills, projetos e worktrees nem seus totais. A ausência significa que o documento não exportou esses dados, não que existam zero registros.
   - O documento inteiro é montado em memória. Cada coleção é lida separadamente: qualquer escrita durante a exportação pode aparecer em uma parte do arquivo e não em outra.
 - **Apagar tudo:**
   1. feche o app e confirme que o processo `calango` terminou;
