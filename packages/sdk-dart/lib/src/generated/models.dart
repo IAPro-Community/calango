@@ -2338,6 +2338,7 @@ final class SkillPatch {
     this.description,
     this.bodyMd,
     this.action,
+    this.version,
   });
 
   factory SkillPatch.fromJson(Map<String, Object?> json) {
@@ -2346,6 +2347,7 @@ final class SkillPatch {
       description: json['description'] as String?,
       bodyMd: json['body_md'] as String?,
       action: json['action'] == null ? null : SkillAction.fromJson(json['action'] as String),
+      version: json['version'] as int?,
     );
   }
 
@@ -2357,12 +2359,16 @@ final class SkillPatch {
 
   final SkillAction? action;
 
+  /// Version the person reviewed. Required to approve; an older version answers 409.
+  final int? version;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'name': ?name,
       'description': ?description,
       'body_md': ?bodyMd,
       'action': ?action?.toJson(),
+      'version': ?version,
     };
   }
 }
@@ -2630,6 +2636,7 @@ final class TemplatePlanItem {
 
 final class TemplatePlan {
   const TemplatePlan({
+    required this.digest,
     this.manifestId,
     required this.agents,
     required this.routines,
@@ -2638,12 +2645,16 @@ final class TemplatePlan {
 
   factory TemplatePlan.fromJson(Map<String, Object?> json) {
     return TemplatePlan(
+      digest: json['digest'] as String,
       manifestId: json['manifest_id'] as String?,
       agents: (json['agents'] as List<Object?>).map((e) => TemplatePlanItem.fromJson(e as Map<String, Object?>)).toList(),
       routines: (json['routines'] as List<Object?>).map((e) => TemplatePlanItem.fromJson(e as Map<String, Object?>)).toList(),
       skills: (json['skills'] as List<Object?>).map((e) => TemplatePlanItem.fromJson(e as Map<String, Object?>)).toList(),
     );
   }
+
+  /// Identifies the manifest, this plan and the provider accounts it binds. Send it as plan to import.
+  final String digest;
 
   final String? manifestId;
 
@@ -2655,6 +2666,7 @@ final class TemplatePlan {
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
+      'digest': digest,
       'manifest_id': ?manifestId,
       'agents': agents.map((e) => e.toJson()).toList(),
       'routines': routines.map((e) => e.toJson()).toList(),
