@@ -14,7 +14,7 @@ Alterações relevantes serão registradas por versão publicada.
 - Conversas com busca, fixar, arquivar e não lidas (#220). O que a Web guardava no navegador é migrado uma vez para o daemon.
 - Rascunho de agente a partir de uma descrição, montado localmente (#123).
 - Linha de comando para agentes, mensagens e execuções, e servidor MCP de controle, que por padrão só lê (#219).
-- Projetos autorizados, worktree por tarefa, árvore de arquivos, diff e editor (#82, #83, #85).
+- Projetos autorizados (só dentro da pasta pessoal ou de `CALANGO_PROJECTS_ROOT`), worktree por tarefa, árvore de arquivos, diff e editor (#82, #83, #85).
 - Exportação dos dados do dono, com aviso de texto livre não revisado (#46).
 
 **Compatibilidade e atualização**

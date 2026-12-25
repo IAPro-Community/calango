@@ -61,7 +61,7 @@ Em **Conversas**, busque por título ou agente, fixe e arquive. Arquivar não ca
 
 ### Outras telas
 
-- **Projetos:** autorize a pasta de um repositório Git e crie um worktree por tarefa. Dá para ver as alterações, editar arquivos, abrir no terminal, integrar na branch padrão ou descartar. O Calango recusa integrar ou descartar quando há trabalho não salvo em commit ou quando o repositório mudou no meio da operação. Salvar no editor grava no disco; o commit é seu.
+- **Projetos:** autorize a pasta de um repositório Git e crie um worktree por tarefa. A pasta precisa estar dentro da sua pasta pessoal; para usar outro disco, inicie o Calango com `CALANGO_PROJECTS_ROOT` apontando para ele. Dá para ver as alterações, editar arquivos, abrir no terminal, integrar na branch padrão ou descartar. O Calango recusa integrar ou descartar quando há trabalho não salvo em commit ou quando o repositório mudou no meio da operação. Salvar no editor grava no disco; o commit é seu.
 
 - **Rotinas:** pedidos que o agente roda sozinho, por agenda cron (por exemplo `0 8 * * 1-5`) ou por intervalo (`1h`). Na tela do app dá para criar, pausar e retomar. Rodar uma vez na hora não tem botão no desktop: use `POST /v1/routines/{id}/run` ou o botão **Executar agora** do [Piloto Web](piloto-web.md). A execução entra na fila e começa no próximo ciclo do agendador, em até 30 segundos.
 - **Uso e custos:** tokens e custo agrupados por agente, rotina ou modelo. Quando o preço do modelo não é conhecido, a linha aparece como custo desconhecido.
