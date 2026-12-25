@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -112,41 +113,29 @@ func newControlServer(client *apiClient, allowSend, allowControl bool) *mcp.Serv
 		if timeout > 120*time.Second {
 			timeout = 120 * time.Second
 		}
-		deadline := time.Now().Add(timeout)
-		for {
-			raw, _, err := client.do(ctx, http.MethodGet, "/v1/runs/"+url.PathEscape(in.RunID), nil, nil)
-			if err != nil {
-				return mcpError(err), nil
-			}
-			var r runStatus
-			if err := json.Unmarshal(raw, &r); err != nil {
-				return mcpError(err), nil
-			}
-			switch r.Status {
-			case "done", "failed", "stopped":
-				return textResult(string(raw)), nil
-			case "waiting_approval":
-				// A person must decide. The MCP caller learns it needs the user; nothing is approved.
-				out, _ := json.Marshal(map[string]any{
-					"run_id": r.ID, "status": r.Status, "needs_user": true,
-					"message": "the run is waiting for a person to decide an approval; MCP cannot approve",
-				})
-				return textResult(string(out)), nil
-			}
-			if time.Now().After(deadline) {
-				out, _ := json.Marshal(map[string]any{
-					"run_id": r.ID, "status": r.Status, "timeout": true, "needs_user": r.Status == "waiting_approval",
-				})
-				return textResult(string(out)), nil
-			}
-			select {
-			case <-ctx.Done():
-				out, _ := json.Marshal(map[string]any{"run_id": r.ID, "status": r.Status, "timeout": true, "cancelled": true})
-				return textResult(string(out)), nil
-			case <-time.After(150 * time.Millisecond):
-			}
+		r, code := client.waitRun(ctx, in.RunID, timeout)
+		out := map[string]any{"run_id": in.RunID, "status": r.Status}
+		if r.ErrorCode != "" {
+			out["error_code"] = r.ErrorCode
 		}
+		switch code {
+		case exitError:
+			return mcpError(errText("could not read the run")), nil
+		case exitNeedsUser:
+			// A person must decide. The MCP caller learns it needs the user; nothing is approved.
+			out["needs_user"] = true
+			out["message"] = "the run is waiting for a person to decide an approval; MCP cannot approve"
+		case exitTimeout:
+			out["timeout"] = true
+		}
+		raw, _ := json.Marshal(out)
+		return textResult(string(raw)), nil
 	})
+
+	// conversationOf remembers the DM opened for a key, so repeating the call does not open
+	// another one. The daemon binds the key to the first conversation.
+	var conversationsMu sync.Mutex
+	conversationOf := map[string]string{}
 
 	// Opt-in dispatch: send a message to an agent. Requires CALANGO_MCP_ALLOW_SEND=1.
 	srv.AddTool(&mcp.Tool{
@@ -159,7 +148,7 @@ func newControlServer(client *apiClient, allowSend, allowControl bool) *mcp.Serv
 				"agent_id":        map[string]any{"type": "string"},
 				"conversation_id": map[string]any{"type": "string"},
 				"text":            map[string]any{"type": "string"},
-				"idempotency_key": map[string]any{"type": "string", "description": "Required. Repeating it returns the same message and run."},
+				"idempotency_key": map[string]any{"type": "string", "description": "Required. Repeating it returns the same message and run. After this MCP process restarts, also pass the conversation_id of the first answer."},
 			},
 			"required": []string{"text", "idempotency_key"},
 		},
@@ -181,17 +170,23 @@ func newControlServer(client *apiClient, allowSend, allowControl bool) *mcp.Serv
 			if in.AgentID == "" {
 				return mcpError(errText("send_message needs agent_id or conversation_id")), nil
 			}
-			raw, _, err := client.do(ctx, http.MethodPost, "/v1/conversations", map[string]any{"agent_id": in.AgentID}, nil)
-			if err != nil {
-				return mcpError(err), nil
+			conversationsMu.Lock()
+			defer conversationsMu.Unlock()
+			opened := in.AgentID + "\x00" + in.IdempotencyKey
+			if convID = conversationOf[opened]; convID == "" {
+				raw, _, err := client.do(ctx, http.MethodPost, "/v1/conversations", map[string]any{"agent_id": in.AgentID}, nil)
+				if err != nil {
+					return mcpError(err), nil
+				}
+				var c struct {
+					ID string `json:"id"`
+				}
+				if err := json.Unmarshal(raw, &c); err != nil || c.ID == "" {
+					return mcpError(errText("invalid conversation response")), nil
+				}
+				convID = c.ID
+				conversationOf[opened] = convID
 			}
-			var c struct {
-				ID string `json:"id"`
-			}
-			if err := json.Unmarshal(raw, &c); err != nil || c.ID == "" {
-				return mcpError(errText("invalid conversation response")), nil
-			}
-			convID = c.ID
 		}
 		raw, _, err := client.do(ctx, http.MethodPost, "/v1/conversations/"+url.PathEscape(convID)+"/messages",
 			map[string]any{"body": in.Text}, map[string]string{"Idempotency-Key": in.IdempotencyKey})

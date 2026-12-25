@@ -186,14 +186,21 @@ func (c *apiClient) getRun(ctx context.Context, id string) (runStatus, error) {
 }
 
 // waitRun polls until the run reaches a terminal state, needs the person
-// (waiting_approval) or the timeout passes. It never approves anything.
+// (waiting_approval) or the timeout passes, even in the middle of a response. It never
+// approves anything.
 func (c *apiClient) waitRun(ctx context.Context, id string, timeout time.Duration) (runStatus, int) {
-	deadline := time.Now().Add(timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var last runStatus
 	for {
 		r, err := c.getRun(ctx, id)
+		if ctx.Err() != nil {
+			return last, exitTimeout
+		}
 		if err != nil {
 			return runStatus{}, exitError
 		}
+		last = r
 		switch r.Status {
 		case "done":
 			return r, exitOK
@@ -203,9 +210,6 @@ func (c *apiClient) waitRun(ctx context.Context, id string, timeout time.Duratio
 			return r, exitRunFailed
 		case "waiting_approval":
 			return r, exitNeedsUser
-		}
-		if time.Now().After(deadline) {
-			return r, exitTimeout
 		}
 		select {
 		case <-ctx.Done():
@@ -349,7 +353,7 @@ func headlessAsk(ctx context.Context, client *apiClient, args []string, stdout, 
 	fs := flag.NewFlagSet("ask", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	conversation := fs.String("conversation", "", "existing conversation id")
-	key := fs.String("idempotency-key", "", "idempotency key for the message (generated when empty)")
+	key := fs.String("idempotency-key", "", "idempotency key for the message (generated when empty); requires --conversation")
 	wait := fs.Bool("wait", false, "wait for the run to finish")
 	timeout := fs.Duration("timeout", 60*time.Second, "wait timeout")
 	rest, err := parseInterspersed(fs, args)
@@ -359,6 +363,12 @@ func headlessAsk(ctx context.Context, client *apiClient, args []string, stdout, 
 	if len(rest) < 2 || *timeout <= 0 {
 		fmt.Fprintln(stderr, "uso: calango ask <agent_id> <mensagem> [--conversation id] [--idempotency-key k] [--wait] [--timeout 60s]")
 		fmt.Fprintln(stderr, "     use -- antes da mensagem se ela tiver palavras que começam com -")
+		return exitError
+	}
+	if *key != "" && *conversation == "" {
+		// Repeating the command would open another conversation, and the daemon binds the
+		// key to the first one.
+		fmt.Fprintln(stderr, "calango: --idempotency-key exige --conversation, para a repetição cair na mesma conversa")
 		return exitError
 	}
 	agentID, message := rest[0], strings.Join(rest[1:], " ")

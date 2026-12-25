@@ -160,7 +160,7 @@ func TestASKSendsIdempotentMessageAndWaits(t *testing.T) {
 	t.Setenv("CALANGO_TOKEN", "tok")
 	client := &apiClient{base: srv.URL, token: "tok", http: srv.Client()}
 	var out, errBuf strings.Builder
-	code := headlessAsk(context.Background(), client, []string{"--wait", "--idempotency-key", "k-1", "a1", "olá", "mundo"}, &out, &errBuf)
+	code := headlessAsk(context.Background(), client, []string{"--wait", "--idempotency-key", "k-1", "--conversation", "c9", "a1", "olá", "mundo"}, &out, &errBuf)
 	if code != exitOK {
 		t.Fatalf("ask code=%d stderr=%s", code, errBuf.String())
 	}
@@ -265,9 +265,13 @@ func TestControlMCPOptInSendAndStop(t *testing.T) {
 	if f.lastKey != "k-mcp" {
 		t.Fatalf("idempotency key = %q", f.lastKey)
 	}
+	// Repeating the key reuses the conversation it opened instead of leaving an empty one.
+	if text, isErr = callTool(t, sess, "send_message", map[string]any{"agent_id": "a1", "text": "oi", "idempotency_key": "k-mcp"}); isErr || f.conversations != 1 {
+		t.Fatalf("repeated key: isError=%v text=%s conversations=%d", isErr, text, f.conversations)
+	}
 	// Missing idempotency key is refused before reaching the daemon.
 	text, isErr = callTool(t, sess, "send_message", map[string]any{"agent_id": "a1", "text": "oi"})
-	if !isErr || !strings.Contains(text, "idempotency_key") || f.messages != 1 {
+	if !isErr || !strings.Contains(text, "idempotency_key") || f.messages != 2 {
 		t.Fatalf("missing key: isError=%v text=%s messages=%d", isErr, text, f.messages)
 	}
 	text, isErr = callTool(t, sess, "stop_run", map[string]any{"run_id": "r1"})
@@ -286,8 +290,8 @@ func TestAskAcceptsTheDocumentedOrder(t *testing.T) {
 		code          int
 	}{
 		"options last":    {[]string{"a1", "olá", "mundo", "--conversation", "c9", "--idempotency-key", "k-2", "--wait", "--timeout", "2s"}, "olá mundo", "k-2", 0, exitRunFailed},
-		"options between": {[]string{"a1", "--idempotency-key=k-3", "olá"}, "olá", "k-3", 1, exitOK},
-		"after --":        {[]string{"--idempotency-key", "k-4", "a1", "--", "use", "--wait", "aqui"}, "use --wait aqui", "k-4", 1, exitOK},
+		"options between": {[]string{"a1", "--idempotency-key=k-3", "--conversation=c9", "olá"}, "olá", "k-3", 0, exitOK},
+		"after --":        {[]string{"--idempotency-key", "k-4", "--conversation", "c9", "a1", "--", "use", "--wait", "aqui"}, "use --wait aqui", "k-4", 0, exitOK},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakeDaemon{runStatuses: []string{"failed"}}
@@ -356,5 +360,50 @@ func TestClientDoesNotFollowRedirects(t *testing.T) {
 	}
 	if _, _, err := c.do(context.Background(), http.MethodGet, "/v1/agents", nil, nil); err == nil || followed {
 		t.Fatalf("redirect: err=%v followed=%v", err, followed)
+	}
+}
+
+// O prazo vale para a resposta em curso, não só entre consultas: uma resposta que chega
+// depois dele não pode virar sucesso.
+func TestWaitRunTimesOutDuringASlowResponse(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+		_, _ = w.Write([]byte(`{"id":"r1","status":"done"}`))
+	}))
+	defer srv.Close()
+	defer close(release)
+	late := time.AfterFunc(2*time.Second, func() { release <- struct{}{} })
+	defer late.Stop()
+
+	c := &apiClient{base: srv.URL, token: "tok", http: srv.Client()}
+	start := time.Now()
+	_, code := c.waitRun(context.Background(), "r1", 100*time.Millisecond)
+	if code != exitTimeout || time.Since(start) > time.Second {
+		t.Fatalf("code=%d after %v, want %d right after the timeout", code, time.Since(start), exitTimeout)
+	}
+}
+
+// Sem conversa, cada tentativa criaria outra DM antes de o daemon recusar a chave repetida.
+func TestAskWithAKeyRequiresTheConversation(t *testing.T) {
+	f := &fakeDaemon{}
+	c := newTestClient(t, f)
+	var out, errOut strings.Builder
+	if code := headlessAsk(context.Background(), c, []string{"a1", "oi", "--idempotency-key", "k1"}, &out, &errOut); code != exitError {
+		t.Fatalf("code = %d, want %d", code, exitError)
+	}
+	if !strings.Contains(errOut.String(), "--conversation") || f.conversations != 0 || f.messages != 0 {
+		t.Fatalf("stderr=%q conversations=%d messages=%d", errOut.String(), f.conversations, f.messages)
+	}
+	for range 2 {
+		if code := headlessAsk(context.Background(), c, []string{"a1", "oi", "--idempotency-key", "k1", "--conversation", "c9"}, &out, &errOut); code != exitOK {
+			t.Fatalf("ask in the conversation: code=%d stderr=%s", code, errOut.String())
+		}
+	}
+	if f.conversations != 0 || f.lastKey != "k1" {
+		t.Fatalf("conversations=%d key=%q", f.conversations, f.lastKey)
 	}
 }
