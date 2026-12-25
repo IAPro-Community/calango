@@ -43,7 +43,7 @@ var (
 	numberRe    = regexp.MustCompile(`^\d[\d.,]*$`)
 	// rangeRe matches a number that ends right before the amount, alone ("10 500") or
 	// joined by a range word ("100 mil a").
-	rangeRe   = regexp.MustCompile(`(?i)(?:^|\s)[\d.,]*\d(?:\s*(?:k|mil|m))?\s+(?:(?:a|à|e|até|ou|to|and|or|-|–|—)\s+)?$`)
+	rangeRe   = regexp.MustCompile(`(?i)(?:^|[\s:=("])[\d.,]*\d(?:\s*(?:k|mil|m))?(?:\s+(?:(?:a|à|e|até|ou|to|and|or)\s+)?|\s*[-–—]\s*)$`)
 	modelRe   = regexp.MustCompile(`(?i)(?:modelo|model)\s*[:=]?\s*([\w.:/-]{1,60})`)
 	trustedRe = regexp.MustCompile(`(?i)\b(trusted|confiar\s+totalmente|aprovar\s+automaticamente)\b`)
 	alwaysRe  = regexp.MustCompile(`(?i)\b(always\s+ask|pedir\s+aprova[çc][ãa]o\s+sempre)\b`)
@@ -141,7 +141,13 @@ var groupedRe = regexp.MustCompile(`^\d{1,3}(?:(?:\.\d{3})+|(?:,\d{3})+)$`)
 // three digits, where it could be either. Anything ambiguous or fractional is refused, so
 // the person fills the budget instead of getting a guess.
 func parseAmount(raw, multiplier string) (int64, bool) {
-	raw = strings.TrimRight(raw, ".,")
+	// Allow a single punctuation mark, never an arbitrary run of separators.
+	if last := len(raw) - 1; last >= 0 && (raw[last] == '.' || raw[last] == ',') {
+		raw = raw[:last]
+		if len(raw) == 0 || raw[len(raw)-1] == '.' || raw[len(raw)-1] == ',' {
+			return 0, false
+		}
+	}
 	factor := int64(1)
 	switch multiplier {
 	case "k", "mil":

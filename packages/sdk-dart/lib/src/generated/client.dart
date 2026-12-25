@@ -760,7 +760,7 @@ final class CalangoClient {
 
   /// Edit or review a skill
   ///
-  /// Every change of text or status bumps the version, and edits re-run the safety checks. approve requires the version that was reviewed; a review based on an older version answers 409 and changes nothing. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
+  /// Every change of text or status bumps the version, and edits re-run the safety checks. Every PATCH requires the positive integer version originally read by the client. A missing or invalid version answers 400; a different version answers 409 and changes nothing. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
   Future<Skill> reviewSkill(String id, SkillPatch body) async {
     final response = await _transport.sendJson(
       'PATCH',

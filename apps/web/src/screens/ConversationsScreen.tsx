@@ -7,6 +7,7 @@ import { useConnection, useStreamEvents } from '../connection';
 import { isMessage, isRun, upsertMessage } from '../events';
 import { errorKey } from '../errors';
 import {
+  createPrefsQueue,
   forgetLocalPrefs,
   migrateLocalPrefs,
   organizeConversations,
@@ -89,21 +90,25 @@ export function ConversationsScreen() {
 
   // Uma tentativa por abertura da tela; o que falhar continua no navegador para a próxima.
   const migrated = useRef(false);
+  const runPrefs = useMemo(createPrefsQueue, []);
   useEffect(() => {
     if (data === null || migrated.current) return;
     migrated.current = true;
-    migrateLocalPrefs(data.conversations, (id, patch) => client.organizeConversation(id, patch))
+    migrateLocalPrefs(data.conversations, (id, patch) => client.organizeConversation(id, patch), runPrefs)
       .then((saved) => saved && refresh())
       .catch((err: unknown) => setOrganizeError(t(errorKey(err))));
-  }, [client, data, refresh, t]);
+  }, [client, data, refresh, runPrefs, t]);
 
   async function organize(conversationId: string, patch: { pinned?: boolean; archived?: boolean; read?: boolean }) {
     setOrganizeError(null);
     try {
       // Atualiza a lista a partir da resposta do daemon sem esperar outro GET. Só os
       // campos deste pedido são aplicados: uma resposta atrasada não desfaz outra mudança.
-      const updated = await client.organizeConversation(conversationId, patch);
-      if (patch.read === undefined) forgetLocalPrefs(conversationId);
+      const updated = await runPrefs(conversationId, patch, async () => {
+        const result = await client.organizeConversation(conversationId, patch);
+        forgetLocalPrefs(conversationId, patch);
+        return result;
+      });
       const applied: Partial<Conversation> = {
         ...(patch.pinned === undefined ? {} : { pinned: updated.pinned }),
         ...(patch.archived === undefined ? {} : { archived: updated.archived }),

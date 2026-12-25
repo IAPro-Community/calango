@@ -5,6 +5,7 @@ package ade
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -699,7 +700,7 @@ func (s *Service) ReadFile(ctx context.Context, ownerID, id, path string) ([]byt
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	data, err := readBounded(root, rel)
+	data, _, err := readBounded(root, rel)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%w: file does not exist", core.ErrNotFound)
 	}
@@ -715,27 +716,27 @@ func (s *Service) ReadFile(ctx context.Context, ownerID, id, path string) ([]byt
 // readBounded reads at most one byte past MaxFileBytes, enough to tell that the file is
 // over the limit. Another process can grow it at any time, so its size is not trusted.
 // The error is fs.ErrNotExist only when nothing at all is at rel.
-func readBounded(root *os.Root, rel string) ([]byte, error) {
+func readBounded(root *os.Root, rel string) ([]byte, fs.FileMode, error) {
 	info, err := root.Lstat(rel)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+		return nil, 0, err
 	}
 	if err != nil {
-		return nil, errOutside
+		return nil, 0, errOutside
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%w: not a regular file", core.ErrInvalidInput)
+		return nil, 0, fmt.Errorf("%w: not a regular file", core.ErrInvalidInput)
 	}
 	f, err := root.Open(rel)
 	if err != nil {
-		return nil, fmt.Errorf("read file: %w", err)
+		return nil, 0, fmt.Errorf("read file: %w", err)
 	}
 	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("read file: %w", err)
+		return nil, 0, fmt.Errorf("read file: %w", err)
 	}
-	return data, nil
+	return data, info.Mode().Perm(), nil
 }
 
 // WriteFile replaces one worktree file with confirmation of the expected
@@ -761,7 +762,7 @@ func (s *Service) WriteFile(ctx context.Context, ownerID, id, path string, expec
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	current, readErr := readBounded(root, rel)
+	current, mode, readErr := readBounded(root, rel)
 	switch {
 	case readErr == nil:
 		if expectedBase64 == nil {
@@ -774,16 +775,59 @@ func (s *Service) WriteFile(ctx context.Context, ownerID, id, path string, expec
 		if expectedBase64 != nil {
 			return fmt.Errorf("%w: file changed since it was loaded", core.ErrConflict)
 		}
+		mode = 0o600
 		if err := root.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
 			return errOutside
 		}
 	default:
 		return readErr
 	}
-	if err := root.WriteFile(rel, content, 0o600); err != nil {
+	// Preserve the former write-access check without truncating the destination.
+	if readErr == nil {
+		check, err := root.OpenFile(rel, os.O_WRONLY, 0)
+		if err != nil {
+			return fmt.Errorf("write file: %w", err)
+		}
+		if err := check.Close(); err != nil {
+			return fmt.Errorf("write file: %w", err)
+		}
+	}
+	if err := replaceEditorFile(root, rel, mode, func(f *os.File) error {
+		_, err := f.Write(content)
+		return err
+	}, (*os.File).Close); err != nil {
 		return fmt.Errorf("write file: %w", err)
 	}
 	return nil
+}
+
+// replaceEditorFile publishes only after the sibling is written and closed.
+func replaceEditorFile(root *os.Root, rel string, mode fs.FileMode, write, closeFile func(*os.File) error) (retErr error) {
+	dir, err := root.OpenRoot(filepath.Dir(rel))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	tmp := ".calango-save-" + rand.Text()
+	f, err := dir.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if retErr != nil {
+			if cleanupErr := dir.Remove(tmp); cleanupErr != nil {
+				retErr = errors.Join(retErr, cleanupErr)
+			}
+		}
+	}()
+	err = write(f)
+	if err == nil {
+		err = f.Chmod(mode.Perm())
+	}
+	if err = errors.Join(err, closeFile(f)); err != nil {
+		return err
+	}
+	return dir.Rename(tmp, filepath.Base(rel))
 }
 
 // FileDiff returns the unified diff of one worktree path (working tree versus
