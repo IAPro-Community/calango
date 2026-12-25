@@ -32,7 +32,7 @@ type ProposalRepository interface {
 	GetSkill(ctx context.Context, ownerID, id string) (core.Skill, error)
 	ListSkills(ctx context.Context, ownerID string, status core.SkillStatus, scope core.SkillScope) ([]core.Skill, error)
 	FindSkillByHash(ctx context.Context, ownerID, contentHash string) (core.Skill, error)
-	UpdateSkill(ctx context.Context, sk core.Skill) error
+	UpdateSkill(ctx context.Context, sk core.Skill, fromVersion int) error
 	DeleteSkill(ctx context.Context, ownerID, id string, at time.Time) error
 	ExpireSkills(ctx context.Context, now time.Time) (int64, error)
 	GetAgent(ctx context.Context, ownerID, id string) (core.Agent, error)
@@ -84,6 +84,9 @@ type ReviewInput struct {
 	Description *string
 	BodyMD      *string
 	Action      string // approve, reject, deactivate
+	// Version is the version the person saw. It is required to approve, and any review
+	// that names an older version is refused, so nobody approves text they did not read.
+	Version int
 }
 
 // ContentHash is the deduplication identity of a skill within an owner. It is
@@ -153,7 +156,8 @@ func (s *ProposalService) Get(ctx context.Context, ownerID, id string) (core.Ski
 	return s.repo.GetSkill(ctx, ownerID, id)
 }
 
-// Review edits and/or transitions a skill. Editing bumps the version; approving
+// Review edits and/or transitions a skill. Every change of text or status bumps the
+// version, and the write only succeeds on the version it was based on. Approving
 // requires the edited content to pass the same safety checks as a proposal. An
 // approval covers only the text that was reviewed: changing an active skill without
 // approving it again sends it back to proposed. A proposal past its expiry can no
@@ -162,6 +166,12 @@ func (s *ProposalService) Review(ctx context.Context, ownerID, id string, in Rev
 	sk, err := s.repo.GetSkill(ctx, ownerID, id)
 	if err != nil {
 		return core.Skill{}, err
+	}
+	if in.Action == "approve" && in.Version == 0 {
+		return core.Skill{}, fmt.Errorf("%w: approving requires the version that was reviewed", core.ErrInvalidInput)
+	}
+	if in.Version != 0 && in.Version != sk.Version {
+		return core.Skill{}, fmt.Errorf("%w: the skill changed since version %d was read", core.ErrConflict, in.Version)
 	}
 	now := s.now().UTC()
 	before := sk
@@ -198,7 +208,6 @@ func (s *ProposalService) Review(ctx context.Context, ownerID, id string, in Rev
 				return core.Skill{}, err
 			}
 			sk.ContentHash = hash
-			sk.Version++
 		}
 		if sk.Name != before.Name || sk.Description != before.Description || sk.BodyMD != before.BodyMD {
 			sk.ApprovedAt = nil
@@ -232,8 +241,11 @@ func (s *ProposalService) Review(ctx context.Context, ownerID, id string, in Rev
 		return core.Skill{}, fmt.Errorf("%w: action must be approve, reject or deactivate", core.ErrInvalidInput)
 	}
 	sk.UpdatedAt = now
+	if sk.Name != before.Name || sk.Description != before.Description || sk.BodyMD != before.BodyMD || sk.Status != before.Status {
+		sk.Version++
+	}
 
-	if err := s.repo.UpdateSkill(ctx, sk); err != nil {
+	if err := s.repo.UpdateSkill(ctx, sk, before.Version); err != nil {
 		return core.Skill{}, err
 	}
 	switch in.Action {
