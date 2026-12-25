@@ -70,6 +70,10 @@ type Config struct {
 	Vault VaultStore
 	// Audit reads the audit chain and exports.
 	Audit AuditLedger
+	// Privacy builds the owner data export. Nil disables GET /v1/privacy/export.
+	Privacy PrivacyExporter
+	// Discovery builds the first-use report. Nil disables GET /v1/discovery.
+	Discovery DiscoveryReader
 	// License reports the evaluated node license for GET /v1/license.
 	License LicenseReader
 	// Token is the live local bearer token; it acts with full scope.
@@ -95,6 +99,8 @@ type handler struct {
 	devices       *devices.Service
 	usage         *usage.Service
 	audit         AuditLedger
+	privacy       PrivacyExporter
+	discovery     DiscoveryReader
 	license       LicenseReader
 	vault         VaultStore
 	conversations *conversations.Service
@@ -131,7 +137,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	h := &handler{
 		agents: cfg.Agents, memories: cfg.Memories, accounts: cfg.Accounts,
 		approvals: cfg.Approvals, devices: cfg.Devices, usage: cfg.Usage,
-		vault: cfg.Vault, audit: cfg.Audit, license: cfg.License, conversations: cfg.Conversations,
+		vault: cfg.Vault, audit: cfg.Audit, privacy: cfg.Privacy, discovery: cfg.Discovery, license: cfg.License, conversations: cfg.Conversations,
 		events: cfg.Events, routines: cfg.Routines, tools: cfg.Tools, tasks: cfg.Tasks,
 		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, skillsBook: cfg.SkillsBook, templates: cfg.Templates, localToken: cfg.Token, ownerID: cfg.OwnerID,
 		deviceID: cfg.DeviceID, pairLimit: newAttemptLimiter(pairAttemptsPerWindow, pairWindow, time.Now),
@@ -148,6 +154,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	h.registerVault(v1)
 	h.registerAuth(v1)
 	h.registerAudit(v1)
+	h.registerPrivacy(v1)
 	h.registerConversations(v1)
 	h.registerTasks(v1)
 	h.registerEvents(v1)

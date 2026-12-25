@@ -102,7 +102,7 @@ func TestProviderKindsOnlyAdvertisesEnabledAdapters(t *testing.T) {
 		}
 		seen[k.Kind] = k.AuthKind
 	}
-	if len(seen) != 2 || seen["codex"] != "oauth_cli" || seen["anthropic"] != "api_key" {
+	if len(seen) != 3 || seen["codex"] != "oauth_cli" || seen["claude"] != "oauth_cli" || seen["anthropic"] != "api_key" {
 		t.Fatalf("unexpected enabled catalog: %+v", kinds)
 	}
 	expectStatus(t, call(t, h, http.MethodGet, "/v1/provider-kinds", "", ""), http.StatusUnauthorized)

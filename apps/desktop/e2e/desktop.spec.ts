@@ -345,6 +345,56 @@ test('app reinicia o daemon depois de uma queda sem perder dados', async ({ desk
   await expect(message(previous)).toHaveCount(1);
 });
 
+test('aprovação pendente sobrevive ao reinício e executa uma vez só', async ({ desktop }, testInfo) => {
+  const { page, api } = desktop;
+  const effects = testInfo.outputPath('connector-effects.txt');
+  mkdirSync(path.dirname(effects), { recursive: true });
+  await onboard(page);
+
+  const [agent] = await api<{ id: string }[]>('GET', '/v1/agents');
+  const connector = await api<{ id: string }>('POST', '/v1/connectors', {
+    name: 'notas',
+    transport: 'stdio',
+    command: process.execPath,
+    args: [path.join(fixturesDir, 'fake-mcp.mjs'), effects],
+  });
+  await api('PUT', `/v1/agents/${agent.id}/tools/${connector.id}`, { access: 'write' });
+
+  await startConversation(page, 'Recuperação');
+  await send(page, 'Salve uma nota [e2e:tool]');
+  await expect(page.locator('.run')).toContainText(t('runWaitingApproval'));
+  const [pending] = await api<{ id: string }[]>('GET', '/v1/approvals?status=pending');
+  expect(pending).toBeDefined();
+
+  // A interrupção acontece com a aprovação ainda pendente e sem efeito no conector.
+  const first = desktop.daemonPid();
+  expect(first).toBeDefined();
+  process.kill(first as number, 'SIGKILL');
+  await expect(page.getByRole('heading', { name: t('daemonRetrying') })).toBeVisible();
+  await expect
+    .poll(() => {
+      const pid = desktop.daemonPid();
+      return pid !== undefined && pid !== first;
+    })
+    .toBe(true);
+
+  // Depois do reinício a mesma aprovação está pendente e decide uma única vez.
+  const approvalsNav = page.getByRole('button', { name: t('navApprovals'), exact: true });
+  await expect(approvalsNav).toBeEnabled({ timeout: 20_000 });
+  await approvalsNav.click();
+  const approval = page.locator('li').filter({ hasText: 'connector_write' });
+  await expect(approval).toContainText(/notas\/.*\/create_note/);
+  expect(existsSync(effects)).toBe(false);
+
+  await approval.getByRole('button', { name: t('actionApprove'), exact: true }).click();
+  await expect
+    .poll(() => api<{ status: string; outcome: string }[]>('GET', '/v1/approvals?status=approved'))
+    .toContainEqual(expect.objectContaining({ id: pending.id, outcome: 'completed' }));
+  await expect.poll(() => (existsSync(effects) ? readFileSync(effects, 'utf8') : '')).toBe('nota do teste E2E\n');
+  await expect(api('POST', `/v1/approvals/${pending.id}/decide`, { decision: 'approve' })).rejects.toThrow(/409/);
+  expect(readFileSync(effects, 'utf8')).toBe('nota do teste E2E\n');
+});
+
 test('segredos não chegam ao renderer nem aos logs', async ({ desktop }) => {
   const { page, api } = desktop;
   const providerKey = `sk-ant-e2e-${Date.now().toString(36)}-fake`;
