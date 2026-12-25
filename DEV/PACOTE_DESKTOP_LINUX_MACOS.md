@@ -53,7 +53,7 @@ Sem `.deb` anterior, o script reempacota o atual com a versão `<versão>~anteri
 4. abre o app instalado em Xvfb e confere que ele sobe `resources/bin/calango`, que `/healthz` responde e que `~/.config/Calango Desktop/logs/daemon.log` existe sem o token;
 5. faz `apt-get purge` e confere que `/opt/Calango`, o link, a alternativa, o `.desktop` e o ícone sumiram e que o checksum da base do usuário não mudou.
 
-O job `desktop-linux-package` roda o empacotamento e esse teste, extrai e verifica o AppImage e disponibiliza os dois pacotes temporariamente no artefato `calango-linux-interno-nao-assinado-x64` (Actions, 14 dias). O job não entrou no `quality-gate`.
+O job `desktop-linux-package` roda o empacotamento e esse teste, extrai e verifica o AppImage e disponibiliza os dois pacotes, com `ORIGEM.txt` e `SHA256SUMS`, temporariamente no artefato `calango-linux-interno-nao-assinado-x64` (Actions, 14 dias). O job não entrou no `quality-gate`.
 
 ### Comparar duas builds reais antes de testar no Pop!_OS
 
@@ -72,6 +72,8 @@ Nas Actions do commit escolhido, baixe o artefato de uma execução bem-sucedida
 sha256sum --check SHA256SUMS
 sudo apt install ./Calango-*-linux-amd64.deb
 ```
+
+`ORIGEM.txt` traz o commit e a run que geraram os pacotes. Para percorrer os itens da #285 e gerar o relatório sem dados pessoais, rode `bash scripts/gate-beta-linux.sh <pasta do artefato>`: o script confere o que a máquina prova e pergunta o que só a pessoa vê. O que não for demonstrado fica pendente.
 
 Para testar a atualização, instale primeiro um pacote anterior validado, abra o menu **Calango Desktop**, crie dados descartáveis e instale o pacote novo por cima. Verifique se o app abre pela entrada de menu, se os dados continuam disponíveis e se uma operação que usa o cofre funciona no keyring da sessão. Registre versão do sistema, versão anterior e atual e resultados, sem anexar tokens ou dados pessoais. Instalação/atualização real no Pop!_OS e a integração com seu keyring não são comprovadas pelo contêiner.
 

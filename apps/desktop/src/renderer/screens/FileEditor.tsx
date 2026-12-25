@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
-import * as monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import 'monaco-editor/esm/vs/basic-languages/monaco.contribution';
-import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
+import * as monaco from 'monaco-editor/editor/editor.api';
+import 'monaco-editor/basic-languages/monaco.contribution';
+import editorWorker from 'monaco-editor/editor/editor.worker?worker';
 import { Button } from '@';
 import type { Translate } from '../i18n';
 

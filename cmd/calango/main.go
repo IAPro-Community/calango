@@ -56,8 +56,9 @@ const desktopOrigin = "app://calango"
 func main() {
 	printingToken := len(os.Args) > 1 && os.Args[1] == "print-token"
 	inspectingUsage := len(os.Args) > 1 && os.Args[1] == "usage-pending"
+	headless := len(os.Args) > 1 && headlessCommands[os.Args[1]]
 	loadConfig := config.Load
-	if printingToken || inspectingUsage {
+	if printingToken || inspectingUsage || headless {
 		loadConfig = config.LoadForPrintToken
 	}
 	cfg, err := loadConfig()
@@ -81,6 +82,10 @@ func main() {
 			log.Fatalf("print-token: %v", err)
 		}
 		return
+	}
+	if headless {
+		code := runHeadless(ctx, cfg, os.Args[1:], os.Stdout, os.Stderr)
+		os.Exit(code)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		if err := healthcheck(ctx, cfg.Addr, &http.Client{}); err != nil {
@@ -365,6 +370,7 @@ func main() {
 
 	adeSvc, err := ade.NewService(ade.Config{
 		Repo: database, Now: time.Now, NewID: core.NewID,
+		Root:         cfg.ProjectsRoot,
 		WorktreesDir: filepath.Join(cfg.DataDir, "worktrees"),
 		Audit: func(ctx context.Context, ownerID, action, target string, facts map[string]any) {
 			id, err := core.NewID(time.Now())
