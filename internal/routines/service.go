@@ -104,6 +104,18 @@ func (s *Service) Start(ctx context.Context) (int64, error) {
 
 // Create stores a routine owned by ownerID and schedules its first occurrence.
 func (s *Service) Create(ctx context.Context, ownerID string, r core.Routine) (core.Routine, error) {
+	return s.create(ctx, ownerID, r, "")
+}
+
+// CreateAudited commits a routine and its administrative audit event together.
+func (s *Service) CreateAudited(ctx context.Context, ownerID string, r core.Routine, actorID string) (core.Routine, error) {
+	if actorID == "" {
+		return core.Routine{}, errors.New("routine audit requires a device id")
+	}
+	return s.create(ctx, ownerID, r, actorID)
+}
+
+func (s *Service) create(ctx context.Context, ownerID string, r core.Routine, actorID string) (core.Routine, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -126,7 +138,16 @@ func (s *Service) Create(ctx context.Context, ownerID string, r core.Routine) (c
 	if r.NextRunAt, err = r.NextAfter(now, s.loc); err != nil {
 		return core.Routine{}, err
 	}
-	if err := s.store.InsertRoutine(ctx, r); err != nil {
+	if actorID == "" {
+		err = s.store.InsertRoutine(ctx, r)
+	} else {
+		ev, eventErr := s.auditEvent(now, actorID, "routine.created", r.ID, map[string]any{"agent_id": r.AgentID})
+		if eventErr != nil {
+			return core.Routine{}, eventErr
+		}
+		err = s.store.InsertRoutineAudited(ctx, r, ev)
+	}
+	if err != nil {
 		return core.Routine{}, err
 	}
 	return r, nil
@@ -157,10 +178,37 @@ func (s *Service) Delete(ctx context.Context, ownerID, id string) error {
 	return s.store.DeleteRoutine(ctx, ownerID, id)
 }
 
+// DeleteAudited removes the routine and its occurrence history together with its audit event.
+// It does not interrupt any execution that has already been claimed.
+func (s *Service) DeleteAudited(ctx context.Context, ownerID, id, actorID string) error {
+	if actorID == "" {
+		return errors.New("routine audit requires a device id")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ev, err := s.auditEvent(s.now(), actorID, "routine.deleted", id, nil)
+	if err != nil {
+		return err
+	}
+	return s.store.DeleteRoutineAudited(ctx, ownerID, id, ev)
+}
+
 // Update applies a partial edit, including pause and resume. The next time is recomputed when
 // the trigger or schedule changes, or when a paused routine resumes. Occurrences already
 // scheduled keep their times; resuming does not replay the times missed while paused.
 func (s *Service) Update(ctx context.Context, ownerID, id string, p Patch) (core.Routine, error) {
+	return s.update(ctx, ownerID, id, p, "")
+}
+
+// UpdateAudited applies a partial administrative edit and its event atomically.
+func (s *Service) UpdateAudited(ctx context.Context, ownerID, id string, p Patch, actorID string) (core.Routine, error) {
+	if actorID == "" {
+		return core.Routine{}, errors.New("routine audit requires a device id")
+	}
+	return s.update(ctx, ownerID, id, p, actorID)
+}
+
+func (s *Service) update(ctx context.Context, ownerID, id string, p Patch, actorID string) (core.Routine, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, err := s.store.GetRoutine(ctx, ownerID, id)
@@ -212,10 +260,30 @@ func (s *Service) Update(ctx context.Context, ownerID, id string, p Patch) (core
 		}
 	}
 	r.UpdatedAt = now
-	if err := s.store.UpdateRoutine(ctx, r); err != nil {
+	if actorID == "" {
+		err = s.store.UpdateRoutine(ctx, r)
+	} else {
+		ev, eventErr := s.auditEvent(now, actorID, "routine.updated", r.ID, map[string]any{"agent_id": r.AgentID, "paused": r.Paused})
+		if eventErr != nil {
+			return core.Routine{}, eventErr
+		}
+		err = s.store.UpdateRoutineAudited(ctx, r, ev)
+	}
+	if err != nil {
 		return core.Routine{}, err
 	}
 	return r, nil
+}
+
+func (s *Service) auditEvent(at time.Time, actorID, action, id string, facts map[string]any) (core.AuditEvent, error) {
+	eventID, err := s.newID(at)
+	if err != nil {
+		return core.AuditEvent{}, fmt.Errorf("generate routine audit id: %w", err)
+	}
+	return core.AuditEvent{
+		ID: eventID, At: at, ActorKind: "device", ActorID: actorID,
+		Action: action, Subject: "routine:" + id, Facts: facts,
+	}, nil
 }
 
 // SetPaused pauses or resumes a routine. It is Update with only the pause field set.

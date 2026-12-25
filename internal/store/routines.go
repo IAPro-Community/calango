@@ -17,9 +17,41 @@ const routineColumns = `id, owner_id, agent_id, name, prompt, trigger_kind, sche
 const occurrenceColumns = `id, routine_id, occurrence_id, scheduled_for, run_id, attempt, status,
 	had_news, last_error, next_attempt_at, created_at, updated_at`
 
+type routineExecer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+// withRoutineAudit commits the administrative mutation and audit chain/checkpoint together.
+func (s *Store) withRoutineAudit(ctx context.Context, ev core.AuditEvent, mutate func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin audited routine mutation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := mutate(tx); err != nil {
+		return err
+	}
+	if err := insertAudit(ctx, tx, ev); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit audited routine mutation: %w", err)
+	}
+	return nil
+}
+
 // InsertRoutine stores a new routine. The caller validates it first.
 func (s *Store) InsertRoutine(ctx context.Context, r core.Routine) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO routines (`+routineColumns+`)
+	return insertRoutine(ctx, s.db, r)
+}
+
+// InsertRoutineAudited stores the validated routine and its event atomically.
+func (s *Store) InsertRoutineAudited(ctx context.Context, r core.Routine, ev core.AuditEvent) error {
+	return s.withRoutineAudit(ctx, ev, func(tx *sql.Tx) error { return insertRoutine(ctx, tx, r) })
+}
+
+func insertRoutine(ctx context.Context, exec routineExecer, r core.Routine) error {
+	_, err := exec.ExecContext(ctx, `INSERT INTO routines (`+routineColumns+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.OwnerID, r.AgentID, r.Name, r.Prompt, string(r.TriggerKind), r.Schedule, string(r.RunOn),
 		intPtrValue(r.QuietStart), intPtrValue(r.QuietEnd), r.MaxRetries, string(r.NotifyOn), boolInt(r.Paused),
@@ -94,7 +126,16 @@ func (s *Store) ListDueRoutines(ctx context.Context, now time.Time) ([]core.Rout
 // UpdateRoutine overwrites the mutable fields of an existing routine, including its
 // schedule position. created_at is kept.
 func (s *Store) UpdateRoutine(ctx context.Context, r core.Routine) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE routines SET
+	return updateRoutine(ctx, s.db, r)
+}
+
+// UpdateRoutineAudited updates the routine and appends its event in one transaction.
+func (s *Store) UpdateRoutineAudited(ctx context.Context, r core.Routine, ev core.AuditEvent) error {
+	return s.withRoutineAudit(ctx, ev, func(tx *sql.Tx) error { return updateRoutine(ctx, tx, r) })
+}
+
+func updateRoutine(ctx context.Context, exec routineExecer, r core.Routine) error {
+	res, err := exec.ExecContext(ctx, `UPDATE routines SET
 		name = ?, prompt = ?, trigger_kind = ?, schedule = ?, run_on = ?, quiet_start = ?, quiet_end = ?,
 		max_retries = ?, notify_on = ?, paused = ?, next_run_at = ?, updated_at = ?, conversation_id = ?, ended_at = ?
 		WHERE id = ? AND owner_id = ?`,
@@ -111,7 +152,17 @@ func (s *Store) UpdateRoutine(ctx context.Context, r core.Routine) error {
 
 // DeleteRoutine removes a routine and its occurrence history.
 func (s *Store) DeleteRoutine(ctx context.Context, ownerID, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM routines WHERE id = ? AND owner_id = ?`, id, ownerID)
+	return deleteRoutine(ctx, s.db, ownerID, id)
+}
+
+// DeleteRoutineAudited removes the owned routine and its history and appends the event
+// atomically. The foreign-key cascade is part of the same transaction.
+func (s *Store) DeleteRoutineAudited(ctx context.Context, ownerID, id string, ev core.AuditEvent) error {
+	return s.withRoutineAudit(ctx, ev, func(tx *sql.Tx) error { return deleteRoutine(ctx, tx, ownerID, id) })
+}
+
+func deleteRoutine(ctx context.Context, exec routineExecer, ownerID, id string) error {
+	res, err := exec.ExecContext(ctx, `DELETE FROM routines WHERE id = ? AND owner_id = ?`, id, ownerID)
 	if err != nil {
 		return fmt.Errorf("delete routine %s: %w", id, err)
 	}
