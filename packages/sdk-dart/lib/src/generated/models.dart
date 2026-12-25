@@ -145,6 +145,56 @@ final class Connector {
   }
 }
 
+final class ConnectorSummary {
+  const ConnectorSummary({
+    required this.id,
+    required this.name,
+    required this.transport,
+  });
+
+  factory ConnectorSummary.fromJson(Map<String, Object?> json) {
+    return ConnectorSummary(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      transport: ConnectorSummaryTransport.fromJson(json['transport'] as String),
+    );
+  }
+
+  final String id;
+
+  final String name;
+
+  final ConnectorSummaryTransport transport;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'name': name,
+      'transport': transport.toJson(),
+    };
+  }
+}
+
+final class ConnectorCatalogProbe {
+  const ConnectorCatalogProbe({
+    required this.toolCount,
+  });
+
+  factory ConnectorCatalogProbe.fromJson(Map<String, Object?> json) {
+    return ConnectorCatalogProbe(
+      toolCount: json['tool_count'] as int,
+    );
+  }
+
+  final int toolCount;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'tool_count': toolCount,
+    };
+  }
+}
+
 final class ConnectorTool {
   const ConnectorTool({
     required this.name,
@@ -1198,12 +1248,270 @@ final class SkillImportResult {
   }
 }
 
+final class TaskCreate {
+  const TaskCreate({
+    required this.title,
+    this.description,
+    this.agentId,
+    this.sourceRunId,
+  });
+
+  factory TaskCreate.fromJson(Map<String, Object?> json) {
+    return TaskCreate(
+      title: json['title'] as String,
+      description: json['description'] as String?,
+      agentId: json['agent_id'] as String?,
+      sourceRunId: json['source_run_id'] as String?,
+    );
+  }
+
+  /// Trimmed title; the daemon enforces a 200-byte UTF-8 bound.
+  final String title;
+
+  /// Optional text, bounded to 64 KiB of UTF-8.
+  final String? description;
+
+  /// Optional owned assignee; empty means unassigned.
+  final String? agentId;
+
+  /// Optional owned provenance reference; not an authorship attestation.
+  final String? sourceRunId;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'title': title,
+      'description': ?description,
+      'agent_id': ?agentId,
+      'source_run_id': ?sourceRunId,
+    };
+  }
+}
+
+final class TaskReplace {
+  const TaskReplace({
+    required this.title,
+    this.description,
+    this.agentId,
+    required this.state,
+    required this.revision,
+  });
+
+  factory TaskReplace.fromJson(Map<String, Object?> json) {
+    return TaskReplace(
+      title: json['title'] as String,
+      description: json['description'] as String?,
+      agentId: json['agent_id'] as String?,
+      state: TaskState.fromJson(json['state'] as String),
+      revision: json['revision'] as String,
+    );
+  }
+
+  final String title;
+
+  final String? description;
+
+  /// Empty clears the assignee when no run is active.
+  final String? agentId;
+
+  final TaskState state;
+
+  /// Expected editorial revision, never a JavaScript number.
+  final String revision;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'title': title,
+      'description': ?description,
+      'agent_id': ?agentId,
+      'state': state.toJson(),
+      'revision': revision,
+    };
+  }
+}
+
+final class Task {
+  const Task({
+    required this.id,
+    required this.title,
+    required this.description,
+    this.agentId,
+    required this.origin,
+    this.sourceRunId,
+    this.sourceAgentId,
+    required this.state,
+    required this.revision,
+    this.latestRunId,
+    this.latestRunStatus,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory Task.fromJson(Map<String, Object?> json) {
+    return Task(
+      id: json['id'] as String,
+      title: json['title'] as String,
+      description: json['description'] as String,
+      agentId: json['agent_id'] as String?,
+      origin: TaskOrigin.fromJson(json['origin'] as String),
+      sourceRunId: json['source_run_id'] as String?,
+      sourceAgentId: json['source_agent_id'] as String?,
+      state: TaskState.fromJson(json['state'] as String),
+      revision: json['revision'] as String,
+      latestRunId: json['latest_run_id'] as String?,
+      latestRunStatus: json['latest_run_status'] == null ? null : TaskLatestRunStatus.fromJson(json['latest_run_status'] as String),
+      createdAt: DateTime.parse(json['created_at'] as String),
+      updatedAt: DateTime.parse(json['updated_at'] as String),
+    );
+  }
+
+  final String id;
+
+  final String title;
+
+  final String description;
+
+  final String? agentId;
+
+  final TaskOrigin origin;
+
+  final String? sourceRunId;
+
+  /// Agent of the referenced run, not proof of submitted text authorship.
+  final String? sourceAgentId;
+
+  final TaskState state;
+
+  final String revision;
+
+  final String? latestRunId;
+
+  final TaskLatestRunStatus? latestRunStatus;
+
+  final DateTime createdAt;
+
+  final DateTime updatedAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'title': title,
+      'description': description,
+      'agent_id': ?agentId,
+      'origin': origin.toJson(),
+      'source_run_id': ?sourceRunId,
+      'source_agent_id': ?sourceAgentId,
+      'state': state.toJson(),
+      'revision': revision,
+      'latest_run_id': ?latestRunId,
+      'latest_run_status': ?latestRunStatus?.toJson(),
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
+    };
+  }
+}
+
+final class TaskHistoryEntry {
+  const TaskHistoryEntry({
+    required this.id,
+    required this.at,
+    required this.actorKind,
+    required this.actorId,
+    required this.action,
+    required this.facts,
+  });
+
+  factory TaskHistoryEntry.fromJson(Map<String, Object?> json) {
+    return TaskHistoryEntry(
+      id: json['id'] as String,
+      at: DateTime.parse(json['at'] as String),
+      actorKind: json['actor_kind'] as String,
+      actorId: json['actor_id'] as String,
+      action: json['action'] as String,
+      facts: TaskHistoryEntryFacts.fromJson(json['facts'] as Map<String, Object?>),
+    );
+  }
+
+  final String id;
+
+  final DateTime at;
+
+  final String actorKind;
+
+  final String actorId;
+
+  final String action;
+
+  final TaskHistoryEntryFacts facts;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'at': at.toUtc().toIso8601String(),
+      'actor_kind': actorKind,
+      'actor_id': actorId,
+      'action': action,
+      'facts': facts.toJson(),
+    };
+  }
+}
+
+final class TaskHistoryEntryFacts {
+  const TaskHistoryEntryFacts({
+    this.revision,
+    this.state,
+    this.agentId,
+    this.origin,
+    this.sourceRunId,
+    this.runId,
+  });
+
+  factory TaskHistoryEntryFacts.fromJson(Map<String, Object?> json) {
+    return TaskHistoryEntryFacts(
+      revision: json['revision'] as String?,
+      state: json['state'] == null ? null : TaskState.fromJson(json['state'] as String),
+      agentId: json['agent_id'] as String?,
+      origin: json['origin'] == null ? null : TaskHistoryEntryFactsOrigin.fromJson(json['origin'] as String),
+      sourceRunId: json['source_run_id'] as String?,
+      runId: json['run_id'] as String?,
+    );
+  }
+
+  final String? revision;
+
+  final TaskState? state;
+
+  final String? agentId;
+
+  final TaskHistoryEntryFactsOrigin? origin;
+
+  final String? sourceRunId;
+
+  final String? runId;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'revision': ?revision,
+      'state': ?state?.toJson(),
+      'agent_id': ?agentId,
+      'origin': ?origin?.toJson(),
+      'source_run_id': ?sourceRunId,
+      'run_id': ?runId,
+    };
+  }
+}
+
 final class Conversation {
   const Conversation({
     required this.id,
     required this.kind,
     required this.title,
     required this.createdAt,
+    this.agentId,
+    this.agentName,
+    this.pinned,
+    this.archived,
+    this.unread,
+    this.lastReadAt,
   });
 
   factory Conversation.fromJson(Map<String, Object?> json) {
@@ -1212,6 +1520,12 @@ final class Conversation {
       kind: ConversationKind.fromJson(json['kind'] as String),
       title: json['title'] as String,
       createdAt: DateTime.parse(json['created_at'] as String),
+      agentId: json['agent_id'] as String?,
+      agentName: json['agent_name'] as String?,
+      pinned: json['pinned'] as bool?,
+      archived: json['archived'] as bool?,
+      unread: json['unread'] as int?,
+      lastReadAt: json['last_read_at'] == null ? null : DateTime.parse(json['last_read_at'] as String),
     );
   }
 
@@ -1223,12 +1537,60 @@ final class Conversation {
 
   final DateTime createdAt;
 
+  final String? agentId;
+
+  final String? agentName;
+
+  final bool? pinned;
+
+  final bool? archived;
+
+  final int? unread;
+
+  final DateTime? lastReadAt;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'id': id,
       'kind': kind.toJson(),
       'title': title,
       'created_at': createdAt.toUtc().toIso8601String(),
+      'agent_id': ?agentId,
+      'agent_name': ?agentName,
+      'pinned': ?pinned,
+      'archived': ?archived,
+      'unread': ?unread,
+      'last_read_at': ?lastReadAt?.toUtc().toIso8601String(),
+    };
+  }
+}
+
+final class ConversationOrganization {
+  const ConversationOrganization({
+    this.pinned,
+    this.archived,
+    this.read,
+  });
+
+  factory ConversationOrganization.fromJson(Map<String, Object?> json) {
+    return ConversationOrganization(
+      pinned: json['pinned'] as bool?,
+      archived: json['archived'] as bool?,
+      read: json['read'] as bool?,
+    );
+  }
+
+  final bool? pinned;
+
+  final bool? archived;
+
+  final bool? read;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'pinned': ?pinned,
+      'archived': ?archived,
+      'read': ?read,
     };
   }
 }
@@ -1284,6 +1646,7 @@ final class Run {
     required this.agentId,
     required this.conversationId,
     required this.sourceMessageId,
+    this.taskId,
     required this.trigger,
     required this.status,
     this.instructions,
@@ -1302,6 +1665,7 @@ final class Run {
       agentId: json['agent_id'] as String,
       conversationId: json['conversation_id'] as String,
       sourceMessageId: json['source_message_id'] as String,
+      taskId: json['task_id'] as String?,
       trigger: RunTrigger.fromJson(json['trigger'] as String),
       status: RunStatus.fromJson(json['status'] as String),
       instructions: json['instructions'] as String?,
@@ -1322,6 +1686,9 @@ final class Run {
   final String conversationId;
 
   final String sourceMessageId;
+
+  /// Durable task association, preserved across retry and steer.
+  final String? taskId;
 
   final RunTrigger trigger;
 
@@ -1349,6 +1716,7 @@ final class Run {
       'agent_id': agentId,
       'conversation_id': conversationId,
       'source_message_id': sourceMessageId,
+      'task_id': ?taskId,
       'trigger': trigger.toJson(),
       'status': status.toJson(),
       'instructions': ?instructions,
@@ -1369,6 +1737,7 @@ final class RunDetail {
     required this.agentId,
     required this.conversationId,
     required this.sourceMessageId,
+    this.taskId,
     required this.trigger,
     required this.status,
     this.instructions,
@@ -1388,6 +1757,7 @@ final class RunDetail {
       agentId: json['agent_id'] as String,
       conversationId: json['conversation_id'] as String,
       sourceMessageId: json['source_message_id'] as String,
+      taskId: json['task_id'] as String?,
       trigger: RunTrigger.fromJson(json['trigger'] as String),
       status: RunStatus.fromJson(json['status'] as String),
       instructions: json['instructions'] as String?,
@@ -1409,6 +1779,9 @@ final class RunDetail {
   final String conversationId;
 
   final String sourceMessageId;
+
+  /// Durable task association, preserved across retry and steer.
+  final String? taskId;
 
   final RunTrigger trigger;
 
@@ -1438,6 +1811,7 @@ final class RunDetail {
       'agent_id': agentId,
       'conversation_id': conversationId,
       'source_message_id': sourceMessageId,
+      'task_id': ?taskId,
       'trigger': trigger.toJson(),
       'status': status.toJson(),
       'instructions': ?instructions,
@@ -1889,6 +2263,962 @@ final class RoutineOccurrence {
       'next_attempt_at': nextAttemptAt.toUtc().toIso8601String(),
       'created_at': createdAt.toUtc().toIso8601String(),
       'updated_at': updatedAt.toUtc().toIso8601String(),
+    };
+  }
+}
+
+final class Skill {
+  const Skill({
+    required this.id,
+    required this.scope,
+    this.scopeId,
+    required this.name,
+    required this.description,
+    required this.bodyMd,
+    required this.source,
+    required this.status,
+    required this.version,
+    this.approvedAt,
+    this.expiresAt,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory Skill.fromJson(Map<String, Object?> json) {
+    return Skill(
+      id: json['id'] as String,
+      scope: SkillScope.fromJson(json['scope'] as String),
+      scopeId: json['scope_id'] as String?,
+      name: json['name'] as String,
+      description: json['description'] as String,
+      bodyMd: json['body_md'] as String,
+      source: SkillSource.fromJson(json['source'] as String),
+      status: SkillStatus.fromJson(json['status'] as String),
+      version: json['version'] as int,
+      approvedAt: json['approved_at'] == null ? null : DateTime.parse(json['approved_at'] as String),
+      expiresAt: json['expires_at'] == null ? null : DateTime.parse(json['expires_at'] as String),
+      createdAt: DateTime.parse(json['created_at'] as String),
+      updatedAt: DateTime.parse(json['updated_at'] as String),
+    );
+  }
+
+  final String id;
+
+  final SkillScope scope;
+
+  final String? scopeId;
+
+  final String name;
+
+  final String description;
+
+  final String bodyMd;
+
+  final SkillSource source;
+
+  final SkillStatus status;
+
+  final int version;
+
+  final DateTime? approvedAt;
+
+  final DateTime? expiresAt;
+
+  final DateTime createdAt;
+
+  final DateTime updatedAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'scope': scope.toJson(),
+      'scope_id': ?scopeId,
+      'name': name,
+      'description': description,
+      'body_md': bodyMd,
+      'source': source.toJson(),
+      'status': status.toJson(),
+      'version': version,
+      'approved_at': ?approvedAt?.toUtc().toIso8601String(),
+      'expires_at': ?expiresAt?.toUtc().toIso8601String(),
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
+    };
+  }
+}
+
+final class SkillInput {
+  const SkillInput({
+    this.scope,
+    this.scopeId,
+    required this.name,
+    this.description,
+    required this.bodyMd,
+    this.source,
+  });
+
+  factory SkillInput.fromJson(Map<String, Object?> json) {
+    return SkillInput(
+      scope: json['scope'] == null ? null : SkillScope.fromJson(json['scope'] as String),
+      scopeId: json['scope_id'] as String?,
+      name: json['name'] as String,
+      description: json['description'] as String?,
+      bodyMd: json['body_md'] as String,
+      source: json['source'] == null ? null : SkillSource.fromJson(json['source'] as String),
+    );
+  }
+
+  final SkillScope? scope;
+
+  final String? scopeId;
+
+  final String name;
+
+  final String? description;
+
+  final String bodyMd;
+
+  final SkillSource? source;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'scope': ?scope?.toJson(),
+      'scope_id': ?scopeId,
+      'name': name,
+      'description': ?description,
+      'body_md': bodyMd,
+      'source': ?source?.toJson(),
+    };
+  }
+}
+
+final class SkillPatch {
+  const SkillPatch({
+    this.name,
+    this.description,
+    this.bodyMd,
+    this.action,
+    required this.version,
+  });
+
+  factory SkillPatch.fromJson(Map<String, Object?> json) {
+    return SkillPatch(
+      name: json['name'] as String?,
+      description: json['description'] as String?,
+      bodyMd: json['body_md'] as String?,
+      action: json['action'] == null ? null : SkillAction.fromJson(json['action'] as String),
+      version: json['version'] as int,
+    );
+  }
+
+  final String? name;
+
+  final String? description;
+
+  final String? bodyMd;
+
+  final SkillAction? action;
+
+  /// Version originally read by the client. Required for edits and status changes.
+  final int version;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': ?name,
+      'description': ?description,
+      'body_md': ?bodyMd,
+      'action': ?action?.toJson(),
+      'version': version,
+    };
+  }
+}
+
+final class AgentDraft {
+  const AgentDraft({
+    required this.name,
+    required this.role,
+    required this.instructions,
+    required this.tokenLimitMonth,
+    required this.approvalLevel,
+    required this.runOn,
+    this.suggestedModel,
+    this.availableKinds,
+    this.needs,
+    this.notes,
+    required this.complete,
+  });
+
+  factory AgentDraft.fromJson(Map<String, Object?> json) {
+    return AgentDraft(
+      name: json['name'] as String,
+      role: json['role'] as String,
+      instructions: json['instructions'] as String,
+      tokenLimitMonth: json['token_limit_month'] as int,
+      approvalLevel: AgentDraftApprovalLevel.fromJson(json['approval_level'] as String),
+      runOn: AgentDraftRunOn.fromJson(json['run_on'] as String),
+      suggestedModel: json['suggested_model'] as String?,
+      availableKinds: json['available_kinds'] == null ? null : (json['available_kinds'] as List<Object?>).map((e) => e as String).toList(),
+      needs: json['needs'] == null ? null : (json['needs'] as List<Object?>).map((e) => e as String).toList(),
+      notes: json['notes'] == null ? null : (json['notes'] as List<Object?>).map((e) => e as String).toList(),
+      complete: json['complete'] as bool,
+    );
+  }
+
+  final String name;
+
+  final String role;
+
+  final String instructions;
+
+  final int tokenLimitMonth;
+
+  final AgentDraftApprovalLevel approvalLevel;
+
+  final AgentDraftRunOn runOn;
+
+  final String? suggestedModel;
+
+  final List<String>? availableKinds;
+
+  final List<String>? needs;
+
+  final List<String>? notes;
+
+  final bool complete;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'role': role,
+      'instructions': instructions,
+      'token_limit_month': tokenLimitMonth,
+      'approval_level': approvalLevel.toJson(),
+      'run_on': runOn.toJson(),
+      'suggested_model': ?suggestedModel,
+      'available_kinds': ?availableKinds,
+      'needs': ?needs,
+      'notes': ?notes,
+      'complete': complete,
+    };
+  }
+}
+
+final class TemplateManifest {
+  const TemplateManifest({
+    required this.schemaVersion,
+    this.id,
+    this.title,
+    this.description,
+    this.skills,
+    required this.agents,
+  });
+
+  factory TemplateManifest.fromJson(Map<String, Object?> json) {
+    return TemplateManifest(
+      schemaVersion: json['schema_version'] as int,
+      id: json['id'] as String?,
+      title: json['title'] as String?,
+      description: json['description'] as String?,
+      skills: json['skills'] == null ? null : (json['skills'] as List<Object?>).map((e) => TemplateSkill.fromJson(e as Map<String, Object?>)).toList(),
+      agents: (json['agents'] as List<Object?>).map((e) => TemplateAgent.fromJson(e as Map<String, Object?>)).toList(),
+    );
+  }
+
+  final int schemaVersion;
+
+  final String? id;
+
+  final String? title;
+
+  final String? description;
+
+  final List<TemplateSkill>? skills;
+
+  final List<TemplateAgent> agents;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'schema_version': schemaVersion,
+      'id': ?id,
+      'title': ?title,
+      'description': ?description,
+      'skills': ?skills?.map((e) => e.toJson()).toList(),
+      'agents': agents.map((e) => e.toJson()).toList(),
+    };
+  }
+}
+
+final class TemplateSkill {
+  const TemplateSkill({
+    this.ref,
+    required this.name,
+    this.description,
+    required this.bodyMd,
+  });
+
+  factory TemplateSkill.fromJson(Map<String, Object?> json) {
+    return TemplateSkill(
+      ref: json['ref'] as String?,
+      name: json['name'] as String,
+      description: json['description'] as String?,
+      bodyMd: json['body_md'] as String,
+    );
+  }
+
+  /// Identifies the skill inside the manifest when two share a name. Agents reference a skill by ref or, without one, by name.
+  final String? ref;
+
+  final String name;
+
+  final String? description;
+
+  final String bodyMd;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'ref': ?ref,
+      'name': name,
+      'description': ?description,
+      'body_md': bodyMd,
+    };
+  }
+}
+
+final class TemplateAgent {
+  const TemplateAgent({
+    required this.name,
+    this.role,
+    required this.instructions,
+    required this.models,
+    this.reasoningEffort,
+    this.runOn,
+    required this.tokenLimitMonth,
+    this.approvalLevel,
+    this.skills,
+    this.routines,
+  });
+
+  factory TemplateAgent.fromJson(Map<String, Object?> json) {
+    return TemplateAgent(
+      name: json['name'] as String,
+      role: json['role'] as String?,
+      instructions: json['instructions'] as String,
+      models: (json['models'] as List<Object?>).map((e) => TemplateModel.fromJson(e as Map<String, Object?>)).toList(),
+      reasoningEffort: json['reasoning_effort'] == null ? null : TemplateAgentReasoningEffort.fromJson(json['reasoning_effort'] as String),
+      runOn: json['run_on'] == null ? null : TemplateAgentRunOn.fromJson(json['run_on'] as String),
+      tokenLimitMonth: json['token_limit_month'] as int,
+      approvalLevel: json['approval_level'] == null ? null : TemplateAgentApprovalLevel.fromJson(json['approval_level'] as String),
+      skills: json['skills'] == null ? null : (json['skills'] as List<Object?>).map((e) => e as String).toList(),
+      routines: json['routines'] == null ? null : (json['routines'] as List<Object?>).map((e) => TemplateRoutine.fromJson(e as Map<String, Object?>)).toList(),
+    );
+  }
+
+  final String name;
+
+  final String? role;
+
+  final String instructions;
+
+  final List<TemplateModel> models;
+
+  final TemplateAgentReasoningEffort? reasoningEffort;
+
+  final TemplateAgentRunOn? runOn;
+
+  final int tokenLimitMonth;
+
+  final TemplateAgentApprovalLevel? approvalLevel;
+
+  final List<String>? skills;
+
+  final List<TemplateRoutine>? routines;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'role': ?role,
+      'instructions': instructions,
+      'models': models.map((e) => e.toJson()).toList(),
+      'reasoning_effort': ?reasoningEffort?.toJson(),
+      'run_on': ?runOn?.toJson(),
+      'token_limit_month': tokenLimitMonth,
+      'approval_level': ?approvalLevel?.toJson(),
+      'skills': ?skills,
+      'routines': ?routines?.map((e) => e.toJson()).toList(),
+    };
+  }
+}
+
+final class TemplateModel {
+  const TemplateModel({
+    required this.providerKind,
+    required this.model,
+  });
+
+  factory TemplateModel.fromJson(Map<String, Object?> json) {
+    return TemplateModel(
+      providerKind: json['provider_kind'] as String,
+      model: json['model'] as String,
+    );
+  }
+
+  final String providerKind;
+
+  final String model;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'provider_kind': providerKind,
+      'model': model,
+    };
+  }
+}
+
+final class TemplateRoutine {
+  const TemplateRoutine({
+    required this.name,
+    required this.prompt,
+    required this.triggerKind,
+    required this.schedule,
+    this.runOn,
+    this.quietStart,
+    this.quietEnd,
+    this.maxRetries,
+    this.notifyOn,
+  });
+
+  factory TemplateRoutine.fromJson(Map<String, Object?> json) {
+    return TemplateRoutine(
+      name: json['name'] as String,
+      prompt: json['prompt'] as String,
+      triggerKind: TemplateRoutineTriggerKind.fromJson(json['trigger_kind'] as String),
+      schedule: json['schedule'] as String,
+      runOn: json['run_on'] == null ? null : TemplateRoutineRunOn.fromJson(json['run_on'] as String),
+      quietStart: json['quiet_start'] as int?,
+      quietEnd: json['quiet_end'] as int?,
+      maxRetries: json['max_retries'] as int?,
+      notifyOn: json['notify_on'] == null ? null : TemplateRoutineNotifyOn.fromJson(json['notify_on'] as String),
+    );
+  }
+
+  final String name;
+
+  final String prompt;
+
+  final TemplateRoutineTriggerKind triggerKind;
+
+  final String schedule;
+
+  final TemplateRoutineRunOn? runOn;
+
+  final int? quietStart;
+
+  final int? quietEnd;
+
+  final int? maxRetries;
+
+  final TemplateRoutineNotifyOn? notifyOn;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'prompt': prompt,
+      'trigger_kind': triggerKind.toJson(),
+      'schedule': schedule,
+      'run_on': ?runOn?.toJson(),
+      'quiet_start': ?quietStart,
+      'quiet_end': ?quietEnd,
+      'max_retries': ?maxRetries,
+      'notify_on': ?notifyOn?.toJson(),
+    };
+  }
+}
+
+final class ADEProject {
+  const ADEProject({
+    required this.id,
+    required this.name,
+    required this.repoPath,
+    required this.defaultBase,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory ADEProject.fromJson(Map<String, Object?> json) {
+    return ADEProject(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      repoPath: json['repo_path'] as String,
+      defaultBase: json['default_base'] as String,
+      createdAt: DateTime.parse(json['created_at'] as String),
+      updatedAt: DateTime.parse(json['updated_at'] as String),
+    );
+  }
+
+  final String id;
+
+  final String name;
+
+  final String repoPath;
+
+  final String defaultBase;
+
+  final DateTime createdAt;
+
+  final DateTime updatedAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'name': name,
+      'repo_path': repoPath,
+      'default_base': defaultBase,
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
+    };
+  }
+}
+
+final class ADEProjectInput {
+  const ADEProjectInput({
+    required this.name,
+    required this.repoPath,
+    this.defaultBase,
+  });
+
+  factory ADEProjectInput.fromJson(Map<String, Object?> json) {
+    return ADEProjectInput(
+      name: json['name'] as String,
+      repoPath: json['repo_path'] as String,
+      defaultBase: json['default_base'] as String?,
+    );
+  }
+
+  final String name;
+
+  final String repoPath;
+
+  final String? defaultBase;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'repo_path': repoPath,
+      'default_base': ?defaultBase,
+    };
+  }
+}
+
+final class ADEWorktree {
+  const ADEWorktree({
+    required this.id,
+    required this.projectId,
+    required this.taskId,
+    required this.branch,
+    required this.path,
+    required this.baseCommit,
+    required this.state,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory ADEWorktree.fromJson(Map<String, Object?> json) {
+    return ADEWorktree(
+      id: json['id'] as String,
+      projectId: json['project_id'] as String,
+      taskId: json['task_id'] as String,
+      branch: json['branch'] as String,
+      path: json['path'] as String,
+      baseCommit: json['base_commit'] as String,
+      state: ADEWorktreeState.fromJson(json['state'] as String),
+      createdAt: DateTime.parse(json['created_at'] as String),
+      updatedAt: DateTime.parse(json['updated_at'] as String),
+    );
+  }
+
+  final String id;
+
+  final String projectId;
+
+  final String taskId;
+
+  final String branch;
+
+  final String path;
+
+  final String baseCommit;
+
+  final ADEWorktreeState state;
+
+  final DateTime createdAt;
+
+  final DateTime updatedAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'project_id': projectId,
+      'task_id': taskId,
+      'branch': branch,
+      'path': path,
+      'base_commit': baseCommit,
+      'state': state.toJson(),
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
+    };
+  }
+}
+
+final class ADEWorktreeInput {
+  const ADEWorktreeInput({
+    required this.projectId,
+    this.taskId,
+    required this.name,
+    this.baseValue,
+  });
+
+  factory ADEWorktreeInput.fromJson(Map<String, Object?> json) {
+    return ADEWorktreeInput(
+      projectId: json['project_id'] as String,
+      taskId: json['task_id'] as String?,
+      name: json['name'] as String,
+      baseValue: json['base'] as String?,
+    );
+  }
+
+  final String projectId;
+
+  final String? taskId;
+
+  final String name;
+
+  final String? baseValue;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'project_id': projectId,
+      'task_id': ?taskId,
+      'name': name,
+      'base': ?baseValue,
+    };
+  }
+}
+
+final class ADEWorktreeDiscardInput {
+  const ADEWorktreeDiscardInput({
+    required this.confirm,
+  });
+
+  factory ADEWorktreeDiscardInput.fromJson(Map<String, Object?> json) {
+    return ADEWorktreeDiscardInput(
+      confirm: json['confirm'] as bool,
+    );
+  }
+
+  final bool confirm;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'confirm': confirm,
+    };
+  }
+}
+
+final class ADETreeEntry {
+  const ADETreeEntry({
+    required this.path,
+    required this.dir,
+    this.size,
+  });
+
+  factory ADETreeEntry.fromJson(Map<String, Object?> json) {
+    return ADETreeEntry(
+      path: json['path'] as String,
+      dir: json['dir'] as bool,
+      size: json['size'] as int?,
+    );
+  }
+
+  final String path;
+
+  final bool dir;
+
+  final int? size;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'dir': dir,
+      'size': ?size,
+    };
+  }
+}
+
+final class ADEFile {
+  const ADEFile({
+    required this.path,
+    required this.content,
+  });
+
+  factory ADEFile.fromJson(Map<String, Object?> json) {
+    return ADEFile(
+      path: json['path'] as String,
+      content: json['content'] as String,
+    );
+  }
+
+  final String path;
+
+  /// base64
+  final String content;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'content': content,
+    };
+  }
+}
+
+final class ADEFileWrite {
+  const ADEFileWrite({
+    required this.path,
+    this.expected,
+    required this.content,
+  });
+
+  factory ADEFileWrite.fromJson(Map<String, Object?> json) {
+    return ADEFileWrite(
+      path: json['path'] as String,
+      expected: json['expected'] as String?,
+      content: json['content'] as String,
+    );
+  }
+
+  final String path;
+
+  /// base64 of the content the editor loaded, empty when the file was empty. Omit it only to create a file; an existing file then answers 409.
+  final String? expected;
+
+  /// base64
+  final String content;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'expected': ?expected,
+      'content': content,
+    };
+  }
+}
+
+final class ADEFileDiff {
+  const ADEFileDiff({
+    required this.path,
+    required this.diff,
+  });
+
+  factory ADEFileDiff.fromJson(Map<String, Object?> json) {
+    return ADEFileDiff(
+      path: json['path'] as String,
+      diff: json['diff'] as String,
+    );
+  }
+
+  final String path;
+
+  final String diff;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'diff': diff,
+    };
+  }
+}
+
+final class ADEChange {
+  const ADEChange({
+    required this.path,
+    this.index,
+    this.worktree,
+    this.originalPath,
+  });
+
+  factory ADEChange.fromJson(Map<String, Object?> json) {
+    return ADEChange(
+      path: json['path'] as String,
+      index: json['index'] as String?,
+      worktree: json['worktree'] as String?,
+      originalPath: json['original_path'] as String?,
+    );
+  }
+
+  final String path;
+
+  final String? index;
+
+  final String? worktree;
+
+  final String? originalPath;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'index': ?index,
+      'worktree': ?worktree,
+      'original_path': ?originalPath,
+    };
+  }
+}
+
+final class ADEWorktreeDiff {
+  const ADEWorktreeDiff({
+    required this.worktreeId,
+    required this.changes,
+  });
+
+  factory ADEWorktreeDiff.fromJson(Map<String, Object?> json) {
+    return ADEWorktreeDiff(
+      worktreeId: json['worktree_id'] as String,
+      changes: (json['changes'] as List<Object?>).map((e) => ADEChange.fromJson(e as Map<String, Object?>)).toList(),
+    );
+  }
+
+  final String worktreeId;
+
+  final List<ADEChange> changes;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'worktree_id': worktreeId,
+      'changes': changes.map((e) => e.toJson()).toList(),
+    };
+  }
+}
+
+final class TemplatePlanItem {
+  const TemplatePlanItem({
+    required this.name,
+    required this.action,
+    this.detail,
+  });
+
+  factory TemplatePlanItem.fromJson(Map<String, Object?> json) {
+    return TemplatePlanItem(
+      name: json['name'] as String,
+      action: TemplatePlanItemAction.fromJson(json['action'] as String),
+      detail: json['detail'] as String?,
+    );
+  }
+
+  final String name;
+
+  final TemplatePlanItemAction action;
+
+  final String? detail;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'action': action.toJson(),
+      'detail': ?detail,
+    };
+  }
+}
+
+final class TemplatePlan {
+  const TemplatePlan({
+    required this.digest,
+    this.manifestId,
+    required this.agents,
+    required this.routines,
+    required this.skills,
+  });
+
+  factory TemplatePlan.fromJson(Map<String, Object?> json) {
+    return TemplatePlan(
+      digest: json['digest'] as String,
+      manifestId: json['manifest_id'] as String?,
+      agents: (json['agents'] as List<Object?>).map((e) => TemplatePlanItem.fromJson(e as Map<String, Object?>)).toList(),
+      routines: (json['routines'] as List<Object?>).map((e) => TemplatePlanItem.fromJson(e as Map<String, Object?>)).toList(),
+      skills: (json['skills'] as List<Object?>).map((e) => TemplatePlanItem.fromJson(e as Map<String, Object?>)).toList(),
+    );
+  }
+
+  /// Identifies the manifest, this plan and the provider accounts it binds. Send it as plan to import.
+  final String digest;
+
+  final String? manifestId;
+
+  final List<TemplatePlanItem> agents;
+
+  final List<TemplatePlanItem> routines;
+
+  final List<TemplatePlanItem> skills;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'digest': digest,
+      'manifest_id': ?manifestId,
+      'agents': agents.map((e) => e.toJson()).toList(),
+      'routines': routines.map((e) => e.toJson()).toList(),
+      'skills': skills.map((e) => e.toJson()).toList(),
+    };
+  }
+}
+
+final class TemplateResult {
+  const TemplateResult({
+    this.manifestId,
+    required this.createdAgents,
+    required this.createdRoutines,
+    required this.createdSkills,
+    required this.skippedAgents,
+    required this.skippedRoutines,
+    required this.skippedSkills,
+    this.agentIds,
+  });
+
+  factory TemplateResult.fromJson(Map<String, Object?> json) {
+    return TemplateResult(
+      manifestId: json['manifest_id'] as String?,
+      createdAgents: json['created_agents'] as int,
+      createdRoutines: json['created_routines'] as int,
+      createdSkills: json['created_skills'] as int,
+      skippedAgents: json['skipped_agents'] as int,
+      skippedRoutines: json['skipped_routines'] as int,
+      skippedSkills: json['skipped_skills'] as int,
+      agentIds: json['agent_ids'] == null ? null : (json['agent_ids'] as List<Object?>).map((e) => e as String).toList(),
+    );
+  }
+
+  final String? manifestId;
+
+  final int createdAgents;
+
+  final int createdRoutines;
+
+  final int createdSkills;
+
+  final int skippedAgents;
+
+  final int skippedRoutines;
+
+  final int skippedSkills;
+
+  final List<String>? agentIds;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'manifest_id': ?manifestId,
+      'created_agents': createdAgents,
+      'created_routines': createdRoutines,
+      'created_skills': createdSkills,
+      'skipped_agents': skippedAgents,
+      'skipped_routines': skippedRoutines,
+      'skipped_skills': skippedSkills,
+      'agent_ids': ?agentIds,
     };
   }
 }
@@ -2411,6 +3741,372 @@ final class CreateMessageResponse {
   }
 }
 
+final class ExportPrivacyResponse {
+  const ExportPrivacyResponse({
+    required this.manifest,
+    required this.agents,
+    required this.memories,
+    required this.conversations,
+    required this.providerAccounts,
+    required this.routines,
+    required this.tasks,
+    required this.devices,
+    required this.vaultItems,
+    this.skills,
+    this.projects,
+    this.worktrees,
+  });
+
+  factory ExportPrivacyResponse.fromJson(Map<String, Object?> json) {
+    return ExportPrivacyResponse(
+      manifest: ExportPrivacyResponseManifest.fromJson(json['manifest'] as Map<String, Object?>),
+      agents: (json['agents'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      memories: (json['memories'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      conversations: (json['conversations'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      providerAccounts: (json['provider_accounts'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      routines: (json['routines'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      tasks: (json['tasks'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      devices: (json['devices'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      vaultItems: (json['vault_items'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      skills: json['skills'] == null ? null : (json['skills'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      projects: json['projects'] == null ? null : (json['projects'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      worktrees: json['worktrees'] == null ? null : (json['worktrees'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+    );
+  }
+
+  final ExportPrivacyResponseManifest manifest;
+
+  final List<Map<String, Object?>> agents;
+
+  final List<Map<String, Object?>> memories;
+
+  final List<Map<String, Object?>> conversations;
+
+  final List<Map<String, Object?>> providerAccounts;
+
+  final List<Map<String, Object?>> routines;
+
+  final List<Map<String, Object?>> tasks;
+
+  final List<Map<String, Object?>> devices;
+
+  final List<Map<String, Object?>> vaultItems;
+
+  final List<Map<String, Object?>>? skills;
+
+  final List<Map<String, Object?>>? projects;
+
+  final List<Map<String, Object?>>? worktrees;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'manifest': manifest.toJson(),
+      'agents': agents,
+      'memories': memories,
+      'conversations': conversations,
+      'provider_accounts': providerAccounts,
+      'routines': routines,
+      'tasks': tasks,
+      'devices': devices,
+      'vault_items': vaultItems,
+      'skills': ?skills,
+      'projects': ?projects,
+      'worktrees': ?worktrees,
+    };
+  }
+}
+
+final class ExportPrivacyResponseManifest {
+  const ExportPrivacyResponseManifest({
+    required this.schemaVersion,
+    required this.ownerId,
+    required this.generatedAt,
+    required this.unreviewedFreeText,
+    required this.consistency,
+    required this.counts,
+  });
+
+  factory ExportPrivacyResponseManifest.fromJson(Map<String, Object?> json) {
+    return ExportPrivacyResponseManifest(
+      schemaVersion: json['schema_version'] as int,
+      ownerId: json['owner_id'] as String,
+      generatedAt: DateTime.parse(json['generated_at'] as String),
+      unreviewedFreeText: json['unreviewed_free_text'] as bool,
+      consistency: ExportPrivacyResponseManifestConsistency.fromJson(json['consistency'] as String),
+      counts: ExportPrivacyResponseManifestCounts.fromJson(json['counts'] as Map<String, Object?>),
+    );
+  }
+
+  final int schemaVersion;
+
+  final String ownerId;
+
+  final DateTime generatedAt;
+
+  /// True when the document has free text exported verbatim. It may carry secrets the owner pasted; review it before sharing the file.
+  final bool unreviewedFreeText;
+
+  /// Each collection is read on its own; there is no snapshot across collections.
+  final ExportPrivacyResponseManifestConsistency consistency;
+
+  final ExportPrivacyResponseManifestCounts counts;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'schema_version': schemaVersion,
+      'owner_id': ownerId,
+      'generated_at': generatedAt.toUtc().toIso8601String(),
+      'unreviewed_free_text': unreviewedFreeText,
+      'consistency': consistency.toJson(),
+      'counts': counts.toJson(),
+    };
+  }
+}
+
+final class ExportPrivacyResponseManifestCounts {
+  const ExportPrivacyResponseManifestCounts({
+    required this.agents,
+    required this.memories,
+    required this.conversations,
+    required this.messages,
+    required this.providerAccounts,
+    required this.routines,
+    required this.tasks,
+    required this.devices,
+    required this.vaultItems,
+    this.skills,
+    this.projects,
+    this.worktrees,
+  });
+
+  factory ExportPrivacyResponseManifestCounts.fromJson(Map<String, Object?> json) {
+    return ExportPrivacyResponseManifestCounts(
+      agents: json['agents'] as int,
+      memories: json['memories'] as int,
+      conversations: json['conversations'] as int,
+      messages: json['messages'] as int,
+      providerAccounts: json['provider_accounts'] as int,
+      routines: json['routines'] as int,
+      tasks: json['tasks'] as int,
+      devices: json['devices'] as int,
+      vaultItems: json['vault_items'] as int,
+      skills: json['skills'] as int?,
+      projects: json['projects'] as int?,
+      worktrees: json['worktrees'] as int?,
+    );
+  }
+
+  final int agents;
+
+  final int memories;
+
+  final int conversations;
+
+  final int messages;
+
+  final int providerAccounts;
+
+  final int routines;
+
+  final int tasks;
+
+  final int devices;
+
+  final int vaultItems;
+
+  final int? skills;
+
+  final int? projects;
+
+  final int? worktrees;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'agents': agents,
+      'memories': memories,
+      'conversations': conversations,
+      'messages': messages,
+      'provider_accounts': providerAccounts,
+      'routines': routines,
+      'tasks': tasks,
+      'devices': devices,
+      'vault_items': vaultItems,
+      'skills': ?skills,
+      'projects': ?projects,
+      'worktrees': ?worktrees,
+    };
+  }
+}
+
+final class GetDiscoveryResponse {
+  const GetDiscoveryResponse({
+    required this.node,
+    required this.providers,
+    required this.vault,
+    required this.connectors,
+    required this.agents,
+  });
+
+  factory GetDiscoveryResponse.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponse(
+      node: GetDiscoveryResponseNode.fromJson(json['node'] as Map<String, Object?>),
+      providers: GetDiscoveryResponseProviders.fromJson(json['providers'] as Map<String, Object?>),
+      vault: GetDiscoveryResponseVault.fromJson(json['vault'] as Map<String, Object?>),
+      connectors: GetDiscoveryResponseConnectors.fromJson(json['connectors'] as Map<String, Object?>),
+      agents: GetDiscoveryResponseAgents.fromJson(json['agents'] as Map<String, Object?>),
+    );
+  }
+
+  final GetDiscoveryResponseNode node;
+
+  final GetDiscoveryResponseProviders providers;
+
+  final GetDiscoveryResponseVault vault;
+
+  final GetDiscoveryResponseConnectors connectors;
+
+  final GetDiscoveryResponseAgents agents;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'node': node.toJson(),
+      'providers': providers.toJson(),
+      'vault': vault.toJson(),
+      'connectors': connectors.toJson(),
+      'agents': agents.toJson(),
+    };
+  }
+}
+
+final class GetDiscoveryResponseNode {
+  const GetDiscoveryResponseNode({
+    required this.up,
+  });
+
+  factory GetDiscoveryResponseNode.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponseNode(
+      up: json['up'] as bool,
+    );
+  }
+
+  final bool up;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'up': up,
+    };
+  }
+}
+
+final class GetDiscoveryResponseProviders {
+  const GetDiscoveryResponseProviders({
+    required this.accountCount,
+    required this.kinds,
+  });
+
+  factory GetDiscoveryResponseProviders.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponseProviders(
+      accountCount: json['account_count'] as int,
+      kinds: (json['kinds'] as List<Object?>).map((e) => e as String).toList(),
+    );
+  }
+
+  final int accountCount;
+
+  final List<String> kinds;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'account_count': accountCount,
+      'kinds': kinds,
+    };
+  }
+}
+
+final class GetDiscoveryResponseVault {
+  const GetDiscoveryResponseVault({
+    required this.itemCount,
+  });
+
+  factory GetDiscoveryResponseVault.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponseVault(
+      itemCount: json['item_count'] as int,
+    );
+  }
+
+  final int itemCount;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'item_count': itemCount,
+    };
+  }
+}
+
+final class GetDiscoveryResponseConnectors {
+  const GetDiscoveryResponseConnectors({
+    required this.count,
+    required this.transports,
+  });
+
+  factory GetDiscoveryResponseConnectors.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponseConnectors(
+      count: json['count'] as int,
+      transports: (json['transports'] as List<Object?>).map((e) => e as String).toList(),
+    );
+  }
+
+  final int count;
+
+  final List<String> transports;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'count': count,
+      'transports': transports,
+    };
+  }
+}
+
+final class GetDiscoveryResponseAgents {
+  const GetDiscoveryResponseAgents({
+    required this.count,
+  });
+
+  factory GetDiscoveryResponseAgents.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponseAgents(
+      count: json['count'] as int,
+    );
+  }
+
+  final int count;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'count': count,
+    };
+  }
+}
+
+enum ADEWorktreeState {
+  active('active'),
+  discarded('discarded');
+
+  const ADEWorktreeState(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ADEWorktreeState fromJson(String value) {
+    for (final candidate in ADEWorktreeState.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ADEWorktreeState value', value);
+  }
+
+  String toJson() => value;
+}
+
 enum AgentApprovalLevel {
   always('always'),
   sensitive('sensitive'),
@@ -2426,6 +4122,45 @@ enum AgentApprovalLevel {
       if (candidate.value == value) return candidate;
     }
     throw FormatException('Unknown AgentApprovalLevel value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum AgentDraftApprovalLevel {
+  always('always'),
+  sensitive('sensitive');
+
+  const AgentDraftApprovalLevel(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static AgentDraftApprovalLevel fromJson(String value) {
+    for (final candidate in AgentDraftApprovalLevel.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown AgentDraftApprovalLevel value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum AgentDraftRunOn {
+  pc('pc'),
+  vps('vps'),
+  auto('auto');
+
+  const AgentDraftRunOn(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static AgentDraftRunOn fromJson(String value) {
+    for (final candidate in AgentDraftRunOn.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown AgentDraftRunOn value', value);
   }
 
   String toJson() => value;
@@ -2527,6 +4262,25 @@ enum ApprovalStatus {
       if (candidate.value == value) return candidate;
     }
     throw FormatException('Unknown ApprovalStatus value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum ConnectorSummaryTransport {
+  stdio('stdio'),
+  http('http');
+
+  const ConnectorSummaryTransport(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ConnectorSummaryTransport fromJson(String value) {
+    for (final candidate in ConnectorSummaryTransport.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ConnectorSummaryTransport value', value);
   }
 
   String toJson() => value;
@@ -2722,6 +4476,25 @@ enum ExportAuditFormat {
   String toJson() => value;
 }
 
+/// Each collection is read on its own; there is no snapshot across collections.
+enum ExportPrivacyResponseManifestConsistency {
+  perCollection('per_collection');
+
+  const ExportPrivacyResponseManifestConsistency(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ExportPrivacyResponseManifestConsistency fromJson(String value) {
+    for (final candidate in ExportPrivacyResponseManifestConsistency.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ExportPrivacyResponseManifestConsistency value', value);
+  }
+
+  String toJson() => value;
+}
+
 enum GetUsageGroupBy {
   agent('agent'),
   routine('routine'),
@@ -2853,6 +4626,44 @@ enum LicenseStatusState {
   String toJson() => value;
 }
 
+enum ListMemoriesScope {
+  account('account'),
+  agent('agent');
+
+  const ListMemoriesScope(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ListMemoriesScope fromJson(String value) {
+    for (final candidate in ListMemoriesScope.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ListMemoriesScope value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum ListSkillsScope {
+  account('account'),
+  agent('agent');
+
+  const ListSkillsScope(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ListSkillsScope fromJson(String value) {
+    for (final candidate in ListSkillsScope.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ListSkillsScope value', value);
+  }
+
+  String toJson() => value;
+}
+
 enum MemoryKind {
   fact('fact'),
   preference('preference'),
@@ -2914,6 +4725,7 @@ enum MessageAuthorKind {
 
 enum ProviderAccountKind {
   codex('codex'),
+  claude('claude'),
   anthropic('anthropic');
 
   const ProviderAccountKind(this.value);
@@ -3054,6 +4866,26 @@ enum RunTrigger {
   String toJson() => value;
 }
 
+enum SkillAction {
+  approve('approve'),
+  reject('reject'),
+  deactivate('deactivate');
+
+  const SkillAction(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static SkillAction fromJson(String value) {
+    for (final candidate in SkillAction.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown SkillAction value', value);
+  }
+
+  String toJson() => value;
+}
+
 enum SkillImportResultResult {
   created('created'),
   unchanged('unchanged'),
@@ -3115,6 +4947,67 @@ enum SkillRootStatus {
   String toJson() => value;
 }
 
+enum SkillScope {
+  account('account'),
+  agent('agent');
+
+  const SkillScope(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static SkillScope fromJson(String value) {
+    for (final candidate in SkillScope.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown SkillScope value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum SkillSource {
+  user('user'),
+  agent('agent'),
+  importValue('import');
+
+  const SkillSource(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static SkillSource fromJson(String value) {
+    for (final candidate in SkillSource.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown SkillSource value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum SkillStatus {
+  proposed('proposed'),
+  active('active'),
+  inactive('inactive'),
+  rejected('rejected'),
+  expired('expired');
+
+  const SkillStatus(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static SkillStatus fromJson(String value) {
+    for (final candidate in SkillStatus.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown SkillStatus value', value);
+  }
+
+  String toJson() => value;
+}
+
 /// Stable code; clients translate it.
 enum SkillWarning {
   noLicense('no_license'),
@@ -3163,6 +5056,227 @@ enum SkippedSkillReason {
       if (candidate.value == value) return candidate;
     }
     throw FormatException('Unknown SkippedSkillReason value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TaskHistoryEntryFactsOrigin {
+  manual('manual'),
+  runReference('run_reference');
+
+  const TaskHistoryEntryFactsOrigin(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TaskHistoryEntryFactsOrigin fromJson(String value) {
+    for (final candidate in TaskHistoryEntryFactsOrigin.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TaskHistoryEntryFactsOrigin value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TaskLatestRunStatus {
+  queued('queued'),
+  running('running'),
+  waitingApproval('waiting_approval'),
+  done('done'),
+  failed('failed'),
+  stopped('stopped');
+
+  const TaskLatestRunStatus(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TaskLatestRunStatus fromJson(String value) {
+    for (final candidate in TaskLatestRunStatus.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TaskLatestRunStatus value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TaskOrigin {
+  manual('manual'),
+  runReference('run_reference');
+
+  const TaskOrigin(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TaskOrigin fromJson(String value) {
+    for (final candidate in TaskOrigin.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TaskOrigin value', value);
+  }
+
+  String toJson() => value;
+}
+
+/// Editorial state, independent of the status of any individual run.
+enum TaskState {
+  open('open'),
+  done('done'),
+  cancelled('cancelled');
+
+  const TaskState(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TaskState fromJson(String value) {
+    for (final candidate in TaskState.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TaskState value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateAgentApprovalLevel {
+  always('always'),
+  sensitive('sensitive'),
+  trusted('trusted');
+
+  const TemplateAgentApprovalLevel(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateAgentApprovalLevel fromJson(String value) {
+    for (final candidate in TemplateAgentApprovalLevel.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateAgentApprovalLevel value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateAgentReasoningEffort {
+  low('low'),
+  medium('medium'),
+  high('high'),
+  max('max');
+
+  const TemplateAgentReasoningEffort(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateAgentReasoningEffort fromJson(String value) {
+    for (final candidate in TemplateAgentReasoningEffort.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateAgentReasoningEffort value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateAgentRunOn {
+  pc('pc'),
+  vps('vps'),
+  auto('auto');
+
+  const TemplateAgentRunOn(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateAgentRunOn fromJson(String value) {
+    for (final candidate in TemplateAgentRunOn.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateAgentRunOn value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplatePlanItemAction {
+  create('create'),
+  skip('skip');
+
+  const TemplatePlanItemAction(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplatePlanItemAction fromJson(String value) {
+    for (final candidate in TemplatePlanItemAction.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplatePlanItemAction value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateRoutineNotifyOn {
+  always('always'),
+  news('news'),
+  failure('failure');
+
+  const TemplateRoutineNotifyOn(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateRoutineNotifyOn fromJson(String value) {
+    for (final candidate in TemplateRoutineNotifyOn.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateRoutineNotifyOn value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateRoutineRunOn {
+  pc('pc'),
+  vps('vps'),
+  auto('auto');
+
+  const TemplateRoutineRunOn(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateRoutineRunOn fromJson(String value) {
+    for (final candidate in TemplateRoutineRunOn.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateRoutineRunOn value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum TemplateRoutineTriggerKind {
+  cron('cron'),
+  interval('interval');
+
+  const TemplateRoutineTriggerKind(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static TemplateRoutineTriggerKind fromJson(String value) {
+    for (final candidate in TemplateRoutineTriggerKind.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown TemplateRoutineTriggerKind value', value);
   }
 
   String toJson() => value;

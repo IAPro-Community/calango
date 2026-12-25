@@ -21,7 +21,7 @@ export function ApprovalsScreen({ client, t }: ScreenProps) {
 
   const approvals = data ?? [];
   return (
-    <section className="flex flex-col gap-md">
+    <section className="flex flex-col gap-md" aria-busy={data === null && error === null}>
       <PageHeader title={t('approvalTitle')} />
       {error && (
         <p className="error" role="alert">

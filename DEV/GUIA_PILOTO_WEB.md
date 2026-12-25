@@ -60,17 +60,17 @@ Se aparecer "Nenhum agente configurado", avise a equipe. Você não consegue cri
 
 **Histórico**
 
-Em "Histórico" ficam as execuções, cada uma com o estado: "pendente", "em execução", "concluída" ou "falhou". Quando falha, a tela mostra o motivo, por exemplo "Orçamento do agente esgotado", "Falha do provedor" ou "Execução interrompida". Se falhar, tente "Executar agora" de novo. Se continuar, avise a equipe.
+Em "Histórico" ficam as execuções, cada uma com o estado: "pendente", "em execução", "concluída" ou "falhou". Quando falha, a tela mostra o motivo, por exemplo "Orçamento do agente esgotado", "Falha do provedor" ou "Execução interrompida". Se falhar, confira o motivo antes de repetir. Em caso de execução interrompida, erro de armazenamento, resultado incerto ou ação externa, avise a equipe antes de tentar novamente; uma ação pode já ter ocorrido.
 
 **Custo**
 
 Cada plano gasta um pouco do modelo de IA. A tela mostra cartões com o consumo no período:
 
-- **"Custo real"**: o valor foi informado de forma exata pelo provedor.
+- **"Custo calculado"**: tokens medidos multiplicados pela tarifa configurada. Não é confirmação do valor cobrado pelo provedor.
 - **"Custo estimado"**: é uma conta aproximada, feita pelo Calango com base em preços conhecidos.
 - **"Custo desconhecido"**: não há preço conhecido para essas execuções, então o gasto não pôde ser calculado.
 
-Não trate o custo estimado como valor de cobrança. O piloto não tem cobrança para você.
+Não trate o custo calculado nem o estimado como confirmação de cobrança. O piloto não tem cobrança para você.
 
 ### 4. Tela "Conversas"
 
@@ -113,7 +113,7 @@ Em "Decididas" você vê o histórico das decisões, com a data ("Decidida em").
 | "Sua sessão terminou. Entre de novo com um código de pareamento." ou "A sessão não vale mais. Entre de novo." | A sessão acabou. Ela dura no máximo 12 horas, acaba depois de 2 horas sem uso e também acaba se a equipe reiniciar o ambiente. | Peça um **novo código** à equipe e entre de novo. Suas rotinas e planos continuam salvos. |
 | "Esta ação não é permitida para o acesso Web." | O navegador tem acesso limitado de propósito (por exemplo, não cria agentes). | Peça à equipe, se precisar daquilo. |
 | "Muitas tentativas em pouco tempo. Aguarde e tente de novo." | Muitos cliques ou tentativas seguidas. | Espere um pouco. |
-| "O nó falhou ao responder. Tente de novo." | Erro no ambiente. | Tente de novo. Se persistir, avise a equipe. |
+| "O nó falhou ao responder. Tente de novo." | Erro no ambiente. | Avise a equipe se a solicitação envolveu execução ou ação externa; não repita uma ação de resultado incerto. |
 
 ### 7. Sair
 
@@ -172,7 +172,7 @@ A demonstração cobre o uso pessoal: **planejar o dia e revisar uma ação**. U
 1. Abrir o link individual em uma sessão nova do navegador e entrar com o código (mostrar que o código não aparece na URL).
 2. Em "Hoje", criar a rotina "Planejar meu dia" com horário e fuso explícitos.
 3. Clicar em "Executar agora", mostrar "Execução enfileirada" e o plano em "Último plano".
-4. Mostrar o "Histórico" e os cartões de custo ("Custo real", "Custo estimado", "Custo desconhecido").
+4. Mostrar o "Histórico" e os cartões de custo ("Custo calculado", "Custo estimado", "Custo desconhecido").
 5. Mostrar "Pausar" e "Retomar".
 6. Simular queda de rede: mostrar os avisos "reconectando"/"offline" e que o último plano continua disponível ao reconectar, sem mensagem duplicada.
 

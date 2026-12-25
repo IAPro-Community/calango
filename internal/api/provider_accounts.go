@@ -78,6 +78,7 @@ func (h *handler) createProviderAccount(w http.ResponseWriter, r *http.Request) 
 		writeServiceError(w, err)
 		return
 	}
+	h.auditAdmin(r, "provider_account.created", "provider_account:"+v.ID, map[string]any{"kind": string(v.Kind), "label": v.Label})
 	writeJSON(w, http.StatusCreated, providerAccountResponseOf(v))
 }
 
@@ -86,6 +87,7 @@ func (h *handler) deleteProviderAccount(w http.ResponseWriter, r *http.Request) 
 		writeServiceError(w, err)
 		return
 	}
+	h.auditAdmin(r, "provider_account.deleted", "provider_account:"+r.PathValue("id"), nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 

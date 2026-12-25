@@ -72,6 +72,19 @@ describe('ConversationsScreen', () => {
     expect(screen.queryByRole('button', { name: t('actionStop') })).not.toBeInTheDocument();
   });
 
+  it('explica quando o nó não encontra o Codex CLI', async () => {
+    const user = userEvent.setup();
+    setup({
+      sendMessage: async () => ({ message: aMessage({ id: 'msg-3' }), run: aRun() }),
+      getRun: async () => aRun({ status: 'failed', error_code: 'harness_not_installed' }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Planejamento' }));
+    await user.type(screen.getByPlaceholderText(t('conversationPlaceholder')), 'Oi');
+    await user.click(screen.getByRole('button', { name: t('actionSend') }));
+    expect(await screen.findByText(t('runErrorHarnessNotInstalled'))).toBeInTheDocument();
+    expect(screen.queryByText('harness_not_installed')).not.toBeInTheDocument();
+  });
+
   it('reenvia com a mesma chave depois de uma falha', async () => {
     const user = userEvent.setup();
     const client = setup({ sendMessage: async () => Promise.reject(new Error('rede caiu')) });
@@ -143,5 +156,35 @@ describe('ConversationsScreen', () => {
     await user.click(screen.getByRole('button', { name: t('actionSend') }));
     expect(composer).toBeDisabled();
     expect(screen.getByRole('button', { name: t('actionSend') })).toBeDisabled();
+  });
+});
+
+describe('ConversationsScreen organização durável (#220)', () => {
+  it('fixa, arquiva, busca e marca como lida pelo daemon', async () => {
+    const user = userEvent.setup();
+    const conversations = [
+      aConversation({ id: 'conv-1', title: 'Plano de hoje', unread: 2 }),
+      aConversation({ id: 'conv-2', title: 'Revisão' }),
+    ];
+    const client = setup({
+      listConversations: async () => conversations,
+      organizeConversation: async (id, patch) => {
+        const current = conversations.find((item) => item.id === id) ?? conversations[0];
+        if (!current) throw new Error('missing fixture');
+        return {
+          ...current,
+          ...(patch.pinned === undefined ? {} : { pinned: patch.pinned }),
+          ...(patch.archived === undefined ? {} : { archived: patch.archived }),
+          ...(patch.read === true ? { unread: 0 } : {}),
+        };
+      },
+    });
+    await screen.findByText('Plano de hoje');
+    await user.click(screen.getByRole('button', { name: `${t('conversationPin')}: Revisão` }));
+    await waitFor(() => expect(client.organizeConversation).toHaveBeenCalledWith('conv-2', { pinned: true }));
+    await user.click(screen.getByRole('button', { name: `${t('conversationArchive')}: Plano de hoje` }));
+    await waitFor(() => expect(client.organizeConversation).toHaveBeenCalledWith('conv-1', { archived: true }));
+    await user.type(screen.getByRole('searchbox', { name: t('conversationSearchLabel') }), 'zzz');
+    expect(screen.getByText(t('conversationNoResults'))).toBeInTheDocument();
   });
 });

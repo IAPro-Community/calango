@@ -5,7 +5,9 @@ import type {
   ProviderAccountInput,
   ProviderKindDescriptor,
   ProviderModel,
+  AgentDraft,
 } from '@calango/sdk-ts';
+import { useOperationKey } from '../useOperationKey';
 import { usePoll } from '../usePoll';
 import type { ScreenProps } from './props';
 import { Button, Card, Field, Input, PageHeader, Select, Textarea } from '@';
@@ -64,7 +66,7 @@ export function AgentsScreen({ client, t }: ScreenProps) {
   }
 
   return (
-    <section className="flex flex-col gap-md">
+    <section className="flex flex-col gap-md" aria-busy={data === null && error === null}>
       <PageHeader
         title={t('navAgents')}
         actions={
@@ -397,6 +399,12 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
   const requiresKey = selectedKind?.auth_kind === 'api_key';
   const [label, setLabel] = useState(DEFAULT_LABEL);
   const [secret, setSecret] = useState('');
+  // Keep only confirmed public account metadata in memory, never another copy of its key.
+  const [pending, setPending] = useState<{ client: ScreenProps['client']; account: ProviderAccount } | null>(null);
+  const retryAccount =
+    pending?.client === client && pending.account.kind === kind && pending.account.label === label
+      ? pending.account
+      : null;
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -407,6 +415,8 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
     setKinds([]);
     setKind('');
     setSecret('');
+    setPending(null);
+    setFormError(null);
     void client
       .listProviderKinds()
       .then((entries) => {
@@ -427,15 +437,42 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedKind) return;
+    if (busy || !selectedKind) return;
     setBusy(true);
     setFormError(null);
     try {
-      const created = await client.createProviderAccount({ kind: kind as ProviderAccountInput['kind'], label });
+      let account = retryAccount;
+      if (account) {
+        // A label may have been deleted/recreated since the first attempt.
+        const accounts = await client.listProviderAccounts();
+        const current = accounts.find((entry) => entry.id === account?.id);
+        if (
+          !current ||
+          current.kind !== kind ||
+          current.label !== label ||
+          current.secret_item !== account.secret_item
+        ) {
+          setPending(null);
+          setSecret('');
+          throw new Error(t('accountVaultDestinationMissing'));
+        }
+      } else {
+        account = await client.createProviderAccount({ kind: kind as ProviderAccountInput['kind'], label });
+      }
       if (requiresKey) {
-        if (!created.secret_item) throw new Error(t('accountVaultDestinationMissing'));
-        await client.setVaultSecret(created.secret_item, secret);
+        if (account.kind !== kind || account.label !== label || !account.secret_item) {
+          throw new Error(t('accountVaultDestinationMissing'));
+        }
+        setPending({ client, account });
+        try {
+          await client.setVaultSecret(account.secret_item, secret);
+        } catch {
+          // A vault/network diagnostic must never echo the submitted credential.
+          setFormError(t('webErrorGeneric'));
+          return;
+        }
         setSecret('');
+        setPending(null);
       }
       onCreated();
     } catch (err) {
@@ -450,9 +487,11 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
       <Field label={t('accountKind')}>
         <Select
           value={kind}
-          disabled={catalogLoading || kinds.length === 0}
+          disabled={busy || catalogLoading || kinds.length === 0}
           onChange={(event) => {
             setKind(event.target.value);
+            setPending(null);
+            setFormError(null);
             setSecret('');
           }}
         >
@@ -475,7 +514,13 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
       <Field label={t('accountLabel')}>
         <Input
           value={label}
-          onChange={(event) => setLabel(event.target.value)}
+          disabled={busy}
+          onChange={(event) => {
+            setLabel(event.target.value);
+            setPending(null);
+            setFormError(null);
+            setSecret('');
+          }}
           required
           pattern="[a-z0-9][a-z0-9-]{0,31}"
         />
@@ -488,6 +533,7 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
             onChange={(event) => setSecret(event.target.value)}
             required
             autoComplete="off"
+            disabled={busy}
           />
         </Field>
       ) : selectedKind ? (
@@ -500,7 +546,7 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
         </p>
       )}
       <Button type="submit" disabled={busy || !selectedKind}>
-        {t('accountCreate')}
+        {retryAccount ? t('commonRetry') : t('accountCreate')}
       </Button>
     </form>
   );
@@ -523,7 +569,15 @@ function AgentForm({
   const [maestroEnabled, setMaestroEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [models, setModels] = useState<ProviderModel[]>([]);
+  const [description, setDescription] = useState('');
+  const [draft, setDraft] = useState<AgentDraft | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const creation = useOperationKey();
+  const [catalog, setCatalog] = useState<{
+    accountId: string;
+    client: ScreenProps['client'];
+    models: ProviderModel[];
+  } | null>(null);
 
   useEffect(() => {
     if (accountId === '' && accounts[0]) {
@@ -531,12 +585,19 @@ function AgentForm({
     }
   }, [accountId, accounts]);
   const selectedAccount = accounts.find((account) => account.id === accountId);
+  const catalogReady = catalog !== null && catalog.accountId === accountId && catalog.client === client;
+  const models = catalogReady ? catalog.models : [];
+  const canSubmit =
+    selectedAccount !== undefined &&
+    catalogReady &&
+    model.trim() !== '' &&
+    (models.length === 0 || models.some((entry) => entry.id === model));
 
   // The catalog is the provider CLI's own list. An empty answer keeps the free
   // field so accounts without a catalog (or an offline probe) still work.
   useEffect(() => {
     let active = true;
-    setModels([]);
+    setModel('');
     if (!accountId) {
       return () => {
         active = false;
@@ -546,12 +607,13 @@ function AgentForm({
       .listProviderModels(accountId)
       .then((list) => {
         if (active) {
-          setModels(list);
+          setCatalog({ accountId, client, models: list });
+          setModel(list.length === 1 ? (list[0]?.id ?? '') : '');
         }
       })
       .catch(() => {
         if (active) {
-          setModels([]);
+          setCatalog({ accountId, client, models: [] });
         }
       });
     return () => {
@@ -559,18 +621,38 @@ function AgentForm({
     };
   }, [accountId, client]);
 
-  useEffect(() => {
-    if (models.length > 0 && !models.some((entry) => entry.id === model)) {
-      setModel(models[0]?.id ?? '');
+  async function requestDraft() {
+    const text = description.trim();
+    if (text === '' || drafting) return;
+    setDrafting(true);
+    setFormError(null);
+    try {
+      const next = await client.draftAgent(text);
+      setDraft(next);
+      // Preenche a prévia editável; nunca eleva privilégio pelo texto.
+      if (next.name) setName(next.name);
+      if (next.role) setRole(next.role);
+      if (next.instructions) setInstructions(next.instructions);
+      if (next.token_limit_month > 0) setTokenLimit(next.token_limit_month);
+      setRunOn(next.run_on);
+      if (next.approval_level === 'always' || next.approval_level === 'sensitive') {
+        setApprovalLevel(next.approval_level);
+      }
+      if (next.suggested_model) setModel(next.suggested_model);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDrafting(false);
     }
-  }, [models, model]);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || !canSubmit) return;
     setBusy(true);
     setFormError(null);
     try {
-      await client.createAgent({
+      const input = {
         name,
         role: role || undefined,
         instructions: instructions || undefined,
@@ -579,7 +661,9 @@ function AgentForm({
         run_on: runOn,
         approval_level: approvalLevel,
         maestro_enabled: selectedAccount?.kind === 'codex' && maestroEnabled,
-      });
+      };
+      await client.createAgent(input, creation.keyFor(input));
+      creation.finish();
       setName('');
       setRole('');
       setInstructions('');
@@ -598,6 +682,34 @@ function AgentForm({
 
   return (
     <form className="flex flex-col gap-sm" onSubmit={(event) => void submit(event)}>
+      <Field label={t('agentDescribeLabel')} hint={t('agentDescribeHint')}>
+        <Textarea
+          aria-label={t('agentDescribeLabel')}
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+          rows={2}
+          placeholder={t('agentDescribePlaceholder')}
+        />
+      </Field>
+      <Button
+        type="button"
+        variant="ghost"
+        disabled={drafting || description.trim() === ''}
+        onClick={() => void requestDraft()}
+      >
+        {drafting ? t('commonLoading') : t('agentDraftAction')}
+      </Button>
+      {draft !== null && (
+        <output className="block rounded-md border border-line bg-paper p-sm">
+          <p className="m-0 font-body text-[13px] text-ink">{t('agentDraftPreview')}</p>
+          {draft.needs !== undefined && draft.needs.length > 0 && (
+            <p className="muted">
+              {t('agentDraftNeeds')}: {draft.needs.join(', ')}
+            </p>
+          )}
+          {draft.notes !== undefined && draft.notes.length > 0 && <p className="muted">{draft.notes.join(' ')}</p>}
+        </output>
+      )}
       <Field label={t('agentName')}>
         <Input value={name} onChange={(event) => setName(event.target.value)} required />
       </Field>
@@ -608,7 +720,15 @@ function AgentForm({
         <Textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={3} />
       </Field>
       <Field label={t('agentProviderAccount')}>
-        <Select value={accountId} onChange={(event) => setAccountId(event.target.value)} required>
+        <Select
+          value={accountId}
+          onChange={(event) => {
+            setModel('');
+            setCatalog(null);
+            setAccountId(event.target.value);
+          }}
+          required
+        >
           <option value="" disabled>
             —
           </option>
@@ -622,6 +742,9 @@ function AgentForm({
       {models.length > 0 ? (
         <Field label={t('agentModel')}>
           <Select value={model} onChange={(event) => setModel(event.target.value)} required>
+            <option value="" disabled>
+              —
+            </option>
             {models.map((entry) => (
               <option key={entry.id} value={entry.id}>
                 {entry.label || entry.id}
@@ -631,7 +754,7 @@ function AgentForm({
         </Field>
       ) : (
         <Field label={t('agentModel')} hint={t('agentModelManual')}>
-          <Input value={model} onChange={(event) => setModel(event.target.value)} required />
+          <Input value={model} onChange={(event) => setModel(event.target.value)} disabled={!catalogReady} required />
         </Field>
       )}
       <Field label={t('agentTokenLimit')}>
@@ -678,7 +801,7 @@ function AgentForm({
           {formError}
         </p>
       )}
-      <Button type="submit" disabled={busy}>
+      <Button type="submit" disabled={busy || !canSubmit}>
         {t('agentCreate')}
       </Button>
     </form>

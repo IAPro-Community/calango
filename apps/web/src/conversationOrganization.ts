@@ -1,5 +1,5 @@
-// Organização pessoal da lista de conversas (#220, recorte 1).
-// Estado local ao navegador: fixar e arquivar não alteram runs, histórico ou o daemon.
+// Organização pessoal da lista de conversas (#220). O estado é do daemon, por owner; aqui
+// ficam a busca, a ordem e a migração do que versões antigas guardavam no navegador.
 
 export type ConversationPrefs = {
   pinned: string[];
@@ -24,6 +24,83 @@ export function parsePrefs(raw: string | null): ConversationPrefs {
     };
   } catch {
     return EMPTY_PREFS;
+  }
+}
+
+type Fields = Partial<Record<keyof ConversationPrefs, boolean>>;
+const fields = ['pinned', 'archived'] as const;
+
+// Só operações sobre o mesmo campo e conversa aguardam umas às outras. O mapa vive
+// na tela, não é compartilhado por sessões e não guarda dados depois da resposta.
+export function createPrefsQueue() {
+  const tails = new Map<string, Promise<void>>();
+  return async function run<T>(id: string, patch: Fields, work: () => Promise<T>): Promise<T> {
+    const keys = fields.filter((field) => patch[field] !== undefined).map((field) => field + ':' + id);
+    const result = Promise.all(keys.map((key) => tails.get(key))).then(work);
+    const tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    for (const key of keys) tails.set(key, tail);
+    try {
+      return await result;
+    } finally {
+      for (const key of keys) if (tails.get(key) === tail) tails.delete(key);
+    }
+  };
+}
+
+export async function migrateLocalPrefs(
+  conversations: readonly { id: string; pinned?: boolean; archived?: boolean }[],
+  save: (id: string, patch: { pinned?: true; archived?: true }) => Promise<unknown>,
+  run: ReturnType<typeof createPrefsQueue>,
+): Promise<boolean> {
+  let saved = false;
+  for (const conversation of conversations) {
+    const { id } = conversation;
+    const prefs = parsePrefs(readRaw());
+    const pending = {
+      ...(prefs.pinned.includes(id) ? { pinned: true } : {}),
+      ...(prefs.archived.includes(id) ? { archived: true } : {}),
+    };
+    if (Object.keys(pending).length === 0) continue;
+    await run(id, pending, async () => {
+      // Releia após a fila: uma ação manual bem-sucedida já consumiu só seu campo.
+      const current = parsePrefs(readRaw());
+      const patch: { pinned?: true; archived?: true } = {};
+      for (const field of fields) {
+        if (pending[field] && current[field].includes(id) && !conversation[field]) patch[field] = true;
+      }
+      if (Object.keys(patch).length > 0) {
+        await save(id, patch);
+        saved = true;
+      }
+      forgetLocalPrefs(id, pending);
+    });
+  }
+  return saved;
+}
+
+export function forgetLocalPrefs(id: string, patch: Fields): void {
+  if (patch.pinned === undefined && patch.archived === undefined) return;
+  const raw = readRaw();
+  if (raw === null) return;
+  const prefs = parsePrefs(raw);
+  const pinned = patch.pinned === undefined ? prefs.pinned : prefs.pinned.filter((item) => item !== id);
+  const archived = patch.archived === undefined ? prefs.archived : prefs.archived.filter((item) => item !== id);
+  try {
+    if (pinned.length + archived.length === 0) window.localStorage.removeItem(CONVERSATION_PREFS_KEY);
+    else window.localStorage.setItem(CONVERSATION_PREFS_KEY, JSON.stringify({ pinned, archived }));
+  } catch {
+    // Sem armazenamento local não há o que migrar.
+  }
+}
+
+function readRaw(): string | null {
+  try {
+    return window.localStorage.getItem(CONVERSATION_PREFS_KEY);
+  } catch {
+    return null;
   }
 }
 

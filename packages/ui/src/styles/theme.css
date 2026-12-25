@@ -32,6 +32,7 @@
   --cl-ink: #fff4da;
   --cl-ink-soft: #d6c3a2;
   --cl-line: rgb(255 236 190 / 0.16);
+  --cl-focus: var(--calango-color-postit);
   --cl-moss-text: #9be07a;
   --cl-warn-text: #ffb23a;
   --cl-danger: #d9483b;
@@ -50,6 +51,7 @@
   --cl-ink: var(--calango-color-ink);
   --cl-ink-soft: var(--calango-color-ink-soft);
   --cl-line: rgb(74 42 21 / 0.14);
+  --cl-focus: var(--calango-color-clay-deep);
   --cl-moss-text: #2d6b1c;
   --cl-warn-text: var(--calango-color-clay-deep);
   --cl-danger: #b3382d;
@@ -67,6 +69,7 @@
   --color-ink: var(--cl-ink);
   --color-ink-soft: var(--cl-ink-soft);
   --color-line: var(--cl-line);
+  --color-focus: var(--cl-focus);
   --color-moss-text: var(--cl-moss-text);
   --color-warn-text: var(--cl-warn-text);
   --color-danger: var(--cl-danger);

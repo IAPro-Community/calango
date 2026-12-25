@@ -93,6 +93,7 @@ func providerBodiesOf(in []core.ProviderRef) []providerBody {
 func (h *handler) registerAgents(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/agents", h.need(core.PermRead, h.listAgents))
 	mux.HandleFunc("POST /v1/agents", h.need(core.PermWrite, h.createAgent))
+	mux.HandleFunc("POST /v1/agents/draft", h.need(core.PermRead, h.agentDraft))
 	mux.HandleFunc("GET /v1/agents/{id}", h.need(core.PermRead, h.getAgent))
 	mux.HandleFunc("PUT /v1/agents/{id}", h.need(core.PermWrite, h.replaceAgent))
 	mux.HandleFunc("DELETE /v1/agents/{id}", h.need(core.PermWrite, h.deleteAgent))
@@ -119,12 +120,17 @@ func (h *handler) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
-	v, err := h.agents.Create(r.Context(), h.ownerID, body.toCore())
+	v, created, err := h.agents.CreateIdempotent(r.Context(), h.ownerID, body.toCore(), r.Header.Get("Idempotency-Key"))
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, agentResponseOf(v))
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+		h.auditAdmin(r, "agent.created", "agent:"+v.ID, map[string]any{"name": v.Name, "providers": len(v.Providers)})
+	}
+	writeJSON(w, status, agentResponseOf(v))
 }
 
 func (h *handler) getAgent(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +153,7 @@ func (h *handler) replaceAgent(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	h.auditAdmin(r, "agent.replaced", "agent:"+v.ID, map[string]any{"name": v.Name, "providers": len(v.Providers)})
 	writeJSON(w, http.StatusOK, agentResponseOf(v))
 }
 
@@ -155,6 +162,7 @@ func (h *handler) deleteAgent(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	h.auditAdmin(r, "agent.deleted", "agent:"+r.PathValue("id"), nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 

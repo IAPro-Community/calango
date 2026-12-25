@@ -1,6 +1,20 @@
 # Verification
 
-Updated: 2026-11-23.
+Updated: 2026-12-20. As seções antigas preservam seu ambiente/data; a prova corrente está no bloco Ralph abaixo e em `overnight/RESULTADO.md`.
+
+## Ralph Linux — prova corrente
+
+- Par final 873e923/acdcf59: gate integral `run-FK2m69mk` 14/14 exit0, árvores limpas, heads==end; E2E32/32 sem retries + duas frias32/32 (4,7min e 4,8min); schema20 nativo4/4 com daemons extraídos dos debs; smoke SIGTERM limpo; upgrade Debian12/Ubuntu24.04.
+- CI Calango head873e923: ci50673863592, ci-nativa50673863604, scan50673859885 SUCCESS. SDK acdc: push50582437857/PR50582434992/scan50582435068 SUCCESS.
+- Instaladores em `../.overnight/entrega/873e923.../` com SHA256SUMS verificado e payload idêntico nos três formatos (asar `2028c8b6…f86e`, daemon `daae1865…961a`, vcs873e923). Builds de dev via opt-in explícito; pacote sem chave agora é recusado pelo guard.
+- Revisão independente final (2 lanes) achou e corrigiu a perda da escalada SIGKILL em `Daemon.stop`; regressão `escalates to SIGKILL` com prova negativa (trava sem a escalada). `npm run test:main` 48/48 após a correção.
+- Go-race completo30pacotes aprovado; API101.842s, store47.373s. Saída observada no job nativo; raw expirou antes do arquivamento e não foi reconstruído como raw. A próxima execução integral preparada terá seus próprios logs.
+- Quality completo aprovado e log preservado em `../.overnight/ralph-sdk36-95an6bil/calango-quality-consolidated-after.log`. Posteriormente mudou somente o fixture de licença; o gate final ainda deve cobrir essa revisão.
+- Licença com pares legítimos descartáveis:14/14, zero skip/falha, daemon e payload Electron reais. Tolerância/downgrade mantêm memória após restart. Log final `calango-license-desktop-flat-config-after.log`; falha intermediária13/14 mantida, asserts intactos.
+- Interrupção real: antes alterava a origem normal do pacote; depois da configuração privada manteve SHA79abc417ccc83dcb16e47e5ce6ce39bb8b0d54f91a0d4ce5100a8c84c9d48bc1 antes/depois. Teste Docker local de licença minimal/maestro/development terminou0 com DOCKER_CONFIG sem auth.
+- Revisões independentes aprovam backend Tasks/JSON e SDK/lifecycle; o recorte final de configuração privada foi reenviado ao revisor. Não há aceite de Board visual, providers reais, jurídico ou sessão pessoal Pop!_OS.
+- Gate final cobre esta revisão: quality, race, harness, e2e, smoke, package, checksums e upgrade todos exit0 em `run-FK2m69mk`. Os pacotes f4f16e6/schema19 permanecem históricos; os do candidato atual estão na entrega 873e923.
+
 
 ## Go core (verified in this step)
 

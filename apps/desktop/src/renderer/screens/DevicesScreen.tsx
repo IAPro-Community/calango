@@ -151,7 +151,7 @@ export function DevicesScreen({ client, t }: ScreenProps) {
   }
 
   return (
-    <section className="flex flex-col gap-md">
+    <section className="flex flex-col gap-md" aria-busy={devices === null && loadError === null}>
       <PageHeader title={t('navDevices')} />
       <p className="muted">{t('devicesDescription')}</p>
 

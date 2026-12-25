@@ -21,6 +21,7 @@ func TestAdmissionReleaseRequiresSafeOutcome(t *testing.T) {
 		{"deadline exceeded after dispatch", context.DeadlineExceeded, false},
 		{"not installed", harness.ErrNotInstalled, true},
 		{"signed out", harness.ErrSignedOut, true},
+		{"auth after dispatch", harness.ErrAuthAfterDispatch, false},
 		{"identity changed", harness.ErrQuotaIdentityChanged, true},
 		{"not dispatched", errors.Join(harness.ErrQuotaNotDispatched, context.Canceled), true},
 		{"model not supported after dispatch", harness.ErrModelNotSupported, false},

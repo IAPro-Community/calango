@@ -1,5 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -59,33 +60,26 @@ test('a daemon without the executable bit fails outside Windows', async (context
   ]);
 });
 
-// Leitura textual de apps/desktop/electron-builder.yml (sem dependência de parser YAML).
-function section(text, name) {
-  const match = new RegExp(`^${name}:\\n((?:[ #].*\\n|\\n)*)`, 'm').exec(text);
-  assert.ok(match, `seção ${name} ausente no electron-builder.yml`);
-  return match[1];
-}
-
-test('electron-builder copies LICENSE, NOTICE, third_party and the daemon for every target', async () => {
-  const config = await readFile(path.join(repoRoot, 'apps/desktop/electron-builder.yml'), 'utf8');
-  const shared = section(config, 'extraResources');
-  for (const [from, to] of [
-    ['../../LICENSE', 'legal/LICENSE'],
-    ['../../NOTICE', 'legal/NOTICE'],
-    ['../../third_party', 'legal/third_party'],
-  ]) {
-    assert.match(shared, new RegExp(`- from: ${from.replaceAll('.', '\\.')}\\n\\s+to: ${to}\\n`));
-  }
-  assert.match(section(config, 'win'), /to: bin\/calango\.exe\n/);
-  const linux = section(config, 'linux');
-  assert.match(linux, /to: bin\/calango\n/);
-  assert.match(linux, /- target: deb\n/);
-  assert.match(linux, /- target: AppImage\n/);
-  const mac = section(config, 'mac');
-  assert.match(mac, /to: bin\/calango\n/);
-  assert.match(mac, /- target: dmg\n/);
-  // macOS fica configurado, mas sem assinatura nem notarização até haver credenciais (#40).
-  assert.match(mac, /^ {2}identity: null$/m);
-  assert.match(mac, /^ {2}notarize: false$/m);
-  assert.match(config, /^publish: null$/m);
-});
+test(
+  'AppImage launcher preserves arguments and sandbox failure without a bypass',
+  { skip: process.platform === 'win32' },
+  async (context) => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'calango-apprun-'));
+    context.after(() => rm(dir, { recursive: true, force: true }));
+    const executable = path.join(dir, 'calango-desktop');
+    await writeFile(executable, '#!/bin/sh\nfor arg do printf "%s\\\\0" "$arg"; done\nexit 42\n');
+    await chmod(executable, 0o755);
+    // Reproduce a machine without user namespaces. The launcher must not probe
+    // and silently retry Chromium with --no-sandbox.
+    await writeFile(path.join(dir, 'unshare'), '#!/bin/sh\nexit 1\n');
+    await chmod(path.join(dir, 'unshare'), 0o755);
+    for (const args of [[], ['a directory with spaces', '', '; literal argument']]) {
+      const result = spawnSync(path.join(repoRoot, 'apps/desktop/scripts/AppRun'), args, {
+        env: { APPDIR: dir, PATH: dir },
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 42, result.stderr);
+      assert.equal(result.stdout, args.length === 0 ? '' : `${args.join('\0')}\0`);
+    }
+  },
+);

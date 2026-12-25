@@ -1,15 +1,23 @@
 # Publicar um projeto do ADE: plano para homologação
 
-**Proposta para #287. Nenhuma rota, permissão ou publicação está implementada por este documento.** O [instalador do nó](../../DEPLOYMENT.md) hospeda o próprio Calango. Aqui o objeto da aprovação é outro: uma release de um projeto do usuário em um destino de teste.
+**Proposta para #287, em refinamento. Este documento não cria rota, permissão, executor ou publicação e não constitui decisão arquitetural aprovada.** O [instalador do nó](../../DEPLOYMENT.md) hospeda o próprio Calango. Aqui o objeto da aprovação é outro: uma release de um projeto do usuário em um destino de teste.
 
-## O que falta antes de habilitar um executor
+## Fundação existente e o que falta antes de habilitar um executor
+
+Na develop `688b3ded`, o [contrato de API](../../../api/openapi.yaml) já inclui `/v1/ade/projects` para cadastrar diretórios de repositório autorizados e `/v1/ade/worktrees` para vincular worktrees a projetos e tarefas. O [handler ADE](../../../internal/api/ade.go) encaminha a identidade do proprietário ao serviço e aplica escopos de leitura/escrita. São operações locais do ADE, não autorização de deploy: elas não provam revisão de commit, integridade de artefato, identidade de destino de homologação nem saúde de uma release remota. A fundação Git compartilhada continua sendo consumida do IAPro-SDK, sem duplicar operações Git/worktree no futuro executor.
+
+As dependências abaixo permanecem abertas, ainda que tenham recortes implementados. Não converter a existência de rotas ou a integração de um PR em aceite de implantação.
 
 | Dependência | Condição para prosseguir |
 | --- | --- |
-| #82 e #83 | Resolver proprietário, projeto, repositório e tarefa no servidor. A [fundação de Git](ade.md) observa a sessão; um diretório de PTY ou nome de branch não comprova propriedade nem revisão. |
+| #82 e #83 | Reutilizar cadastro autorizado de projeto e vínculo de tarefa/worktree existentes. Revalidar proprietário, projeto, repositório e tarefa no servidor na preparação e no despacho. A [fundação do ADE](ade.md), um diretório de PTY ou nome de branch não comprovam a revisão de uma release. |
 | #86 | Obter, de fonte confiável, a revisão e o CI do commit exato, além da identidade e integridade do artefato produzido. Não aceitar esta prova como texto do agente. |
-| #72 e #74 | Cadastrar o destino de homologação dentro do projeto, verificar sua identidade e referenciar uma credencial com escopo mínimo sem devolvê-la ao agente. |
+| #72 e #74 | Comprovar a infraestrutura e execução híbrida aplicáveis; definir o cadastro de destino de homologação vinculado ao projeto, verificar sua identidade e referenciar uma credencial com escopo mínimo sem devolvê-la ao agente. O instalador do nó Calango não é o executor de deploy de projetos. |
 | #90 | Demonstrar em dois projetos que um não consegue ler, aprovar, executar nem reverter uma release do outro. |
+
+## Decisões pendentes dos mantenedores
+
+Antes de implementar ou habilitar qualquer adaptador, definir e registrar: modelo de identidade e revisão do destino de teste, referência e escopo/revogação da credencial, capacidades de consulta e reconciliação do adaptador, critérios/limites de saúde, detalhes da política de aprovação (sem dispensar aprovação explícita do plano e do alvo) e condições de rollback (inclusive primeiro deploy sem versão anterior). Nenhum fornecedor, destino, credencial, dispêndio ou ação externa está autorizado por esta proposta. A aprovação de código ou de um plano de teste inerte não autoriza executar deploy nem publicar uma release real.
 
 ## Plano que a pessoa aprova
 

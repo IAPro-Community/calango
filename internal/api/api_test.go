@@ -24,9 +24,13 @@ import (
 	"calango/internal/gateway"
 	"calango/internal/license"
 	"calango/internal/memory"
+	"calango/internal/privacy"
 	"calango/internal/providers"
 	"calango/internal/routines"
+	"calango/internal/skills"
 	"calango/internal/store"
+	"calango/internal/tasks"
+	"calango/internal/templates"
 	"calango/internal/tools"
 	"calango/internal/usage"
 	"calango/internal/vault"
@@ -77,7 +81,12 @@ func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversation
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
+	return newTestEnvWithStore(t, database, trusted, gw, releaseGateway, opts...)
+}
 
+// newTestEnvWithStore uses a caller-owned disposable database for storage fault tests.
+func newTestEnvWithStore(t *testing.T, database *store.Store, trusted []netip.Prefix, gw conversations.Gateway, releaseGateway func(), opts ...func(*Config)) (http.Handler, *store.Store, *approvals.Service) {
+	t.Helper()
 	now := func() time.Time { return time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC) }
 	agentSvc, err := agents.NewService(database, now, core.NewID)
 	if err != nil {
@@ -139,6 +148,26 @@ func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversation
 		t.Fatalf("tools service: %v", err)
 	}
 	t.Cleanup(toolsSvc.Close)
+	tasksSvc, err := tasks.NewService(database, now, core.NewID)
+	if err != nil {
+		t.Fatalf("tasks service: %v", err)
+	}
+	privacySvc, err := privacy.NewService(database, now)
+	if err != nil {
+		t.Fatalf("privacy service: %v", err)
+	}
+	discoverySvc, err := privacy.NewDiscoveryService(database)
+	if err != nil {
+		t.Fatalf("discovery service: %v", err)
+	}
+	skillBook, err := skills.NewProposalService(skills.ProposalConfig{Repo: database, Now: now, NewID: core.NewID})
+	if err != nil {
+		t.Fatalf("skills book: %v", err)
+	}
+	templateSvc, err := templates.NewService(templates.Config{Repo: database, Now: now, NewID: core.NewID})
+	if err != nil {
+		t.Fatalf("templates service: %v", err)
+	}
 	// Cleanups run last-in first-out: release blocked runs, then wait for them to end.
 	t.Cleanup(convSvc.Wait)
 	if releaseGateway != nil {
@@ -160,6 +189,11 @@ func newTestEnvWithGateway(t *testing.T, trusted []netip.Prefix, gw conversation
 		Conversations:  convSvc,
 		Events:         hub,
 		Routines:       routinesSvc,
+		Tasks:          tasksSvc,
+		Privacy:        privacySvc,
+		Discovery:      discoverySvc,
+		SkillsBook:     skillBook,
+		Templates:      templateSvc,
 		Tools:          toolsSvc,
 		License:        licenseMgr,
 		Token:          localToken,

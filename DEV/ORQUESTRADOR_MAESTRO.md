@@ -42,6 +42,14 @@ Rollback: `current` goes back to the previous version kept aside. Old versions a
 - Calango does not edit Maestro's files by hand. It only installs, verifies and switches versions.
 - Every update creates an entry in the audit log (`audit_log`) with the previous and the new version.
 
+## Subprocess lifecycle and shutdown
+
+The Calango executor selects the shared SDK `process.Start`/`Command.Wait` lifecycle with descendant cleanup. Calango still owns the command, working directory, controlled environment and authorization. Only stdout is returned; stderr and command payloads are not incorporated into errors. No personal Maestro installation or credentials are imported by this change.
+
+On normal daemon shutdown, Calango cancels and joins the Maestro scheduler before closing the database, so the registry subprocess and its cancellation cleanup do not outlive that worker. The Linux regression launches the actual main with a private synthetic npm view and a real descendant, requires readiness before SIGTERM, and verifies clean exit plus descendant termination without contacting a registry.
+
+The two-second `WaitDelay` bounds specific subprocess-drain waits, not the whole shutdown. Activation recovery retains its independent cancellation boundary and existing two-minute limit. This is not a guarantee for SIGKILL, every in-flight HTTP handler, sandbox containment or actual installation/authentication on other platforms.
+
 ## Attribution
 
 - `NOTICE` at the repository root and on the app's "About" screen.

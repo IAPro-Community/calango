@@ -39,6 +39,7 @@ import (
 	"calango/internal/providers"
 	"calango/internal/routines"
 	"calango/internal/store"
+	"calango/internal/tasks"
 	"calango/internal/tools"
 	"calango/internal/usage"
 	"calango/internal/vault"
@@ -67,7 +68,21 @@ func (c *proofClock) Set(at time.Time) {
 // proofProvider is the fake model: it streams two chunks and reports tokens.
 type proofProvider struct {
 	calls atomic.Int64
+	// failNext makes the next N calls fail before any output; failed counts them.
+	failNext atomic.Int64
+	failed   atomic.Int64
+	gate     atomic.Pointer[proofProviderGate]
 }
+
+// proofProviderGate holds a real gateway turn open for approval/cancellation
+// assertions. Cleanup releases it even when an assertion fails.
+type proofProviderGate struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+// failNextCalls arms the fake to fail the next n calls with a transient error.
+func (p *proofProvider) failNextCalls(n int64) { p.failNext.Store(n) }
 
 func (p *proofProvider) Name() string { return core.ProviderKeyOf("anthropic", "default") }
 
@@ -75,7 +90,29 @@ func (p *proofProvider) Complete(ctx context.Context, _ gateway.Request, stream 
 	if err := ctx.Err(); err != nil {
 		return gateway.Usage{}, err
 	}
+	for {
+		left := p.failNext.Load()
+		if left <= 0 {
+			break
+		}
+		if p.failNext.CompareAndSwap(left, left-1) {
+			p.failed.Add(1)
+			return gateway.Usage{}, errors.New("provedor de teste indisponível")
+		}
+	}
 	p.calls.Add(1)
+	if gate := p.gate.Load(); gate != nil {
+		select {
+		case gate.started <- struct{}{}:
+		case <-ctx.Done():
+			return gateway.Usage{}, ctx.Err()
+		}
+		select {
+		case <-gate.release:
+		case <-ctx.Done():
+			return gateway.Usage{}, ctx.Err()
+		}
+	}
 	if stream != nil {
 		stream(gateway.Chunk{Text: "Olá"})
 		stream(gateway.Chunk{Text: ", tudo bem?"})
@@ -267,10 +304,15 @@ func newProofEnv(t *testing.T, dir string, clock *proofClock, seed bool) *proofE
 	if err != nil {
 		t.Fatalf("license: %v", err)
 	}
+	taskSvc, err := tasks.NewService(database, clock.Now, core.NewID)
+	if err != nil {
+		t.Fatalf("tasks: %v", err)
+	}
 	handler, err := NewHandler(Config{
 		Agents: agentSvc, Accounts: providerSvc, Memories: memorySvc, Approvals: approvalSvc,
 		Devices: devicesSvc, Usage: usageSvc, Vault: secrets, Audit: database,
 		Conversations: convSvc, Events: env.hub, Routines: routineSvc, Tools: toolsSvc,
+		Tasks:   taskSvc,
 		License: licenseMgr, Token: localToken, OwnerID: testOwner, DeviceID: testDeviceID,
 	})
 	if err != nil {
@@ -763,7 +805,8 @@ func waitProofRun(t *testing.T, env *proofEnv, id string) runDetailResponse {
 	for {
 		detail := proofDecode[runDetailResponse](t,
 			env.do(t, http.MethodGet, "/v1/runs/"+id, ""), http.StatusOK)
-		if detail.Status == string(core.RunDone) || detail.Status == string(core.RunFailed) {
+		switch core.RunStatus(detail.Status) {
+		case core.RunDone, core.RunFailed, core.RunStopped:
 			return detail
 		}
 		if time.Now().After(deadline) {
@@ -852,5 +895,70 @@ func verifyProofAuditExport(t *testing.T, env *proofEnv, connectorID, connectorU
 				t.Fatalf("audit actions for %s = %q, want %q", expected.subject, got, expected.actions)
 			}
 		}
+	}
+}
+
+// TestNucleusProofPendingUsageFencesRestart verifies the journal at the
+// public API boundary, not just the repository. A pending attempt is
+// deliberately not proof of consumption or permission to retry.
+func TestNucleusProofPendingUsageFencesRestart(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	clock := &proofClock{at: time.Date(2026, 12, 1, 23, 59, 0, 0, time.UTC)}
+	env := newProofEnv(t, dir, clock, true)
+	conv := proofDecode[conversationResponse](t,
+		env.do(t, http.MethodPost, "/v1/conversations",
+			fmt.Sprintf(`{"agent_id":%q,"title":"journal proof"}`, env.agentID)), http.StatusCreated)
+	id, err := core.NewID(clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.BeginUsageAttempt(ctx, gateway.UsageAttempt{
+		ID: id, At: clock.Now(), Caller: gateway.Caller{AgentID: env.agentID},
+		Provider: core.ProviderKeyOf("anthropic", "default"), Model: proofModel, EstimatedTokens: 4096,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	env.stop(t)
+	// Even a new accounting month is not a reason to discard an unresolved
+	// attempt. The previous executor might still have effects.
+	clock.Set(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	restarted := newProofEnv(t, dir, clock, false)
+	for _, key := range []string{"journal-blocked-1", "journal-blocked-2"} {
+		sent := proofDecode[sendMessageResponse](t,
+			restarted.do(t, http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
+				`{"body":"synthetic blocked message"}`, [2]string{"Idempotency-Key", key}), http.StatusCreated)
+		detail := waitProofRun(t, restarted, sent.Run.ID)
+		if detail.Status != string(core.RunFailed) || detail.ErrorCode != core.ErrCodeStoreError {
+			t.Fatalf("run status/code = %s/%s, want failed/store_error", detail.Status, detail.ErrorCode)
+		}
+		count := 0
+		for _, step := range detail.Steps {
+			if step.Kind != string(core.StepProviderAttempt) {
+				continue
+			}
+			count++
+			var payload map[string]string
+			if err := json.Unmarshal([]byte(step.Payload), &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload["error_code"] != core.ErrCodeStoreError || payload["outcome"] != "failed" {
+				t.Fatal("attempt did not report accounting failure")
+			}
+		}
+		if count != 1 {
+			t.Fatalf("attempt steps = %d, want one", count)
+		}
+	}
+	if restarted.provider.calls.Load() != 0 {
+		t.Fatal("pending attempt allowed provider dispatch")
+	}
+	rows := proofDecode[[]usageRow](t, restarted.do(t, http.MethodGet, "/v1/usage", ""), http.StatusOK)
+	if len(rows) != 0 {
+		t.Fatal("blocked calls manufactured usage or cost")
+	}
+	pending, err := store.InspectPendingUsage(ctx, filepath.Join(dir, "calango.db"), testOwner)
+	if err != nil || len(pending) != 1 || pending[0].ID != id || pending[0].EstimatedTokens != 4096 {
+		t.Fatalf("pending evidence did not survive restart: %v", err)
 	}
 }

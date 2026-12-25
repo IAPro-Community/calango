@@ -58,6 +58,7 @@ const (
 	ErrCodeBudgetExceeded     = "budget_exceeded"
 	ErrCodeProviderError      = "provider_error"
 	ErrCodeHarnessSignedOut   = "harness_signed_out"
+	ErrCodeHarnessMissing     = "harness_not_installed"
 	ErrCodeModelNotSupported  = "model_not_supported"
 	ErrCodeStoreError         = "store_error"
 	ErrCodeNoProvider         = "no_provider"
@@ -76,6 +77,18 @@ type Conversation struct {
 	Kind      string
 	Title     string
 	CreatedAt time.Time
+}
+
+// ConversationView is a conversation with the owner's organization state
+// (#220): pinned/archived flags, the agent partner and unread agent messages.
+type ConversationView struct {
+	Conversation
+	AgentID    string
+	AgentName  string
+	Pinned     bool
+	Archived   bool
+	Unread     int
+	LastReadAt *time.Time
 }
 
 // Message is one entry in a conversation.
@@ -100,6 +113,7 @@ type Run struct {
 	Instructions    string
 	RetryOf         string
 	SteerOf         string
+	TaskID          string
 	TokensIn        int64
 	TokensOut       int64
 	StartedAt       *time.Time

@@ -26,6 +26,23 @@ import (
 // to sign in again with the CLI, outside Calango.
 var ErrSignedOut = errors.New("harness: CLI is signed out; sign in again with the CLI on this machine")
 
+// ErrAuthAfterDispatch reports authentication failure during a model invocation.
+// Unlike ErrSignedOut, it does not certify that the invocation never started:
+// callers must not use it to retry another account or release an admission fence.
+var ErrAuthAfterDispatch = errors.New("harness: CLI authentication failed during execution; sign in again with the CLI on this machine")
+
+// postDispatchAuth uses the SDK classification without discarding the original
+// error (or the measured usage handled by the caller). Cancellation, failures
+// that certify no dispatch, and the Claude tool guard take precedence.
+func postDispatchAuth(ctx context.Context, err error, kind model.FailureKind) error {
+	if err == nil || kind != model.FailureAuth || ctx.Err() != nil ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, ErrQuotaNotDispatched) || errors.Is(err, ErrUnexpectedTools) {
+		return err
+	}
+	return errors.Join(ErrAuthAfterDispatch, err)
+}
+
 // ErrNotInstalled means the CLI binary was not found on PATH.
 var ErrNotInstalled = errors.New("harness: CLI is not installed or not on PATH")
 
@@ -84,19 +101,6 @@ func (c *Codex) launchWithHome(ctx context.Context, home string, args ...string)
 	return cmd
 }
 
-// commandWithHome retains cancellation for non-turn commands such as login status.
-// Model turns use the SDK process runner instead.
-func (c *Codex) commandWithHome(ctx context.Context, home string, args ...string) *exec.Cmd {
-	cmd := c.launchWithHome(ctx, home, args...)
-	// Non-turn commands retain their existing cancellation behavior.
-	configureProcessGroup(cmd)
-	cmd.Cancel = func() error {
-		killProcessGroup(cmd)
-		return nil
-	}
-	return cmd
-}
-
 // CoordinateQuota serializes dedicated-home runs with quota maintenance.
 func (c *Codex) CoordinateQuota() { c.coordinateQuota = true }
 
@@ -116,9 +120,9 @@ func (c *Codex) available(ctx context.Context, home string) (Status, error) {
 	if _, err := exec.LookPath(c.bin); err != nil {
 		return Status{}, nil
 	}
-	signedIn, err := sdkcodex.CheckLoginStatus(ctx, func(runCtx context.Context) (*exec.Cmd, error) {
-		return c.commandWithHome(runCtx, home, "login", "status"), nil
-	})
+	signedIn, err := sdkcodex.CheckLoginStatusWithOptions(ctx, func(runCtx context.Context) (*exec.Cmd, error) {
+		return c.launchWithHome(runCtx, home, "login", "status"), nil
+	}, process.Options{ProcessGroup: true})
 	if err != nil {
 		return Status{Installed: true}, fmt.Errorf("harness: codex login status: %w", err)
 	}
@@ -216,6 +220,7 @@ func (c *Codex) Complete(ctx context.Context, req gateway.Request, stream func(g
 	if err != nil && result.Failure.Kind == model.FailureModelUnsupported {
 		return gateway.Usage{}, errors.Join(ErrModelNotSupported, err)
 	}
+	err = postDispatchAuth(ctx, err, result.Failure.Kind)
 	// A failed turn with complete measured usage must still be recorded. If
 	// usage is missing on failure, return zero so gateway charges its reservation.
 	if result.InputTokens != nil && result.OutputTokens != nil {
