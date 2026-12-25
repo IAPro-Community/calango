@@ -430,6 +430,14 @@ function listen(server, host = '127.0.0.1') {
   });
 }
 
+function freeOnIPv4(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => resolve(false));
+    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
+  });
+}
+
 test('probe finds a local HTTP server, its title and kind', async (context) => {
   const seen = [];
   const server = http.createServer((req, res) => {
@@ -495,15 +503,24 @@ test('probe gives up on a server that never answers', async (context) => {
 });
 
 test('probe falls back to ::1 when the server listens on IPv6 loopback only', async (context) => {
-  const server = http.createServer((_req, res) => res.end('<title>v6</title>'));
+  // O sistema sorteia a porta só em ::1; em 127.0.0.1 ela pode ser de outro processo, que a
+  // sonda acharia primeiro. Sorteia de novo até a porta estar livre também no IPv4.
   let port;
-  try {
-    port = await listen(server, '::1');
-  } catch {
-    context.skip('no IPv6 loopback');
-    return;
+  for (let attempt = 0; attempt < 100 && port === undefined; attempt++) {
+    const server = http.createServer((_req, res) => res.end('<title>v6</title>'));
+    let candidate;
+    try {
+      candidate = await listen(server, '::1');
+    } catch (error) {
+      // Só a falta de IPv6 na máquina dispensa o teste; qualquer outro erro o reprova.
+      if (attempt > 0 || !['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(error.code)) throw error;
+      context.skip('no IPv6 loopback');
+      return;
+    }
+    context.after(() => server.close());
+    if (await freeOnIPv4(candidate)) port = candidate;
   }
-  context.after(() => server.close());
+  assert.ok(port, 'no port free on both loopback addresses');
   const found = await probePort(port);
   assert.equal(found?.origin, `http://[::1]:${port}`);
   assert.equal(found?.title, 'v6');
