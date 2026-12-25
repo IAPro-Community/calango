@@ -511,7 +511,9 @@ test('probe falls back to ::1 when the server listens on IPv6 loopback only', as
     let candidate;
     try {
       candidate = await listen(server, '::1');
-    } catch {
+    } catch (error) {
+      // Só a falta de IPv6 na máquina dispensa o teste; qualquer outro erro o reprova.
+      if (attempt > 0 || !['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(error.code)) throw error;
       context.skip('no IPv6 loopback');
       return;
     }
