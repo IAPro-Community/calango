@@ -38,6 +38,47 @@ async function sendWeb(page: Page, message: string) {
   await page.getByRole('button', { name: t('actionSend'), exact: true }).click();
 }
 
+// Pick the next routine time in the same OS time zone as the daemon, which uses
+// time.Local. The API assertion below is the guard against any clock/zone mismatch.
+async function setFuturePlanTime(page: Page, desktop: Desktop) {
+  const time = await desktop.app.evaluate(() => {
+    const future = new Date(Date.now() + 12 * 60 * 60 * 1000);
+    return [future.getHours(), future.getMinutes()].map((part) => String(part).padStart(2, '0')).join(':');
+  });
+  await page.getByLabel(t('webPlanTimeLabel')).fill(time);
+}
+
+async function getFuturePlan(desktop: Desktop) {
+  const routines = await desktop.api<{ id: string; next_run_at: string }[]>('GET', '/v1/routines');
+  expect(routines).toHaveLength(1);
+  const [routine] = routines;
+  // Both tests finish within 150 seconds. A cron tick cannot become due while they run.
+  expect(Date.parse(routine.next_run_at)).toBeGreaterThan(Date.now() + 150_000);
+  return routine;
+}
+
+async function listPlanOccurrences(desktop: Desktop, routineId: string) {
+  return desktop.api<{ occurrence_id: string; status: string }[]>('GET', `/v1/routines/${routineId}/runs`);
+}
+
+async function expectManualOccurrences(desktop: Desktop, routineId: string, states: string[]) {
+  await expect
+    .poll(
+      async () => {
+        const rows = await listPlanOccurrences(desktop, routineId);
+        return rows.map((row) => ({
+          manual: row.occurrence_id.startsWith(`${routineId}@manual:`),
+          status: row.status,
+        }));
+      },
+      { timeout: 60_000 },
+    )
+    .toEqual(states.map((status) => ({ manual: true, status })));
+  const rows = await listPlanOccurrences(desktop, routineId);
+  expect(rows).toHaveLength(states.length);
+  expect(new Set(rows.map((row) => row.occurrence_id)).size).toBe(states.length);
+}
+
 test('web: queda e reconexão anunciam o estado e não duplicam a mensagem', async ({ desktop, browser }) => {
   test.setTimeout(120_000);
   await onboard(desktop.page);
@@ -214,13 +255,20 @@ test('web: plano diário mostra histórico e custo depois de executar', async ({
 
   try {
     await pair(page, desktop, web.baseUrl, 'Plan E2E');
+    await setFuturePlanTime(page, desktop);
     await page.getByLabel(t('routinePrompt')).fill('Planejar o dia do gate');
     await page.getByRole('button', { name: t('webPlanCreate'), exact: true }).click();
-    await page.getByRole('button', { name: t('webPlanRunNow'), exact: true }).click();
+    const runNow = page.getByRole('button', { name: t('webPlanRunNow'), exact: true });
+    await expect(runNow).toBeVisible();
+    const routine = await getFuturePlan(desktop);
+    expect(await listPlanOccurrences(desktop, routine.id)).toHaveLength(0);
+    await runNow.click();
     await expect(page.getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 35_000 });
+    await expectManualOccurrences(desktop, routine.id, ['done']);
 
-    // History: the run is listed with a terminal state, not left pending.
-    const history = page.locator('section').filter({ has: page.getByRole('heading', { name: t('webPlanHistory') }) });
+    // History: exactly the one manual occurrence is listed with a terminal state.
+    const history = page.getByRole('region', { name: t('webPlanHistory'), exact: true });
+    await expect(history.getByRole('listitem')).toHaveCount(1, { timeout: 30_000 });
     await expect(history.getByText(t('webPlanStateDone'), { exact: true })).toBeVisible({ timeout: 30_000 });
     // Cost: the three cards render the gateway amounts for the period, and the usage the
     // run actually spent is persisted (the fake provider reports 7 in / 3 out tokens).
@@ -360,19 +408,31 @@ test('web: plano diário registra falha e recupera após edição', async ({ des
 
   try {
     await pair(page, desktop, web.baseUrl, 'Failure Plan E2E');
+    await setFuturePlanTime(page, desktop);
     await page.getByLabel(t('routinePrompt')).fill('Plano com falha [e2e:fail]');
     await page.getByRole('button', { name: t('webPlanCreate'), exact: true }).click();
-    await page.getByRole('button', { name: t('webPlanRunNow'), exact: true }).click();
+    const runNow = page.getByRole('button', { name: t('webPlanRunNow'), exact: true });
+    await expect(runNow).toBeVisible();
+    const routine = await getFuturePlan(desktop);
+    expect(await listPlanOccurrences(desktop, routine.id)).toHaveLength(0);
+    await runNow.click();
+    await expectManualOccurrences(desktop, routine.id, ['failed']);
 
-    const history = page.locator('section').filter({ has: page.getByRole('heading', { name: t('webPlanHistory') }) });
-    await expect(history.getByText(t('webPlanStateFailed'), { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+    const history = page.getByRole('region', { name: t('webPlanHistory'), exact: true });
+    await expect(history.getByRole('listitem')).toHaveCount(1, { timeout: 30_000 });
+    await expect(history.getByText(t('webPlanStateFailed'), { exact: true })).toBeVisible({ timeout: 60_000 });
 
     await page.getByRole('button', { name: t('webPlanEdit'), exact: true }).click();
     await page.getByLabel(t('routinePrompt')).fill('Plano recuperado');
     await page.getByRole('button', { name: t('webPlanSaveChanges'), exact: true }).click();
-    await page.getByRole('button', { name: t('webPlanRunNow'), exact: true }).click();
+    await expect(runNow).toBeVisible();
+    expect((await getFuturePlan(desktop)).id).toBe(routine.id);
+    await runNow.click();
 
     await expect(page.getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 35_000 });
+    await expectManualOccurrences(desktop, routine.id, ['failed', 'done']);
+    await expect(history.getByRole('listitem')).toHaveCount(2, { timeout: 30_000 });
+    await expect(history.getByText(t('webPlanStateFailed'), { exact: true })).toBeVisible();
     await expect(history.getByText(t('webPlanStateDone'), { exact: true })).toBeVisible({ timeout: 30_000 });
   } finally {
     await web.context.close();
