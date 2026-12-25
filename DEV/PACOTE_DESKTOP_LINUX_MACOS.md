@@ -57,7 +57,7 @@ O job `desktop-linux-package` roda o empacotamento e esse teste, extrai e verifi
 
 ### Comparar duas builds reais antes de testar no Pop!_OS
 
-Baixe os dois artefatos de runs bem-sucedidas com SHAs distintos em pastas separadas. Confira `sha256sum --check SHA256SUMS` em cada pasta e registre os SHAs, runs e checksums. Confira `dpkg-deb -f arquivo.deb Version` para ambos.
+Baixe os dois ZIPs de runs bem-sucedidas da `develop` com SHAs distintos, em pastas separadas. Antes de descompactar cada ZIP, calcule seu `sha256sum` e compare com o digest do artefato publicado na página da execução do GitHub Actions (não com o manifesto dentro do ZIP). Confira também o commit e a run de origem; se não conseguir confirmar ou houver divergência, não extraia nem instale. Só depois confira `sha256sum --check SHA256SUMS`, no diretório dos pacotes extraídos, e registre os SHAs, runs e checksums. Confira `dpkg-deb -f arquivo.deb Version` para ambos.
 
 - Versões de pacote diferentes, anterior menor: `bash scripts/test-linux-package.sh <atual.deb> <anterior.deb>`.
 - Mesma versão, builds diferentes: `bash scripts/test-linux-package.sh <atual.deb> <anterior.deb> --same-version-distinct-builds`. O teste compara o daemon e o app empacotado e recusa cargas idênticas; roda a reinstalação via apt sem alterar versões.
@@ -66,16 +66,17 @@ O segundo caminho comprova preservação de estado entre builds no contêiner. N
 
 ### Testar no Pop!_OS x64
 
-Nas Actions do commit escolhido, baixe o artefato de uma execução bem-sucedida. Descompacte e abra um terminal na pasta que contém os dois pacotes e o manifesto. Confira a integridade antes de instalar:
+Nas Actions do commit escolhido, baixe o ZIP do artefato `calango-linux-interno-nao-assinado-x64` de uma execução bem-sucedida da `develop`. **Não descompacte nem instale manualmente antes de confirmar a origem do ZIP.** Para percorrer os itens da #285 e gerar o relatório sem dados pessoais, use o roteiro abaixo com o ZIP original:
 
 ```bash
-sha256sum --check SHA256SUMS
-sudo apt install ./Calango-*-linux-amd64.deb
+bash scripts/gate-beta-linux.sh "calango-linux-interno-nao-assinado-x64.zip"
 ```
 
-`ORIGEM.txt` traz o commit e a run que geraram os pacotes. Para percorrer os itens da #285 e gerar o relatório sem dados pessoais, rode `bash scripts/gate-beta-linux.sh <artefato.zip>` com o zip como veio do GitHub Actions, sem descompactar. O script confere o conteúdo, os checksums e o digest publicado pela CI; se algo divergir, para sem sugerir a instalação. Depois pergunta o que só a pessoa vê. O que não for demonstrado fica pendente.
+O roteiro requer `python3` e `unzip` (com `gh` para comprovação automática da origem). Cria uma cópia temporária do ZIP, valida a lista de entradas e lê apenas `ORIGEM.txt` (até 1 KiB de conteúdo), sem descompactar o restante. Confere o digest publicado pela CI antes de extrair o pacote; se a consulta não estiver disponível, exige confirmação explícita da pessoa no GitHub, registrada como verificação declarada, não automática. Uma divergência conhecida não admite essa alternativa. Após a extração, verifica o conteúdo e os checksums; se algo divergir, para sem sugerir a instalação. Siga a instrução de instalação exibida pelo roteiro somente depois dessas verificações. O roteiro não instala nada por conta própria e o que não for demonstrado fica pendente.
 
-Para testar a atualização, instale primeiro um pacote anterior validado, abra o menu **Calango Desktop**, crie dados descartáveis e instale o pacote novo por cima. Verifique se o app abre pela entrada de menu, se os dados continuam disponíveis e se uma operação que usa o cofre funciona no keyring da sessão. Registre versão do sistema, versão anterior e atual e resultados, sem anexar tokens ou dados pessoais. Instalação/atualização real no Pop!_OS e a integração com seu keyring não são comprovadas pelo contêiner.
+A leitura prévia do índice do ZIP ainda consome memória proporcional ao diretório central do arquivo. Esse roteiro verifica a origem e impede a extração integral antes da confirmação; não é uma proteção geral contra arquivos malformados de tamanho arbitrário.
+
+Para testar a atualização, comece com um pacote anterior cuja origem e integridade já tenham sido validadas e que esteja instalado. Abra o menu **Calango Desktop**, crie dados descartáveis e execute o roteiro acima com o ZIP do pacote novo para instalar por cima. Não registre atualização por cima como demonstrada se não havia versão anterior instalada. Verifique se o app abre pela entrada de menu, se os dados continuam disponíveis e se uma operação que usa o cofre funciona no keyring da sessão. Registre versão do sistema, versão anterior e atual e resultados, sem anexar tokens ou dados pessoais. Instalação/atualização real no Pop!_OS e a integração com seu keyring não são comprovadas pelo contêiner.
 
 ## macOS (pendente de credenciais)
 
