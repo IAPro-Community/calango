@@ -15,6 +15,7 @@ const skip = process.platform !== 'linux' || !['zip', 'unzip', 'dpkg-deb', 'pyth
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const COMMIT = 'a'.repeat(40);
 const DEB = 'Calango-0.1.0-linux-amd64.deb';
+const BUILD = `${'1'.repeat(32)}  opt/Calango/calango-desktop\n`;
 const APPIMAGE = 'Calango-0.1.0-linux-x86_64.AppImage';
 
 // run monta o artefato, deixa change alterar os arquivos e devolve a saída do roteiro.
@@ -28,6 +29,7 @@ function run(
     noGitHub = false,
     noDirectories = false,
     input = '',
+    installed,
   } = {},
 ) {
   const base = mkdtempSync(path.join(tmpdir(), 'gate-beta-'));
@@ -39,6 +41,7 @@ function run(
     path.join(base, 'pkg', 'DEBIAN', 'control'),
     'Package: calango-desktop\nVersion: 0.1.0\nArchitecture: amd64\nMaintainer: teste <teste@example.com>\nDescription: teste\n',
   );
+  writeFileSync(path.join(base, 'pkg', 'DEBIAN', 'md5sums'), BUILD);
   execFileSync('dpkg-deb', ['--build', path.join(base, 'pkg'), path.join(release, DEB)], { stdio: 'ignore' });
   writeFileSync(path.join(release, APPIMAGE), 'appimage sintético');
   writeFileSync(path.join(release, 'ORIGEM.txt'), `commit ${COMMIT}\nrun 42\n`);
@@ -70,11 +73,19 @@ function run(
     path.join(bin, 'gh'),
     `#!/bin/sh\ncase "$2" in */artifacts) echo gh-digest >> "$EVENTS"; ${ghDigest} ;; *) echo gh-run >> "$EVENTS"; ${ghRun} ;; esac\n`,
   );
+  // installed é o md5sums do pacote que já está no computador; todas as builds são 0.1.0.
+  writeFileSync(path.join(base, 'instalado'), installed ?? '');
+  writeFileSync(
+    path.join(bin, 'dpkg-query'),
+    installed === undefined
+      ? '#!/bin/sh\nexit 1\n'
+      : `#!/bin/sh\ncase "$1" in --control-show) cat '${base}/instalado' ;; *) printf 'install ok installed 0.1.0' ;; esac\n`,
+  );
+  mkdirSync(path.join(base, '.config', 'calango'), { recursive: true });
+  writeFileSync(path.join(base, '.config', 'calango', 'calango.db'), '');
   writeFileSync(path.join(bin, 'unzip'), '#!/bin/sh\necho unzip >> "$EVENTS"\nexec "$REAL_UNZIP" "$@"\n');
   // No fixture requests a living daemon or reads the actual package state.
-  for (const command of ['curl', 'dpkg-query']) {
-    writeFileSync(path.join(bin, command), '#!/bin/sh\nexit 1\n');
-  }
+  writeFileSync(path.join(bin, 'curl'), '#!/bin/sh\nexit 1\n');
   for (const command of ['gh', 'unzip', 'curl', 'dpkg-query']) {
     chmodSync(path.join(bin, command), 0o755);
   }
@@ -184,4 +195,15 @@ test('origem divergente ou não confirmada interrompe antes de extrair ou instal
   const manual = run(t, { noGitHub: true, input: 's\n' });
   assert.match(manual.report, /verificação declarada pela pessoa na página da execução \(não automática\)/);
   assert.deepEqual(manual.events, ['gh-run', 'gh-digest', 'unzip']);
+});
+
+test('outra build com a mesma versão não conta como o pacote instalado', { skip }, (t) => {
+  const other = run(t, { installed: `${'2'.repeat(32)}  opt/Calango/calango-desktop\n` });
+  assert.match(other.report, /\| Pacote do artefato instalado \| FALHOU \|/);
+  const absent = run(t);
+  assert.match(absent.report, /\| Pacote do artefato instalado \| FALHOU \|/);
+  // Já instalado antes de começar: confere, mas não demonstra atualização.
+  const same = run(t, { installed: BUILD });
+  assert.match(same.report, /\| Pacote do artefato instalado \| PASSOU \|/);
+  assert.match(same.report, /\| Atualizar por cima sem perder dados \| PENDENTE \| não havia outra build/);
 });
