@@ -291,7 +291,7 @@ final class CalangoClient {
 
   /// Create provider account
   ///
-  /// The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
+  /// The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. The claude default label uses the shared ~/.claude login; other claude labels get an isolated HOME with CLAUDE_CONFIG_DIR. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
   Future<ProviderAccount> createProviderAccount(ProviderAccountInput body) async {
     final response = await _transport.sendJson(
       'POST',
@@ -889,6 +889,28 @@ final class CalangoClient {
       },
     );
     return response;
+  }
+
+  /// Export the owner's data
+  ///
+  /// Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values). Stored credentials are left out, but messages, memories, instructions and prompts are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved.
+  Future<ExportPrivacyResponse> exportPrivacy() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/privacy/export',
+    );
+    return ExportPrivacyResponse.fromJson(response as Map<String, Object?>);
+  }
+
+  /// First-use availability report
+  ///
+  /// Reports what the node has (providers, vault items, connectors, agents) as availability and counts only; never secrets, prompts, results or raw paths. Requires read scope.
+  Future<GetDiscoveryResponse> getDiscovery() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/discovery',
+    );
+    return GetDiscoveryResponse.fromJson(response as Map<String, Object?>);
   }
 
   /// Evaluated node license and effective plan
