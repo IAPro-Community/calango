@@ -2790,6 +2790,8 @@ final class ExportPrivacyResponseManifest {
     required this.schemaVersion,
     required this.ownerId,
     required this.generatedAt,
+    required this.unreviewedFreeText,
+    required this.consistency,
     required this.counts,
   });
 
@@ -2798,6 +2800,8 @@ final class ExportPrivacyResponseManifest {
       schemaVersion: json['schema_version'] as int,
       ownerId: json['owner_id'] as String,
       generatedAt: DateTime.parse(json['generated_at'] as String),
+      unreviewedFreeText: json['unreviewed_free_text'] as bool,
+      consistency: ExportPrivacyResponseManifestConsistency.fromJson(json['consistency'] as String),
       counts: ExportPrivacyResponseManifestCounts.fromJson(json['counts'] as Map<String, Object?>),
     );
   }
@@ -2808,6 +2812,12 @@ final class ExportPrivacyResponseManifest {
 
   final DateTime generatedAt;
 
+  /// True when the document has free text exported verbatim. It may carry secrets the owner pasted; review it before sharing the file.
+  final bool unreviewedFreeText;
+
+  /// Each collection is read on its own; there is no snapshot across collections.
+  final ExportPrivacyResponseManifestConsistency consistency;
+
   final ExportPrivacyResponseManifestCounts counts;
 
   Map<String, Object?> toJson() {
@@ -2815,6 +2825,8 @@ final class ExportPrivacyResponseManifest {
       'schema_version': schemaVersion,
       'owner_id': ownerId,
       'generated_at': generatedAt.toUtc().toIso8601String(),
+      'unreviewed_free_text': unreviewedFreeText,
+      'consistency': consistency.toJson(),
       'counts': counts.toJson(),
     };
   }
@@ -3355,6 +3367,25 @@ enum ExportAuditFormat {
       if (candidate.value == value) return candidate;
     }
     throw FormatException('Unknown ExportAuditFormat value', value);
+  }
+
+  String toJson() => value;
+}
+
+/// Each collection is read on its own; there is no snapshot across collections.
+enum ExportPrivacyResponseManifestConsistency {
+  perCollection('per_collection');
+
+  const ExportPrivacyResponseManifestConsistency(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ExportPrivacyResponseManifestConsistency fromJson(String value) {
+    for (final candidate in ExportPrivacyResponseManifestConsistency.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ExportPrivacyResponseManifestConsistency value', value);
   }
 
   String toJson() => value;

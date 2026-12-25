@@ -1104,7 +1104,7 @@ export interface paths {
         };
         /**
          * Export the owner's data
-         * @description Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values). Requires read scope. Deletion stays out of scope until the retention policy is approved.
+         * @description Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values). Stored credentials are left out, but messages, memories, instructions and prompts are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved.
          */
         get: operations["exportPrivacy"];
         put?: never;
@@ -3583,6 +3583,13 @@ export interface operations {
                             owner_id: string;
                             /** Format: date-time */
                             generated_at: string;
+                            /** @description True when the document has free text exported verbatim. It may carry secrets the owner pasted; review it before sharing the file. */
+                            unreviewed_free_text: boolean;
+                            /**
+                             * @description Each collection is read on its own; there is no snapshot across collections.
+                             * @enum {string}
+                             */
+                            consistency: "per_collection";
                             counts: {
                                 agents: number;
                                 memories: number;

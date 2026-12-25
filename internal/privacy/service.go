@@ -1,7 +1,9 @@
 // Package privacy builds the owner's data export (issue #46). The export is a versioned JSON
 // document with the owner's own records and metadata. It never includes bearer tokens, token
 // digests, vault envelopes, encrypted results or connector credentials: only names and
-// identifiers that the owner already sees in the interface. Deletion stays out of scope until
+// identifiers that the owner already sees in the interface. Free text (messages, memories,
+// instructions and prompts) is exported verbatim, so it carries any secret the owner pasted
+// there; the manifest says so. Deletion stays out of scope until
 // the product owner approves retention for the audit chain and backups (DEV/PRIVACY_ACCEPTANCE.md).
 package privacy
 
@@ -41,8 +43,8 @@ type Agent struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
-// Message is one message with its text. Secrets never reach a message body, because the vault
-// is not part of a prompt.
+// Message is one message with its text, verbatim. Vault values are not part of a prompt, but
+// a secret the person typed or a tool returned is exported as it was stored.
 type Message struct {
 	ID         string    `json:"id"`
 	AuthorKind string    `json:"author_kind"`
@@ -115,12 +117,20 @@ type VaultItem struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// ConsistencyPerCollection says each collection was read on its own: a record written while
+// the export runs may be in one collection and missing from another.
+const ConsistencyPerCollection = "per_collection"
+
 // Manifest describes what the export contains and how it was built.
 type Manifest struct {
 	SchemaVersion int       `json:"schema_version"`
 	OwnerID       string    `json:"owner_id"`
 	GeneratedAt   time.Time `json:"generated_at"`
-	Counts        Counts    `json:"counts"`
+	// UnreviewedFreeText is true when the document has free text exported verbatim. It was
+	// not scanned for secrets, so the owner must review it before sharing the file.
+	UnreviewedFreeText bool   `json:"unreviewed_free_text"`
+	Consistency        string `json:"consistency"`
+	Counts             Counts `json:"counts"`
 }
 
 // Counts is the number of records of each kind, so a consumer can check completeness.
@@ -271,6 +281,9 @@ func (s *Service) Export(ctx context.Context, ownerID string) (Export, error) {
 		SchemaVersion: SchemaVersion,
 		OwnerID:       ownerID,
 		GeneratedAt:   s.now().UTC(),
+		// Routine prompts, agent instructions, memories, titles and messages are all free text.
+		UnreviewedFreeText: len(out.Agents)+len(out.Memories)+len(out.Conversations)+len(out.Routines)+len(out.Tasks) > 0,
+		Consistency:        ConsistencyPerCollection,
 		Counts: Counts{
 			Agents:           len(out.Agents),
 			Memories:         len(out.Memories),

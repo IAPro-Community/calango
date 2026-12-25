@@ -3,6 +3,7 @@ package privacy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -91,5 +92,62 @@ func TestExportRequiresOwner(t *testing.T) {
 	svc, _ := NewService(fakeRepo{}, time.Now)
 	if _, err := svc.Export(context.Background(), ""); err == nil {
 		t.Fatal("export without owner should fail")
+	}
+}
+
+// Texto livre sai como foi escrito, inclusive um segredo colado; o manifesto precisa avisar.
+func TestExportDeclaresUnreviewedFreeText(t *testing.T) {
+	repo := fakeRepo{
+		convers:  []core.Conversation{{ID: "c1", Title: "dia"}},
+		messages: map[string][]core.Message{"c1": {{ID: "m1", AuthorKind: core.AuthorPerson, Body: "minha senha é exemplo-colado"}}},
+	}
+	svc, err := NewService(repo, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	export, err := svc.Export(context.Background(), "owner-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if export.Conversations[0].Messages[0].Body != "minha senha é exemplo-colado" {
+		t.Fatalf("message was altered: %+v", export.Conversations[0].Messages[0])
+	}
+	if !export.Manifest.UnreviewedFreeText || export.Manifest.Consistency != ConsistencyPerCollection {
+		t.Fatalf("manifest does not declare its limits: %+v", export.Manifest)
+	}
+
+	empty, err := NewService(fakeRepo{}, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if export, err = empty.Export(context.Background(), "owner-1"); err != nil || export.Manifest.UnreviewedFreeText {
+		t.Fatalf("empty export: %+v err=%v", export.Manifest, err)
+	}
+}
+
+func TestExportCountsALargeHistory(t *testing.T) {
+	const conversations, perConversation = 50, 400
+	repo := fakeRepo{messages: map[string][]core.Message{}}
+	for c := range conversations {
+		id := fmt.Sprintf("c%d", c)
+		repo.convers = append(repo.convers, core.Conversation{ID: id})
+		for m := range perConversation {
+			repo.messages[id] = append(repo.messages[id], core.Message{ID: fmt.Sprintf("%s-%d", id, m), Body: "texto"})
+		}
+	}
+	svc, err := NewService(repo, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	export, err := svc.Export(context.Background(), "owner-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, c := range export.Conversations {
+		total += len(c.Messages)
+	}
+	if want := conversations * perConversation; total != want || export.Manifest.Counts.Messages != want {
+		t.Fatalf("messages: exported=%d counted=%d want=%d", total, export.Manifest.Counts.Messages, want)
 	}
 }
