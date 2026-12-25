@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -66,6 +67,36 @@ func TestAgentDraftReturnsEditablePreviewWithoutPersisting(t *testing.T) {
 	}
 	// Empty description is refused.
 	expectStatus(t, call(t, h, http.MethodPost, "/v1/agents/draft", testToken, `{"description":"  "}`), http.StatusBadRequest)
+}
+
+func TestAgentDraftAmbiguousBudgetNeedsReviewWithoutCreatingAgent(t *testing.T) {
+	h := newTestHandler(t)
+	before := call(t, h, http.MethodGet, "/v1/agents", testToken, "")
+	expectStatus(t, before, http.StatusOK)
+	for _, amount := range []string{"1000– 2000 tokens", "1.000.. tokens"} {
+		body, err := json.Marshal(map[string]string{"description": "Agente chamado Ana, modelo x1, " + amount})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := call(t, h, http.MethodPost, "/v1/agents/draft", testToken, string(body))
+		expectStatus(t, rec, http.StatusOK)
+		var d struct {
+			Budget   int64    `json:"token_limit_month"`
+			Needs    []string `json:"needs"`
+			Complete bool     `json:"complete"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+			t.Fatal(err)
+		}
+		if d.Budget != 0 || d.Complete || !slices.Contains(d.Needs, "budget") {
+			t.Errorf("%s: preview = %+v", amount, d)
+		}
+	}
+	after := call(t, h, http.MethodGet, "/v1/agents", testToken, "")
+	expectStatus(t, after, http.StatusOK)
+	if before.Body.String() != after.Body.String() {
+		t.Fatal("a prévia alterou a lista de agentes")
+	}
 }
 
 func TestAgentCreateIsIdempotentWithCreationKey(t *testing.T) {

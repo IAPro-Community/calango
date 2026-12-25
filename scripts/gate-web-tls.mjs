@@ -16,6 +16,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import tls from 'node:tls';
 import { parseArgs, promisify } from 'node:util';
+import { isUntrustedCA, logsContainNoSecrets } from './gate-web-tls-checks.mjs';
 
 const run = promisify(execFile);
 const { values } = parseArgs({ options: { binary: { type: 'string' }, summary: { type: 'string' } } });
@@ -181,7 +182,7 @@ async function main() {
       await until(`TLS de ${n.name}`, async () => (await request(n.https, 'GET', '/healthz', { ca })).status === 200);
     check('certificado válido para o nome de cada participante, conferido contra a CA', true);
     const untrusted = await request(nodes[0].https, 'GET', '/healthz').catch((error) => error);
-    check('sem confiar na CA a conexão é recusada', untrusted instanceof Error);
+    check('sem confiar na CA a conexão é recusada', isUntrustedCA(untrusted));
 
     const pairingCode = async (n) => {
       const made = await request(n.direct, 'POST', '/v1/pairing-codes', {
@@ -320,10 +321,10 @@ async function main() {
     const back = await open(b, await pairingCode(b));
     check('um código novo volta a entrar após o reinício', (await get(b, back, '/v1/agents')).status === 200);
 
-    logs += (await run('docker', ['logs', container], { maxBuffer: 1 << 24 })).stderr;
+    const proxyLogs = await run('docker', ['logs', container], { maxBuffer: 1 << 24 });
     check(
       'nenhum segredo do ensaio aparece nos logs dos nós e do proxy',
-      secrets.every((secret) => !logs.includes(secret)),
+      logsContainNoSecrets(logs, proxyLogs, secrets),
     );
   } finally {
     await run('docker', ['rm', '-f', container]).catch(() => undefined);

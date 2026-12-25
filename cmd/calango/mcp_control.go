@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sync"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -132,63 +132,36 @@ func newControlServer(client *apiClient, allowSend, allowControl bool) *mcp.Serv
 		return textResult(string(raw)), nil
 	})
 
-	// conversationOf remembers the DM opened for a key, so repeating the call does not open
-	// another one. The daemon binds the key to the first conversation.
-	var conversationsMu sync.Mutex
-	conversationOf := map[string]string{}
-
 	// Opt-in dispatch: send a message to an agent. Requires CALANGO_MCP_ALLOW_SEND=1.
 	srv.AddTool(&mcp.Tool{
 		Name:        "send_message",
-		Description: "Send a message to an agent, creating a DM when conversation_id is absent. Disabled unless the daemon operator sets CALANGO_MCP_ALLOW_SEND=1. Requires idempotency_key. Writes still go through the normal approval policy; this tool can never approve.",
+		Description: "Send to an existing conversation. Select its conversation_id with list_conversations before sending; this tool never creates a DM. Disabled unless the daemon operator sets CALANGO_MCP_ALLOW_SEND=1. Requires idempotency_key. Writes still go through the normal approval policy; this tool can never approve.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false},
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"agent_id":        map[string]any{"type": "string"},
 				"conversation_id": map[string]any{"type": "string"},
 				"text":            map[string]any{"type": "string"},
-				"idempotency_key": map[string]any{"type": "string", "description": "Required. Repeating it returns the same message and run. After this MCP process restarts, also pass the conversation_id of the first answer."},
+				"idempotency_key": map[string]any{"type": "string", "description": "Use the same conversation_id and key when retrying the same message, including after a lost response or MCP restart."},
 			},
-			"required": []string{"text", "idempotency_key"},
+			"required": []string{"conversation_id", "text", "idempotency_key"},
 		},
 	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		if !allowSend {
 			return mcpError(errText("send_message is disabled; set CALANGO_MCP_ALLOW_SEND=1 on the MCP process to opt in")), nil
 		}
 		var in struct {
-			AgentID        string `json:"agent_id"`
 			ConversationID string `json:"conversation_id"`
 			Text           string `json:"text"`
 			IdempotencyKey string `json:"idempotency_key"`
 		}
-		if err := json.Unmarshal(req.Params.Arguments, &in); err != nil || in.Text == "" || in.IdempotencyKey == "" {
+		if err := json.Unmarshal(req.Params.Arguments, &in); err != nil || in.Text == "" || strings.TrimSpace(in.IdempotencyKey) == "" {
 			return mcpError(errText("send_message needs text and idempotency_key")), nil
 		}
-		convID := in.ConversationID
-		if convID == "" {
-			if in.AgentID == "" {
-				return mcpError(errText("send_message needs agent_id or conversation_id")), nil
-			}
-			conversationsMu.Lock()
-			defer conversationsMu.Unlock()
-			opened := in.AgentID + "\x00" + in.IdempotencyKey
-			if convID = conversationOf[opened]; convID == "" {
-				raw, _, err := client.do(ctx, http.MethodPost, "/v1/conversations", map[string]any{"agent_id": in.AgentID}, nil)
-				if err != nil {
-					return mcpError(err), nil
-				}
-				var c struct {
-					ID string `json:"id"`
-				}
-				if err := json.Unmarshal(raw, &c); err != nil || c.ID == "" {
-					return mcpError(errText("invalid conversation response")), nil
-				}
-				convID = c.ID
-				conversationOf[opened] = convID
-			}
+		if strings.TrimSpace(in.ConversationID) == "" {
+			return mcpError(errText("send_message needs an existing conversation_id; select one with list_conversations before sending")), nil
 		}
-		raw, _, err := client.do(ctx, http.MethodPost, "/v1/conversations/"+url.PathEscape(convID)+"/messages",
+		raw, _, err := client.do(ctx, http.MethodPost, "/v1/conversations/"+url.PathEscape(in.ConversationID)+"/messages",
 			map[string]any{"body": in.Text}, map[string]string{"Idempotency-Key": in.IdempotencyKey})
 		if err != nil {
 			return mcpError(err), nil

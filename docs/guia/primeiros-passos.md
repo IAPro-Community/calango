@@ -47,7 +47,7 @@ Na primeira abertura aparece **Configure seu primeiro agente**. Clique em **Cone
 As contas são gerenciadas na tela **Agentes**.
 
 > [!WARNING]
-> No Linux, confira os caminhos antes de copiar as instruções de login de uma conta isolada. Enquanto a instrução exibida não proteger caminhos com espaços ou caracteres especiais (#390), não a execute nesses casos: o shell pode interpretar o caminho como partes de um comando. Use a conta de rótulo `default` enquanto isso, se quiser reaproveitar o login local. Os exemplos de login isolado usam sintaxe de shell POSIX; ainda não há homologação de conta real em Windows ou macOS.
+> As instruções de login de contas isoladas exibidas pelo app escapam caminhos com espaços, aspas e cifrão em shell POSIX (como Bash no Linux). Essa sintaxe não é a de PowerShell ou cmd. A homologação de contas reais continua pendente (#53); isso não comprova funcionamento em Windows ou macOS.
 
 ### Criar o primeiro agente e conversar
 

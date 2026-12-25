@@ -70,4 +70,12 @@ Para repetir um envio com segurança, use `--idempotency-key` junto com `--conve
 - `CALANGO_MCP_ALLOW_SEND=1` libera o envio de mensagens.
 - `CALANGO_MCP_ALLOW_CONTROL=1` libera parar uma execução.
 
+Com `CALANGO_MCP_ALLOW_SEND=1`, `send_message` exige o `conversation_id` de
+uma conversa existente, selecionada com `list_conversations`, além de
+`text` e `idempotency_key`. Informar apenas o agente não basta: o envio
+não cria uma conversa automaticamente. Se a resposta se perder, repita
+os mesmos valores de `conversation_id`, `text` e `idempotency_key`,
+inclusive após reiniciar o MCP. O envio não habilita `stop_run`, que exige
+separadamente `CALANGO_MCP_ALLOW_CONTROL=1`.
+
 Aprovações, cofre e permissões nunca são expostos por esse servidor.
