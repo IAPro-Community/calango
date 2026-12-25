@@ -249,6 +249,81 @@ describe('ConversationsScreen', () => {
     expect(patches()).toHaveLength(3);
   }, 15000);
 
+  it.each([
+    ['archived', 'pinned', 'conversationRestore'],
+    ['pinned', 'archived', 'conversationUnpin'],
+  ] as const)('preserva o outro campo ao desfazer %s durante a migração', async (manual, other, action) => {
+    const key = 'calango.web.conversationOrganization.v1';
+    const api = createFakeApi({
+      conversations: [
+        conversationFixture({ id: 'a', title: 'Primeira' }),
+        conversationFixture({ id: 'b', title: 'Segunda', [manual]: true }),
+      ],
+    });
+    await primeSession(api);
+    window.localStorage.setItem(key, JSON.stringify({ pinned: ['a', 'b', 'fora'], archived: ['b', 'fora'] }));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await api.fetch(input, init);
+      if (init?.method === 'PATCH' && String(input).endsWith('/a')) await held;
+      return response;
+    });
+    renderWithProviders(<ConversationsScreen />);
+    await waitFor(() => expect(api.state.conversations[0]?.pinned).toBe(true));
+    if (manual === 'archived')
+      await userEvent.click(screen.getByRole('button', { name: t('conversationShowArchived') }));
+    await userEvent.click(await screen.findByRole('button', { name: t(action) + ': Segunda' }));
+    try {
+      await waitFor(() => expect(JSON.parse(window.localStorage.getItem(key) ?? '{}')[manual]).not.toContain('b'));
+      expect(JSON.parse(window.localStorage.getItem(key) ?? '{}')[other]).toContain('b');
+    } finally {
+      release();
+    }
+    await waitFor(() => expect(api.state.conversations[1]).toMatchObject({ [manual]: false, [other]: true }));
+    expect(api.calls.filter((c) => c.method === 'PATCH' && c.path.endsWith('/b')).map((c) => c.body)).toEqual([
+      { [manual]: false },
+      { [other]: true },
+    ]);
+    expect(JSON.parse(window.localStorage.getItem(key) ?? '{}')).toEqual({ pinned: ['fora'], archived: ['fora'] });
+  });
+
+  it('ordena a decisão manual depois de um PATCH legado do mesmo campo já em voo', async () => {
+    const api = createFakeApi({ conversations: [conversationFixture({ id: 'a', title: 'Primeira' })] });
+    await primeSession(api);
+    window.localStorage.setItem(
+      'calango.web.conversationOrganization.v1',
+      JSON.stringify({ pinned: ['a'], archived: [] }),
+    );
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let patches = 0;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PATCH' && ++patches === 1) await held;
+      return api.fetch(input, init);
+    });
+    renderWithProviders(<ConversationsScreen />);
+    await waitFor(() => expect(patches).toBe(1));
+    // Outra atualização do daemon reflete a fixação enquanto o PATCH antigo está em trânsito.
+    api.state.conversations[0]!.pinned = true;
+    await userEvent.click(screen.getByRole('button', { name: t('commonRefresh') }));
+    await userEvent.click(await screen.findByRole('button', { name: t('conversationUnpin') + ': Primeira' }));
+    try {
+      expect(patches).toBe(1);
+    } finally {
+      release();
+    }
+    await waitFor(() => expect(api.state.conversations[0]?.pinned).toBe(false));
+    expect(api.calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
+      { pinned: true },
+      { pinned: false },
+    ]);
+  });
+
   it('mantém no navegador o que o daemon não conseguiu gravar', async () => {
     const key = 'calango.web.conversationOrganization.v1';
     const api = createFakeApi({ conversations: [conversationFixture({ id: 'conv-1', title: 'Plano de hoje' })] });
