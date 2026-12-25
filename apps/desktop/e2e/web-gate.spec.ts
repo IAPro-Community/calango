@@ -419,8 +419,15 @@ test('web: plano diário registra falha e recupera após edição', async ({ des
     await expectManualOccurrences(desktop, routine.id, ['failed']);
 
     const history = page.getByRole('region', { name: t('webPlanHistory'), exact: true });
-    await expect(history.getByRole('listitem')).toHaveCount(1, { timeout: 30_000 });
-    await expect(history.getByText(t('webPlanStateFailed'), { exact: true })).toBeVisible({ timeout: 60_000 });
+    const rows = history.getByRole('listitem');
+    // In English both the error hint and the status label read "failed".
+    // The status Badge is the rounded mono span, not the body-text error hint.
+    const statuses = rows.locator('span.rounded-full.font-mono');
+    await expect(rows).toHaveCount(1, { timeout: 30_000 });
+    await expect(statuses).toHaveText([t('webPlanStateFailed')], { timeout: 60_000 });
+    await expect(statuses).toBeVisible();
+    await expect(rows.locator('span.font-body')).toHaveText([t('webPlanFailedHint')]);
+    await expect(rows.locator('span.font-body')).toBeVisible();
 
     await page.getByRole('button', { name: t('webPlanEdit'), exact: true }).click();
     await page.getByLabel(t('routinePrompt')).fill('Plano recuperado');
@@ -431,9 +438,19 @@ test('web: plano diário registra falha e recupera após edição', async ({ des
 
     await expect(page.getByText(FAKE_REPLY, { exact: true })).toBeVisible({ timeout: 35_000 });
     await expectManualOccurrences(desktop, routine.id, ['failed', 'done']);
-    await expect(history.getByRole('listitem')).toHaveCount(2, { timeout: 30_000 });
-    await expect(history.getByText(t('webPlanStateFailed'), { exact: true })).toBeVisible();
-    await expect(history.getByText(t('webPlanStateDone'), { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(rows).toHaveCount(2, { timeout: 30_000 });
+    await expect(statuses).toHaveText([t('webPlanStateFailed'), t('webPlanStateDone')], { timeout: 30_000 });
+    // The history and API both list occurrences in scheduled order. With exactly
+    // two rows, assert the badge and hint of each row rather than picking a match.
+    const failedRow = rows.nth(0);
+    const doneRow = rows.nth(1);
+    await expect(failedRow.locator('span.rounded-full.font-mono')).toHaveText(t('webPlanStateFailed'));
+    await expect(failedRow.locator('span.rounded-full.font-mono')).toBeVisible();
+    await expect(failedRow.locator('span.font-body')).toHaveText(t('webPlanFailedHint'));
+    await expect(failedRow.locator('span.font-body')).toBeVisible();
+    await expect(doneRow.locator('span.rounded-full.font-mono')).toHaveText(t('webPlanStateDone'));
+    await expect(doneRow.locator('span.rounded-full.font-mono')).toBeVisible();
+    await expect(doneRow.locator('span.font-body')).toHaveCount(0);
   } finally {
     await web.context.close();
   }
