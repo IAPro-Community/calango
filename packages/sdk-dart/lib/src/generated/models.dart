@@ -2398,7 +2398,7 @@ final class SkillPatch {
     this.description,
     this.bodyMd,
     this.action,
-    this.version,
+    required this.version,
   });
 
   factory SkillPatch.fromJson(Map<String, Object?> json) {
@@ -2407,7 +2407,7 @@ final class SkillPatch {
       description: json['description'] as String?,
       bodyMd: json['body_md'] as String?,
       action: json['action'] == null ? null : SkillAction.fromJson(json['action'] as String),
-      version: json['version'] as int?,
+      version: json['version'] as int,
     );
   }
 
@@ -2419,8 +2419,8 @@ final class SkillPatch {
 
   final SkillAction? action;
 
-  /// Version the person reviewed. Required to approve; an older version answers 409.
-  final int? version;
+  /// Version originally read by the client. Required for edits and status changes.
+  final int version;
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
@@ -2428,7 +2428,7 @@ final class SkillPatch {
       'description': ?description,
       'body_md': ?bodyMd,
       'action': ?action?.toJson(),
-      'version': ?version,
+      'version': version,
     };
   }
 }
@@ -3752,6 +3752,9 @@ final class ExportPrivacyResponse {
     required this.tasks,
     required this.devices,
     required this.vaultItems,
+    required this.skills,
+    required this.projects,
+    required this.worktrees,
   });
 
   factory ExportPrivacyResponse.fromJson(Map<String, Object?> json) {
@@ -3765,6 +3768,9 @@ final class ExportPrivacyResponse {
       tasks: (json['tasks'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
       devices: (json['devices'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
       vaultItems: (json['vault_items'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      skills: (json['skills'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      projects: (json['projects'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      worktrees: (json['worktrees'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
     );
   }
 
@@ -3786,6 +3792,12 @@ final class ExportPrivacyResponse {
 
   final List<Map<String, Object?>> vaultItems;
 
+  final List<Map<String, Object?>> skills;
+
+  final List<Map<String, Object?>> projects;
+
+  final List<Map<String, Object?>> worktrees;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'manifest': manifest.toJson(),
@@ -3797,6 +3809,9 @@ final class ExportPrivacyResponse {
       'tasks': tasks,
       'devices': devices,
       'vault_items': vaultItems,
+      'skills': skills,
+      'projects': projects,
+      'worktrees': worktrees,
     };
   }
 }
@@ -3859,6 +3874,9 @@ final class ExportPrivacyResponseManifestCounts {
     required this.tasks,
     required this.devices,
     required this.vaultItems,
+    required this.skills,
+    required this.projects,
+    required this.worktrees,
   });
 
   factory ExportPrivacyResponseManifestCounts.fromJson(Map<String, Object?> json) {
@@ -3872,6 +3890,9 @@ final class ExportPrivacyResponseManifestCounts {
       tasks: json['tasks'] as int,
       devices: json['devices'] as int,
       vaultItems: json['vault_items'] as int,
+      skills: json['skills'] as int,
+      projects: json['projects'] as int,
+      worktrees: json['worktrees'] as int,
     );
   }
 
@@ -3893,6 +3914,12 @@ final class ExportPrivacyResponseManifestCounts {
 
   final int vaultItems;
 
+  final int skills;
+
+  final int projects;
+
+  final int worktrees;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'agents': agents,
@@ -3904,6 +3931,9 @@ final class ExportPrivacyResponseManifestCounts {
       'tasks': tasks,
       'devices': devices,
       'vault_items': vaultItems,
+      'skills': skills,
+      'projects': projects,
+      'worktrees': worktrees,
     };
   }
 }

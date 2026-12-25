@@ -499,3 +499,117 @@ func TestSkillDescriptionIsNotLostSilently(t *testing.T) {
 		t.Fatalf("preview hides the description difference: %+v", it)
 	}
 }
+
+// interposedStore commits an independent edit after resolution but before the
+// import opens its SQLite transaction. No scheduling or sleeps are needed.
+type interposedStore struct {
+	*store.Store
+	before func([]core.Routine, []core.Skill)
+}
+
+func (s interposedStore) InsertTemplate(ctx context.Context, owner string, a []core.TemplateAgent, r []core.Routine, sk []core.Skill) (core.InsertedTemplate, error) {
+	s.before(r, sk)
+	return s.Store.InsertTemplate(ctx, owner, a, r, sk)
+}
+
+func TestImportChangedAfterResolution(t *testing.T) {
+	for _, kind := range []string{"routine", "agent skill", "account skill", "other owner skill"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := context.Background()
+			m := validManifest()
+			seed := validManifest()
+			seed.Agents[0].Routines, seed.Agents[0].Skills, seed.Skills = nil, nil, nil
+			if _, err := f.confirm("owner-a", seed); err != nil {
+				t.Fatal(err)
+			}
+			additional := seed.Agents[0]
+			additional.Name = "Novo agente"
+			m.Agents = append(m.Agents, additional)
+			// Reference the same skill twice: it is only planned once.
+			m.Agents[0].Skills = append(m.Agents[0].Skills, m.Agents[0].Skills[0])
+			earlier := m.Agents[0].Routines[0]
+			earlier.Name = "Rotina anterior"
+			m.Agents[0].Routines = append([]templates.RoutineTemplate{earlier}, m.Agents[0].Routines...)
+			const external = "registro-independente00000"
+			repo := interposedStore{f.st, func(r []core.Routine, sk []core.Skill) {
+				if len(r) != 2 || len(sk) != 1 {
+					t.Fatalf("unexpected plan: routines=%d skills=%d", len(r), len(sk))
+				}
+				if kind == "routine" {
+					v := r[1]
+					v.ID, v.Prompt, v.Name = external, "Conteúdo independente", strings.ToUpper(v.Name)
+					if err := f.st.InsertRoutine(ctx, v); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					v := sk[0]
+					v.ID, v.Description = external, "Descrição independente"
+					if kind != "agent skill" {
+						v.Scope, v.AgentID = core.SkillScopeAccount, ""
+					}
+					if kind == "other owner skill" {
+						v.OwnerID = "owner-b"
+					}
+					if err := f.st.InsertSkill(ctx, v); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}}
+			svc, err := templates.NewService(templates.Config{Repo: repo, Now: func() time.Time { return f.now }, NewID: core.NewID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := svc.Preview(ctx, "owner-a", m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := svc.Import(ctx, "owner-a", m, plan.Digest)
+			if kind == "other owner skill" {
+				if err != nil || res.CreatedAgents != 1 || res.CreatedRoutines != 2 || res.CreatedSkills != 1 {
+					t.Fatalf("wrong owner affected import: %+v %v", res, err)
+				}
+				items, e := f.st.ListSkills(ctx, "owner-b", "", "")
+				if e != nil || len(items) != 1 || items[0].ID != external {
+					t.Fatalf("external skill: %+v %v", items, e)
+				}
+				return
+			}
+			if !errors.Is(err, core.ErrConflict) {
+				t.Fatalf("expected conflict, got %+v %v", res, err)
+			}
+			agents, e := f.st.ListAgents(ctx, "owner-a")
+			if e != nil || len(agents) != 1 || agents[0].Name != seed.Agents[0].Name {
+				t.Fatalf("partial agents: %+v %v", agents, e)
+			}
+			routines, e := f.st.ListRoutines(ctx, "owner-a")
+			if e != nil {
+				t.Fatal(e)
+			}
+			items, e := f.st.ListSkills(ctx, "owner-a", "", "")
+			if e != nil {
+				t.Fatal(e)
+			}
+			if kind == "routine" {
+				if len(items) != 0 || len(routines) != 1 || routines[0].ID != external || routines[0].Prompt != "Conteúdo independente" {
+					t.Fatalf("partial/lost edits: %+v %+v", routines, items)
+				}
+			} else if len(routines) != 0 || len(items) != 1 || items[0].ID != external || items[0].Description != "Descrição independente" {
+				t.Fatalf("partial/lost edits: %+v %+v", routines, items)
+			}
+		})
+	}
+}
+
+func TestPreviewRejectsDuplicateRoutineInManifest(t *testing.T) {
+	f := newFixture(t)
+	m := validManifest()
+	r := m.Agents[0].Routines[0]
+	r.Name = "Σ"
+	m.Agents[0].Routines = []templates.RoutineTemplate{r, r}
+	m.Agents[0].Routines[1].Name = "ς"
+	_, err := f.svc.Preview(context.Background(), "owner-a", m)
+	if !errors.Is(err, core.ErrInvalidInput) || !strings.Contains(err.Error(), "duplicate routine") {
+		t.Fatalf("expected duplicate in manifest, got %v", err)
+	}
+}

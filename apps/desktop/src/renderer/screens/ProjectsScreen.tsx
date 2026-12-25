@@ -176,6 +176,7 @@ function WorktreePanel({ client, t, worktree }: ScreenProps & { worktree: ADEWor
   const [entries, setEntries] = useState<ADETreeEntry[] | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [path, setPath] = useState<string | null>(null);
+  const [loadRevision, setLoadRevision] = useState(0);
   const [loadedBase, setLoadedBase] = useState<string>('');
   const [text, setText] = useState<string>('');
   const [savedText, setSavedText] = useState<string>('');
@@ -225,6 +226,7 @@ function WorktreePanel({ client, t, worktree }: ScreenProps & { worktree: ADEWor
         return;
       }
       setPath(nextPath);
+      setLoadRevision(current);
       setLoadedBase(file.content);
       setText(decoded);
       setSavedText(decoded);
@@ -233,17 +235,17 @@ function WorktreePanel({ client, t, worktree }: ScreenProps & { worktree: ADEWor
     }
   }
 
-  async function saveFile() {
+  async function saveFile(snapshot: string) {
     if (path === null) return;
     const current = selection.current;
-    const content = textToBase64(text);
+    const content = textToBase64(snapshot);
     setPanelError(null);
     setSaving(true);
     try {
       await client.writeADEFile(worktree.id, { path, expected: loadedBase, content });
       if (selection.current !== current) return;
       setLoadedBase(content);
-      setSavedText(text);
+      setSavedText(snapshot);
     } catch (err) {
       setPanelError(`${path}: ${describe(err)}`);
     } finally {
@@ -297,13 +299,13 @@ function WorktreePanel({ client, t, worktree }: ScreenProps & { worktree: ADEWor
             ) : (
               <>
                 <FileEditor
-                  key={`${worktree.id}:${path}`}
+                  key={`${worktree.id}:${path}:${loadRevision}`}
                   path={path}
                   value={text}
                   t={t}
                   dirty={text !== savedText}
                   saving={saving}
-                  onSave={() => void saveFile()}
+                  onSave={(snapshot) => void saveFile(snapshot)}
                   onReload={() => void openFile(path)}
                   onChange={setText}
                 />
