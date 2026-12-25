@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"time"
 
@@ -22,6 +23,10 @@ func (h *handler) registerADE(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/ade/worktrees/{id}/diff", h.need(core.PermRead, h.diffADEWorktree))
 	mux.HandleFunc("POST /v1/ade/worktrees/{id}/merge", h.need(core.PermWrite, h.mergeADEWorktree))
 	mux.HandleFunc("POST /v1/ade/worktrees/{id}/discard", h.need(core.PermWrite, h.discardADEWorktree))
+	mux.HandleFunc("GET /v1/ade/worktrees/{id}/files", h.need(core.PermRead, h.listADEFiles))
+	mux.HandleFunc("GET /v1/ade/worktrees/{id}/file", h.need(core.PermRead, h.readADEFile))
+	mux.HandleFunc("PUT /v1/ade/worktrees/{id}/file", h.need(core.PermWrite, h.writeADEFile))
+	mux.HandleFunc("GET /v1/ade/worktrees/{id}/file-diff", h.need(core.PermRead, h.diffADEFile))
 }
 
 type adeProjectRequest struct {
@@ -60,6 +65,28 @@ type adeWorktreeResponse struct {
 
 type adeDiscardRequest struct {
 	Confirm bool `json:"confirm"`
+}
+
+type adeTreeEntry struct {
+	Path string `json:"path"`
+	Dir  bool   `json:"dir"`
+	Size int64  `json:"size,omitempty"`
+}
+
+type adeFileResponse struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+type adeFileWriteRequest struct {
+	Path     string  `json:"path"`
+	Expected *string `json:"expected"`
+	Content  string  `json:"content"`
+}
+
+type adeFileDiffResponse struct {
+	Path string `json:"path"`
+	Diff string `json:"diff"`
 }
 
 type adeDiffResponse struct {
@@ -195,6 +222,52 @@ func (h *handler) discardADEWorktree(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *handler) listADEFiles(w http.ResponseWriter, r *http.Request) {
+	entries, err := h.ade.ListTree(r.Context(), h.ownerID, r.PathValue("id"), 0)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	out := make([]adeTreeEntry, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, adeTreeEntry{Path: e.Path, Dir: e.Dir, Size: e.Size})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *handler) readADEFile(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	data, err := h.ade.ReadFile(r.Context(), h.ownerID, r.PathValue("id"), path)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, adeFileResponse{Path: path, Content: base64.StdEncoding.EncodeToString(data)})
+}
+
+func (h *handler) writeADEFile(w http.ResponseWriter, r *http.Request) {
+	var req adeFileWriteRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	if err := h.ade.WriteFile(r.Context(), h.ownerID, r.PathValue("id"), req.Path, req.Expected, req.Content); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *handler) diffADEFile(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	diff, err := h.ade.FileDiff(r.Context(), h.ownerID, r.PathValue("id"), path)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, adeFileDiffResponse{Path: path, Diff: diff})
+}
+
 // adeService is the surface the API needs; *ade.Service implements it.
 type adeService interface {
 	CreateProject(ctx context.Context, ownerID, name, repoPath, defaultBase string) (core.ADEProject, error)
@@ -206,6 +279,10 @@ type adeService interface {
 	Diff(ctx context.Context, ownerID, id string) ([]gitops.Change, error)
 	Merge(ctx context.Context, ownerID, id string) (core.ADEWorktree, error)
 	Discard(ctx context.Context, ownerID, id string, confirm bool) error
+	ListTree(ctx context.Context, ownerID, id string, limit int) ([]ade.TreeEntry, error)
+	ReadFile(ctx context.Context, ownerID, id, path string) ([]byte, error)
+	WriteFile(ctx context.Context, ownerID, id, path string, expectedBase64 *string, contentBase64 string) error
+	FileDiff(ctx context.Context, ownerID, id, path string) (string, error)
 }
 
 // Compile-time check that *ade.Service satisfies the API surface.

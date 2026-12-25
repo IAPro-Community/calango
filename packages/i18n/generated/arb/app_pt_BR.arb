@@ -530,5 +530,15 @@
   "worktreeActive": "ativa",
   "worktreeDiscarded": "descartada",
   "worktreeDiffEmpty": "Sem alterações no worktree.",
-  "worktreeOpenTerminal": "Abrir no terminal"
+  "worktreeOpenTerminal": "Abrir no terminal",
+  "fileSave": "Salvar",
+  "fileReload": "Recarregar",
+  "editorHint": "Os arquivos exibidos pertencem ao worktree selecionado. Salvar grava no disco; o commit continua manual.",
+  "editorSelectWorktree": "Selecione um worktree ativo para abrir a árvore de arquivos.",
+  "editorNoFile": "Nenhum arquivo selecionado.",
+  "editorFileDiff": "Diff do arquivo",
+  "editorFiles": "Arquivos",
+  "editorReloadConflict": "O arquivo mudou desde que foi carregado. Recarregue antes de salvar.",
+  "editorNotText": "Este arquivo não pode ser editado aqui sem alterar outros bytes (não é texto UTF-8 simples ou mistura finais de linha). Use um editor externo.",
+  "editorDiscardConfirm": "Descartar as alterações não salvas deste arquivo?"
 }

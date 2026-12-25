@@ -1695,6 +1695,77 @@ paths:
               schema: { $ref: "#/components/schemas/ADEWorktree" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/files:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listADEFiles
+      tags: [ade]
+      summary: List files of an active worktree, bounded
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ADETreeEntry" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/file:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: readADEFile
+      tags: [ade]
+      summary: Read one worktree file (base64), bounded to 1 MiB
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEFile" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: writeADEFile
+      tags: [ade]
+      summary: Write one worktree file; expected guards concurrent edits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ADEFileWrite" }
+      responses:
+        "204": { description: Written }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/file-diff:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: diffADEFile
+      tags: [ade]
+      summary: Unified diff of one worktree path versus HEAD
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEFileDiff" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/ade/worktrees/{id}/discard:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -2403,6 +2474,36 @@ components:
       required: [confirm]
       properties:
         confirm: { type: boolean }
+    ADETreeEntry:
+      type: object
+      required: [path, dir]
+      properties:
+        path: { type: string }
+        dir: { type: boolean }
+        size: { type: integer, format: int64 }
+    ADEFile:
+      type: object
+      required: [path, content]
+      properties:
+        path: { type: string }
+        content: { type: string, description: base64 }
+    ADEFileWrite:
+      type: object
+      required: [path, content]
+      properties:
+        path: { type: string }
+        expected:
+          type: string
+          description: >-
+            base64 of the content the editor loaded, empty when the file was empty. Omit it
+            only to create a file; an existing file then answers 409.
+        content: { type: string, description: base64 }
+    ADEFileDiff:
+      type: object
+      required: [path, diff]
+      properties:
+        path: { type: string }
+        diff: { type: string }
     ADEChange:
       type: object
       required: [path]

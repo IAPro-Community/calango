@@ -2924,6 +2924,119 @@ final class ADEWorktreeDiscardInput {
   }
 }
 
+final class ADETreeEntry {
+  const ADETreeEntry({
+    required this.path,
+    required this.dir,
+    this.size,
+  });
+
+  factory ADETreeEntry.fromJson(Map<String, Object?> json) {
+    return ADETreeEntry(
+      path: json['path'] as String,
+      dir: json['dir'] as bool,
+      size: json['size'] as int?,
+    );
+  }
+
+  final String path;
+
+  final bool dir;
+
+  final int? size;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'dir': dir,
+      'size': ?size,
+    };
+  }
+}
+
+final class ADEFile {
+  const ADEFile({
+    required this.path,
+    required this.content,
+  });
+
+  factory ADEFile.fromJson(Map<String, Object?> json) {
+    return ADEFile(
+      path: json['path'] as String,
+      content: json['content'] as String,
+    );
+  }
+
+  final String path;
+
+  /// base64
+  final String content;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'content': content,
+    };
+  }
+}
+
+final class ADEFileWrite {
+  const ADEFileWrite({
+    required this.path,
+    this.expected,
+    required this.content,
+  });
+
+  factory ADEFileWrite.fromJson(Map<String, Object?> json) {
+    return ADEFileWrite(
+      path: json['path'] as String,
+      expected: json['expected'] as String?,
+      content: json['content'] as String,
+    );
+  }
+
+  final String path;
+
+  /// base64 of the content the editor loaded, empty when the file was empty. Omit it only to create a file; an existing file then answers 409.
+  final String? expected;
+
+  /// base64
+  final String content;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'expected': ?expected,
+      'content': content,
+    };
+  }
+}
+
+final class ADEFileDiff {
+  const ADEFileDiff({
+    required this.path,
+    required this.diff,
+  });
+
+  factory ADEFileDiff.fromJson(Map<String, Object?> json) {
+    return ADEFileDiff(
+      path: json['path'] as String,
+      diff: json['diff'] as String,
+    );
+  }
+
+  final String path;
+
+  final String diff;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'diff': diff,
+    };
+  }
+}
+
 final class ADEChange {
   const ADEChange({
     required this.path,

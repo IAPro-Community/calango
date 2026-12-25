@@ -2,10 +2,12 @@ package ade
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -491,6 +493,37 @@ func TestFailedWorktreeRecordKeepsWorkFoundInTheCheckout(t *testing.T) {
 	}
 }
 
+// Another process can grow the file between the load and the save. The daemon must refuse
+// it without reading it whole into memory and without touching it.
+func TestWriteFileRefusesAFileThatGrewPastTheLimit(t *testing.T) {
+	f := newADEFixture(t)
+	svc, w := f.svc, f.worktree(t, "tarefa")
+	full := filepath.Join(w.Path, "README.md")
+	loaded := base64.StdEncoding.EncodeToString([]byte("hi\n"))
+	const size = 64 << 20
+	if err := os.Truncate(full, size); err != nil {
+		t.Fatal(err)
+	}
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err := svc.WriteFile(context.Background(), "owner", w.ID, "README.md", &loaded, base64.StdEncoding.EncodeToString([]byte("novo\n")))
+	runtime.ReadMemStats(&after)
+
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("write over a grown file: %v", err)
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > size/4 {
+		t.Errorf("write allocated %d bytes to compare a file over the limit", got)
+	}
+	if info, err := os.Stat(full); err != nil || info.Size() != size {
+		t.Fatalf("file was touched: %v %v", info, err)
+	}
+	if _, err := svc.ReadFile(context.Background(), "owner", w.ID, "README.md"); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("read over the limit: %v", err)
+	}
+}
+
 // The limit comes before any access to the disk: a path outside the root gets the same
 // answer whether it exists or not, and without a root nothing is authorized.
 func TestAuthorizeDirChecksTheRootBeforeTheDisk(t *testing.T) {
@@ -505,5 +538,35 @@ func TestAuthorizeDirChecksTheRootBeforeTheDisk(t *testing.T) {
 	open, _ := newService(t, "")
 	if _, err := open.authorizeDir(outside); !errors.Is(err, core.ErrInvalidInput) {
 		t.Errorf("without a root: %v", err)
+	}
+}
+
+// The editor opens files through the worktree root, so no link takes a read or a write
+// outside it: not a link to a folder, nor one whose target does not exist yet.
+func TestEditorNeverFollowsALinkOutOfTheWorktree(t *testing.T) {
+	f := newADEFixture(t)
+	w := f.worktree(t, "tarefa")
+	outside := t.TempDir()
+	writeFile(t, outside, "segredo.txt")
+	if err := os.Symlink(outside, filepath.Join(w.Path, "pasta")); err != nil {
+		t.Skip("symlinks need a privilege this runner lacks")
+	}
+	if err := os.Symlink(filepath.Join(outside, "futura"), filepath.Join(w.Path, "pendente")); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := f.svc.ReadFile(ctx, "owner", w.ID, "pasta/segredo.txt"); !errors.Is(err, core.ErrInvalidInput) {
+		t.Errorf("read through a link: %v", err)
+	}
+	for _, path := range []string{"pasta/novo.txt", "pendente/novo.txt", "pendente"} {
+		if err := f.svc.WriteFile(ctx, "owner", w.ID, path, nil, "eAo="); !errors.Is(err, core.ErrInvalidInput) {
+			t.Errorf("write to %s: %v", path, err)
+		}
+	}
+	if left, err := os.ReadDir(outside); err != nil || len(left) != 1 {
+		t.Fatalf("something was written outside: %v %v", left, err)
+	}
+	if err := f.svc.WriteFile(ctx, "owner", w.ID, "nova/pasta/arquivo.txt", nil, "eAo="); err != nil {
+		t.Fatalf("write in a new folder: %v", err)
 	}
 }

@@ -88,7 +88,7 @@ func TestADERoutesLifecycle(t *testing.T) {
 		t.Fatalf("default base = %q", p.DefaultBase)
 	}
 	// 2. Create worktree.
-	rec = call(t, h, http.MethodPost, "/v1/ade/worktrees", testToken, jsonBody(t, map[string]any{"project_id": p.ID, "task_id": "t1", "name": "Tarefa"}))
+	rec = call(t, h, http.MethodPost, "/v1/ade/worktrees", testToken, `{"project_id":"`+p.ID+`","task_id":"t1","name":"Tarefa"}`)
 	expectStatus(t, rec, http.StatusCreated)
 	var w adeWorktreeResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &w); err != nil {
@@ -142,6 +142,127 @@ func TestADERoutesRejectDirectoryOutsideRoot(t *testing.T) {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
 	_ = context.Background()
+}
+
+func TestADEFileRoutesConfinedAndGuarded(t *testing.T) {
+	base := t.TempDir()
+	repo := testRepo(t)
+	inRoot := filepath.Join(base, "repo")
+	gitTest(t, base, "clone", "-q", repo, inRoot)
+	h := newADETestHandler(t, base)
+
+	rec := call(t, h, http.MethodPost, "/v1/ade/projects", testToken, jsonBody(t, map[string]any{"name": "Projeto", "repo_path": inRoot}))
+	expectStatus(t, rec, http.StatusCreated)
+	var p adeProjectResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	rec = call(t, h, http.MethodPost, "/v1/ade/worktrees", testToken, jsonBody(t, map[string]any{"project_id": p.ID, "name": "Editor"}))
+	expectStatus(t, rec, http.StatusCreated)
+	var w adeWorktreeResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &w); err != nil {
+		t.Fatal(err)
+	}
+
+	// Tree lists README.md.
+	rec = call(t, h, http.MethodGet, "/v1/ade/worktrees/"+w.ID+"/files", testToken, "")
+	expectStatus(t, rec, http.StatusOK)
+	var tree []adeTreeEntry
+	if err := json.Unmarshal(rec.Body.Bytes(), &tree); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range tree {
+		if e.Path == "README.md" && !e.Dir {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("tree missing README.md: %+v", tree)
+	}
+
+	// Read returns base64.
+	rec = call(t, h, http.MethodGet, "/v1/ade/worktrees/"+w.ID+"/file?path=README.md", testToken, "")
+	expectStatus(t, rec, http.StatusOK)
+	var f adeFileResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Content != "aGkK" { // "hi\n"
+		t.Fatalf("content = %q", f.Content)
+	}
+
+	// Escape attempts are rejected.
+	for _, bad := range []string{"../escape.txt", "/etc/passwd", ".git/config", "a/../../x"} {
+		rec = call(t, h, http.MethodGet, "/v1/ade/worktrees/"+w.ID+"/file?path="+bad, testToken, "")
+		if rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
+			t.Fatalf("path %q status = %d, want 4xx", bad, rec.Code)
+		}
+	}
+	// Symlink escaping the worktree is rejected (skipped when symlinks need
+	// privileges the runner does not have).
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("no"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(w.Path, "link")); err == nil {
+		rec = call(t, h, http.MethodGet, "/v1/ade/worktrees/"+w.ID+"/file?path=link/secret.txt", testToken, "")
+		expectStatus(t, rec, http.StatusBadRequest)
+	}
+
+	// Write with matching expected succeeds and reports diff.
+	rec = call(t, h, http.MethodPut, "/v1/ade/worktrees/"+w.ID+"/file", testToken,
+		`{"path":"README.md","expected":"aGkK","content":"YnllCg=="}`) // "bye\n"
+	expectStatus(t, rec, http.StatusNoContent)
+	rec = call(t, h, http.MethodGet, "/v1/ade/worktrees/"+w.ID+"/file-diff?path=README.md", testToken, "")
+	expectStatus(t, rec, http.StatusOK)
+	var fd adeFileDiffResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &fd); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fd.Diff, "+bye") {
+		t.Fatalf("diff = %q", fd.Diff)
+	}
+
+	// Stale expected conflicts.
+	rec = call(t, h, http.MethodPut, "/v1/ade/worktrees/"+w.ID+"/file", testToken,
+		`{"path":"README.md","expected":"aGkK","content":"eAo="}`)
+	expectStatus(t, rec, http.StatusConflict)
+
+	// New file requires empty expected.
+	rec = call(t, h, http.MethodPut, "/v1/ade/worktrees/"+w.ID+"/file", testToken,
+		`{"path":"novo.txt","content":"eAo="}`)
+	expectStatus(t, rec, http.StatusNoContent)
+	rec = call(t, h, http.MethodGet, "/v1/ade/worktrees/"+w.ID+"/file?path=novo.txt", testToken, "")
+	expectStatus(t, rec, http.StatusOK)
+	if err := json.Unmarshal(rec.Body.Bytes(), &f); err != nil || f.Content != "eAo=" {
+		t.Fatalf("novo.txt = %+v %v", f, err)
+	}
+
+	// Without expected the caller declares a new file: an existing one is never replaced.
+	file := "/v1/ade/worktrees/" + w.ID + "/file"
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":"novo.txt","content":"eQo="}`)
+	expectStatus(t, rec, http.StatusConflict)
+	// An empty expected means the file was loaded empty.
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":"novo.txt","expected":"","content":"eQo="}`)
+	expectStatus(t, rec, http.StatusConflict)
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":"vazio.txt","expected":"","content":"eQo="}`)
+	expectStatus(t, rec, http.StatusConflict)
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":"vazio.txt","content":""}`)
+	expectStatus(t, rec, http.StatusNoContent)
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":"vazio.txt","expected":"","content":"eQo="}`)
+	expectStatus(t, rec, http.StatusNoContent)
+
+	// The diff is against HEAD, so staging a change does not hide it.
+	gitTest(t, w.Path, "add", "README.md")
+	rec = call(t, h, http.MethodGet, "/v1/ade/worktrees/"+w.ID+"/file-diff?path=README.md", testToken, "")
+	expectStatus(t, rec, http.StatusOK)
+	if err := json.Unmarshal(rec.Body.Bytes(), &fd); err != nil || !strings.Contains(fd.Diff, "+bye") {
+		t.Fatalf("staged diff = %q %v", fd.Diff, err)
+	}
+	// Git metadata is refused whatever the letter case, for case-insensitive disks.
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":".GIT","content":"eQo="}`)
+	expectStatus(t, rec, http.StatusBadRequest)
 }
 
 func jsonBody(t *testing.T, v any) string {
