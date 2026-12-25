@@ -1019,6 +1019,8 @@ final class CalangoClient {
   }
 
   /// Merge the worktree branch into the project default branch after a clean SDK merge preview
+  ///
+  /// Refuses with 409 when the project checkout is not on its default branch (it is never switched), when the worktree has uncommitted changes or is on another branch, and on conflicts. The checkout is removed after the merge and the worktree becomes discarded. If files ignored by Git remain in it, nothing is deleted and the worktree stays active.
   Future<ADEWorktree> mergeADEWorktree(String id) async {
     final response = await _transport.sendJson(
       'POST',

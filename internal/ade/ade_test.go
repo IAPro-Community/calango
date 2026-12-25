@@ -218,3 +218,195 @@ func TestResolveTaskDirConfinesTerminalToAuthorizedProject(t *testing.T) {
 		t.Fatalf("foreign worktree err = %v, want invalid input", err)
 	}
 }
+
+// adeFixture is one owned project cloned into the authorized root.
+type adeFixture struct {
+	svc  *Service
+	st   *store.Store
+	repo string
+	p    core.ADEProject
+}
+
+func newADEFixture(t *testing.T) adeFixture {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	base := t.TempDir()
+	repo := filepath.Join(base, "repo")
+	git(t, base, "clone", "-q", newRepo(t), repo)
+	svc, st := newService(t, base)
+	p, err := svc.CreateProject(context.Background(), "owner", "Projeto", repo, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return adeFixture{svc: svc, st: st, repo: p.RepoPath, p: p}
+}
+
+func (f adeFixture) worktree(t *testing.T, name string) core.ADEWorktree {
+	t.Helper()
+	w, err := f.svc.CreateWorktree(context.Background(), "owner", f.p.ID, "", name, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func commitFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", name)
+	git(t, dir, "commit", "-q", "-m", "change "+name)
+}
+
+func (f adeFixture) state(t *testing.T, id string) string {
+	t.Helper()
+	w, err := f.st.GetADEWorktree(context.Background(), "owner", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w.State
+}
+
+// O merge altera a branch aberta no checkout principal: se não for a branch prevista,
+// recusa sem tocar em nenhuma das duas nem trocar a branch da pessoa.
+func TestMergeRefusesWhenTheProjectIsOnAnotherBranch(t *testing.T) {
+	f := newADEFixture(t)
+	w := f.worktree(t, "tarefa")
+	commitFile(t, w.Path, "novo.txt", "x\n")
+	git(t, f.repo, "checkout", "-q", "-b", "outra")
+	main, other := git(t, f.repo, "rev-parse", "main"), git(t, f.repo, "rev-parse", "outra")
+
+	if _, err := f.svc.Merge(context.Background(), "owner", w.ID); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("merge on another branch: err=%v, want conflict", err)
+	}
+	if git(t, f.repo, "rev-parse", "main") != main || git(t, f.repo, "rev-parse", "outra") != other {
+		t.Fatal("a refused merge moved a branch")
+	}
+	if got := git(t, f.repo, "symbolic-ref", "--short", "HEAD"); got != "outra" {
+		t.Fatalf("checkout switched to %q", got)
+	}
+	git(t, f.repo, "checkout", "-q", "--detach", "main")
+	if _, err := f.svc.Merge(context.Background(), "owner", w.ID); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("merge on a detached HEAD: err=%v, want conflict", err)
+	}
+	if f.state(t, w.ID) != core.WorktreeActive {
+		t.Fatal("a refused merge closed the worktree")
+	}
+}
+
+func TestMergeRefusesUncommittedWorkAndRemovesTheCheckoutAfterwards(t *testing.T) {
+	f := newADEFixture(t)
+	w := f.worktree(t, "tarefa")
+	commitFile(t, w.Path, "pronto.txt", "x\n")
+	pending := filepath.Join(w.Path, "pendente.txt")
+	if err := os.WriteFile(pending, []byte("y\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Merge(context.Background(), "owner", w.ID); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("merge with uncommitted work: err=%v, want conflict", err)
+	}
+	git(t, w.Path, "add", "pendente.txt")
+	git(t, w.Path, "commit", "-q", "-m", "pendente")
+	merged, err := f.svc.Merge(context.Background(), "owner", w.ID)
+	if err != nil || merged.State != core.WorktreeDiscarded {
+		t.Fatalf("merge: %+v err=%v", merged, err)
+	}
+	if _, err := os.Stat(w.Path); !os.IsNotExist(err) {
+		t.Fatalf("checkout still on disk after merge: %v", err)
+	}
+	if out := git(t, f.repo, "worktree", "list", "--porcelain"); strings.Contains(out, w.Branch) {
+		t.Fatalf("git still registers the worktree:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(f.repo, "pendente.txt")); err != nil {
+		t.Fatalf("merged file missing: %v", err)
+	}
+}
+
+// Arquivo ignorado não é apagado sem a pessoa saber: o merge vale e o worktree segue ativo.
+func TestMergeKeepsTheWorktreeWhenIgnoredFilesRemain(t *testing.T) {
+	f := newADEFixture(t)
+	w := f.worktree(t, "tarefa")
+	commitFile(t, w.Path, ".gitignore", "local.env\n")
+	local := filepath.Join(w.Path, "local.env")
+	if err := os.WriteFile(local, []byte("valor\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	merged, err := f.svc.Merge(context.Background(), "owner", w.ID)
+	if err != nil || merged.State != core.WorktreeActive {
+		t.Fatalf("merge: %+v err=%v", merged, err)
+	}
+	if _, err := os.Stat(local); err != nil {
+		t.Fatalf("ignored file was deleted: %v", err)
+	}
+	if err := os.Remove(local); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Discard(context.Background(), "owner", w.ID, true); err != nil {
+		t.Fatalf("discard after merge: %v", err)
+	}
+}
+
+type failingInsert struct{ Repository }
+
+func (failingInsert) InsertADEWorktree(context.Context, core.ADEWorktree) error {
+	return errors.New("disk full")
+}
+
+func TestFailedWorktreeRecordLeavesNoGitMetadata(t *testing.T) {
+	f := newADEFixture(t)
+	f.svc.cfg.Repo = failingInsert{f.st}
+	if _, err := f.svc.CreateWorktree(context.Background(), "owner", f.p.ID, "", "tarefa", ""); err == nil {
+		t.Fatal("expected the insert failure")
+	}
+	if out := git(t, f.repo, "worktree", "list", "--porcelain"); strings.Count(out, "worktree ") != 1 {
+		t.Fatalf("orphan worktree metadata:\n%s", out)
+	}
+	if out := git(t, f.repo, "branch", "--list", "calango/*"); out != "" {
+		t.Fatalf("orphan branch: %s", out)
+	}
+	f.svc.cfg.Repo = f.st
+	f.worktree(t, "tarefa") // the same name works again
+}
+
+func TestDiscardClosesAWorktreeWhoseCheckoutIsGone(t *testing.T) {
+	f := newADEFixture(t)
+	w := f.worktree(t, "tarefa")
+	if err := os.RemoveAll(w.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Discard(context.Background(), "owner", w.ID, true); err != nil {
+		t.Fatalf("discard: %v", err)
+	}
+	if f.state(t, w.ID) != core.WorktreeDiscarded {
+		t.Fatal("worktree still active")
+	}
+	if out := git(t, f.repo, "worktree", "list", "--porcelain"); strings.Contains(out, w.Branch) {
+		t.Fatalf("git still registers the worktree:\n%s", out)
+	}
+}
+
+// Ter um projeto não dá acesso ao worktree de outro titular pelo caminho em disco.
+func TestResolveTaskDirRefusesAnotherOwnersWorktreePath(t *testing.T) {
+	f := newADEFixture(t)
+	ctx := context.Background()
+	w := f.worktree(t, "tarefa")
+	own := filepath.Join(filepath.Dir(f.repo), "outro")
+	git(t, filepath.Dir(f.repo), "clone", "-q", f.repo, own)
+	if _, err := f.svc.CreateProject(ctx, "other", "Outro", own, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.svc.ResolveTaskDir(ctx, "other", w.Path); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("foreign worktree path resolved to %q err=%v", got, err)
+	}
+	if _, err := f.svc.ResolveTaskDir(ctx, "owner", w.Path); err != nil {
+		t.Fatalf("own worktree path: %v", err)
+	}
+	if err := f.svc.Discard(ctx, "owner", w.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ResolveTaskDir(ctx, "owner", w.ID); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("discarded worktree still resolves: err=%v", err)
+	}
+}
