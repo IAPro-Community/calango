@@ -368,6 +368,27 @@ func main() {
 	// Kills every terminal process tree before the store closes (defers run in reverse).
 	defer func() { _ = terminal.Close() }()
 	skillLib := newSkillLibrary(cfg, database)
+	skillBook, err := skills.NewProposalService(skills.ProposalConfig{
+		Repo: database, Now: time.Now, NewID: core.NewID,
+		Audit: func(ctx context.Context, action, subject string, facts map[string]any) error {
+			id, err := core.NewID(time.Now())
+			if err != nil {
+				return err
+			}
+			return database.AppendAudit(ctx, core.AuditEvent{
+				ID: id, At: time.Now(), ActorKind: "owner", ActorID: localOwnerID,
+				Action: action, Subject: subject, Facts: facts,
+			})
+		},
+	})
+	if err != nil {
+		log.Fatalf("skills book: %v", err)
+	}
+	if n, err := skillBook.ExpireProposals(ctx); err != nil {
+		log.Printf("skills: expire proposals: %v", err)
+	} else if n > 0 {
+		log.Printf("skills: expired %d stale proposals", n)
+	}
 
 	// Web sessions do not survive a restart, so their paired devices are revoked now.
 	if n, err := devicesSvc.RevokePlatform(ctx, localOwnerID, localOwnerID, "web"); err != nil {
@@ -392,6 +413,7 @@ func main() {
 		Tasks:          tasksSvc,
 		Maestro:        maestroManager,
 		Skills:         skillLib,
+		SkillsBook:     skillBook,
 		Tools:          toolsSvc,
 		Terminal:       terminal,
 		License:        licenseMgr,
