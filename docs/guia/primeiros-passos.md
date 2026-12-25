@@ -11,6 +11,7 @@ O Calango ainda não tem versão publicada. Para usar, você compila a partir do
 - Go 1.26 ou mais novo (o build compila o processo `calango`).
 - Um modelo para conversar, de um destes jeitos:
   - **Codex:** o [Codex CLI](https://github.com/openai/codex) instalado e com login feito (`codex login`);
+  - **Claude Code:** o Claude Code CLI instalado e com login feito;
   - **Anthropic:** uma chave da API Anthropic.
 - Um cofre do sistema operacional desbloqueado (chaveiro do GNOME/KDE no Linux, Keychain no macOS, Gerenciador de Credenciais no Windows). É lá que fica a chave do cofre do Calango.
 
@@ -39,7 +40,9 @@ Se o app não abrir e o terminal mostrar `OS keyring unavailable`, desbloqueie o
 Na primeira abertura aparece **Configure seu primeiro agente**. Clique em **Conectar um modelo** e escolha o tipo de conta:
 
 - **Codex:** a primeira conta reutiliza o login local do Codex CLI. No terminal do mesmo usuário do sistema que abre o Calango, rode `codex login status` para conferir o login sem enviar mensagem a um modelo. Se não estiver conectado, rode `codex login`. Se o Calango não encontrar o executável ao abrir pelo menu, confira se o Codex está no `PATH` da sessão gráfica, que pode ser diferente do terminal. Depois de ajustar o `PATH`, reabra o Calango. Para uma segunda conta, siga o comando mostrado no app (`CODEX_HOME=... codex login`), que usa uma pasta própria.
-- **Anthropic:** cole a **Chave da API Anthropic**. Ela vai para o cofre e nunca volta para a tela. O login ou a assinatura do Claude Code não substitui a chave da API nessa integração.
+- **Anthropic:** cole a **Chave da API Anthropic**. Ela vai para o cofre e nunca volta para a tela. O login do Claude Code não substitui a chave nesse tipo de conta; para usá-lo, escolha **Claude Code**.
+
+- **Claude Code:** a primeira conta usa o login local do CLI. Uma segunda conta ganha uma pasta própria; siga o comando de login mostrado no app. O Calango desliga as ferramentas nativas do CLI: o agente só responde texto e usa os conectores que você liberou. Se o CLI anunciar outra ferramenta, a execução é encerrada. Conversas com conta real ainda não foram homologadas (#53).
 
 As contas são gerenciadas na tela **Agentes**.
 
@@ -52,7 +55,13 @@ As contas são gerenciadas na tela **Agentes**.
 2. Em **Conversas**, abra uma conversa com o agente e mande a primeira mensagem. Você pode parar uma resposta no meio.
 3. Quando uma ferramenta de escrita exposta pelo gateway MCP exigir autorização, a execução fica em **Aguardando sua aprovação** e o pedido aparece em **Aprovações**. Comandos nativos do CLI não passam necessariamente por esse gateway: não considere essa proteção uma garantia de aprovação de toda ação externa. Use somente ambientes e ferramentas autorizados; veja [ADR 0021](../../DEV/ADR/0021-fronteira-execucao-harness.md).
 
+Em **Agentes**, você também pode descrever o agente em texto e clicar em **Gerar rascunho**. O rascunho é montado neste computador, sem chamar um modelo, e só preenche o formulário: revise e salve. Ferramentas e permissões nunca saem da descrição, e um limite de tokens duvidoso fica em branco.
+
+Em **Conversas**, busque por título ou agente, fixe e arquive. Arquivar não cancela a execução nem apaga o histórico.
+
 ### Outras telas
+
+- **Projetos:** autorize a pasta de um repositório Git e crie um worktree por tarefa. Dá para ver as alterações, editar arquivos, abrir no terminal, integrar na branch padrão ou descartar. O Calango recusa integrar ou descartar quando há trabalho não salvo em commit ou quando o repositório mudou no meio da operação. Salvar no editor grava no disco; o commit é seu.
 
 - **Rotinas:** pedidos que o agente roda sozinho, por agenda cron (por exemplo `0 8 * * 1-5`) ou por intervalo (`1h`). Na tela do app dá para criar, pausar e retomar. Rodar uma vez na hora não tem botão no desktop: use `POST /v1/routines/{id}/run` ou o botão **Executar agora** do [Piloto Web](piloto-web.md). A execução entra na fila e começa no próximo ciclo do agendador, em até 30 segundos.
 - **Uso e custos:** tokens e custo agrupados por agente, rotina ou modelo. Quando o preço do modelo não é conhecido, a linha aparece como custo desconhecido.
@@ -69,10 +78,11 @@ O Calango já roda conectores MCP e aplica regras de autorização às ferrament
 ## Fases futuras
 
 - Instalador Windows assinado, macOS notarizado e homologação de distribuição. Há instalador Windows interno não assinado e pacotes Linux integrados; não representam uma release pública. A validação dos pacotes em Pop!_OS segue pendente.
-- Cadastro de conectores pelo app, catálogo com OAuth (v0.7.0) e assistente de criação de agentes por linguagem natural (v0.7.0).
-- Mais providers: Claude Code CLI, OpenCode e outros (v1.0.0).
+- Cadastro de conectores pelo app, catálogo com OAuth (v0.7.0).
+- Mais providers: OpenCode e outros (v1.0.0).
 
 ## Veja também
 
+- [Linha de comando](linha-de-comando.md): agentes, mensagens e execuções por script.
 - [Privacidade](privacidade.md): onde ficam os dados.
 - [`DEV/BACKUP_RESTORE.md`](../../DEV/BACKUP_RESTORE.md): backup antes de atualizar.
