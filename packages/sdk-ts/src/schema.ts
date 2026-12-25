@@ -728,7 +728,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List conversations */
+        /**
+         * List conversations with organization state
+         * @description Returns the owner's conversations with pinned/archived flags, the agent partner, unread agent message count and last_read_at. q filters by title or agent name (case-insensitive substring); archived conversations are included.
+         */
         get: operations["listConversations"];
         put?: never;
         /** Create a direct message with an agent */
@@ -737,6 +740,28 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Pin, archive or mark a conversation read
+         * @description Updates the owner's organization state. Nil fields keep their value. Archiving never cancels a run nor deletes history. read=true sets last_read_at to now, clearing the unread counter.
+         */
+        patch: operations["organizeConversation"];
         trace?: never;
     };
     "/v1/conversations/{id}/messages": {
@@ -1623,6 +1648,18 @@ export interface components {
             title: string;
             /** Format: date-time */
             created_at: string;
+            agent_id?: string;
+            agent_name?: string;
+            pinned?: boolean;
+            archived?: boolean;
+            unread?: number;
+            /** Format: date-time */
+            last_read_at?: string;
+        };
+        ConversationOrganization: {
+            pinned?: boolean;
+            archived?: boolean;
+            read?: boolean;
         };
         Message: {
             id: string;
@@ -3110,7 +3147,9 @@ export interface operations {
     };
     listConversations: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3153,6 +3192,34 @@ export interface operations {
                     "application/json": components["schemas"]["Conversation"];
                 };
             };
+        };
+    };
+    organizeConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationOrganization"];
+            };
+        };
+        responses: {
+            /** @description Updated conversation view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     listMessages: {
