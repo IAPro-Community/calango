@@ -84,8 +84,7 @@ type ReviewInput struct {
 	Description *string
 	BodyMD      *string
 	Action      string // approve, reject, deactivate
-	// Version is the version the person saw. It is required to approve, and any review
-	// that names an older version is refused, so nobody approves text they did not read.
+	// Version is the positive version the caller saw before editing or reviewing.
 	Version int
 }
 
@@ -167,10 +166,10 @@ func (s *ProposalService) Review(ctx context.Context, ownerID, id string, in Rev
 	if err != nil {
 		return core.Skill{}, err
 	}
-	if in.Action == "approve" && in.Version == 0 {
-		return core.Skill{}, fmt.Errorf("%w: approving requires the version that was reviewed", core.ErrInvalidInput)
+	if in.Version < 1 {
+		return core.Skill{}, fmt.Errorf("%w: a positive version is required", core.ErrInvalidInput)
 	}
-	if in.Version != 0 && in.Version != sk.Version {
+	if in.Version != sk.Version {
 		return core.Skill{}, fmt.Errorf("%w: the skill changed since version %d was read", core.ErrConflict, in.Version)
 	}
 	now := s.now().UTC()
