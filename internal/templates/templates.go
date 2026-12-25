@@ -8,11 +8,14 @@ package templates
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -292,10 +295,13 @@ func checkSafeText(field, text string) error {
 
 // Plan is the preview of an import: what would be created, skipped or collided.
 type Plan struct {
-	ManifestID string     `json:"manifest_id,omitempty"`
-	Agents     []PlanItem `json:"agents"`
-	Routines   []PlanItem `json:"routines"`
-	Skills     []PlanItem `json:"skills"`
+	ManifestID string `json:"manifest_id,omitempty"`
+	// Digest identifies the manifest, this plan and the provider accounts it binds. An
+	// import must carry it, so it writes only what the person saw.
+	Digest   string     `json:"digest"`
+	Agents   []PlanItem `json:"agents"`
+	Routines []PlanItem `json:"routines"`
+	Skills   []PlanItem `json:"skills"`
 }
 
 // PlanItem describes one item of an import plan.
@@ -392,7 +398,7 @@ func (s *Service) Export(ctx context.Context, ownerID, agentID string) (Manifest
 	// addSkill adds the skill once per scope and content and returns its key. A name
 	// already taken by another content gets a numbered ref, so no body is dropped.
 	addSkill := func(sk core.Skill) string {
-		identity := string(sk.Scope) + sk.ContentHash
+		identity := string(sk.Scope) + sk.ContentHash + sk.Description
 		if key, ok := shared[identity]; ok {
 			return key
 		}
@@ -507,9 +513,13 @@ func (s *Service) resolve(ctx context.Context, ownerID string, m Manifest, ex ex
 			sk.Scope, sk.AgentID = core.SkillScopeAgent, agent.ID
 			item.Detail = "inactive, for agent " + agent.Name
 		}
-		for _, es := range ex.skills {
+		for _, es := range append(slices.Clone(ex.skills), newSkills...) {
 			if es.ContentHash == sk.ContentHash && (es.Scope == core.SkillScopeAccount || agent != nil && es.AgentID == agent.ID) {
-				plan.Skills = append(plan.Skills, PlanItem{Name: item.Name, Action: "skip", Detail: "identical content exists"})
+				detail := "identical content exists"
+				if es.Description != sk.Description {
+					detail += "; its current description is kept"
+				}
+				plan.Skills = append(plan.Skills, PlanItem{Name: item.Name, Action: "skip", Detail: detail})
 				return nil
 			}
 		}
@@ -566,7 +576,7 @@ func (s *Service) resolve(ctx context.Context, ownerID string, m Manifest, ex ex
 				continue
 			}
 			if !sameAgentConfig(ea, a) && !sameAgentConfig(ea, asWritten) {
-				return nil, nil, nil, Plan{}, fmt.Errorf("%w: agent %q already exists with different configuration", core.ErrConflict, a.Name)
+				return nil, nil, nil, Plan{}, fmt.Errorf("%w: agent %q already exists with a different configuration or provider account", core.ErrConflict, a.Name)
 			}
 			create = false
 			a.ID = ea.ID
@@ -641,7 +651,27 @@ func (s *Service) resolve(ctx context.Context, ownerID string, m Manifest, ex ex
 			return nil, nil, nil, Plan{}, err
 		}
 	}
+	if plan.Digest, err = planDigest(ownerID, m, plan, tAgents); err != nil {
+		return nil, nil, nil, Plan{}, err
+	}
 	return tAgents, routines, newSkills, plan, nil
+}
+
+// planDigest covers everything the person confirms: the manifest, what would be written
+// and the provider account bound to each model.
+func planDigest(ownerID string, m Manifest, plan Plan, agents []core.TemplateAgent) (string, error) {
+	accounts := make([][]string, len(agents))
+	for i, ta := range agents {
+		for _, p := range ta.Agent.Providers {
+			accounts[i] = append(accounts[i], p.AccountID)
+		}
+	}
+	raw, err := json.Marshal([]any{ownerID, m, plan, accounts})
+	if err != nil {
+		return "", fmt.Errorf("template plan digest: %w", err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 func sameAgentConfig(ex, a core.Agent) bool {
@@ -653,7 +683,7 @@ func sameAgentConfig(ex, a core.Agent) bool {
 		return false
 	}
 	for i := range ex.Providers {
-		if ex.Providers[i].Kind != a.Providers[i].Kind || ex.Providers[i].Model != a.Providers[i].Model {
+		if ex.Providers[i].AccountID != a.Providers[i].AccountID || ex.Providers[i].Kind != a.Providers[i].Kind || ex.Providers[i].Model != a.Providers[i].Model {
 			return false
 		}
 	}
@@ -673,7 +703,12 @@ func (s *Service) Preview(ctx context.Context, ownerID string, m Manifest) (Plan
 // Import validates and writes the manifest in one transaction. Everything
 // arrives paused/inactive; nothing starts executing. Importing an already
 // present identical agent is idempotent (skipped); a different one conflicts.
-func (s *Service) Import(ctx context.Context, ownerID string, m Manifest) (Result, error) {
+// confirmed is the digest of the preview the person confirmed; if the plan or the
+// provider accounts changed since then, nothing is written.
+func (s *Service) Import(ctx context.Context, ownerID string, m Manifest, confirmed string) (Result, error) {
+	if confirmed == "" {
+		return Result{}, fmt.Errorf("%w: import requires the digest of a preview", core.ErrInvalidInput)
+	}
 	ex, err := s.load(ctx, ownerID)
 	if err != nil {
 		return Result{}, err
@@ -681,6 +716,9 @@ func (s *Service) Import(ctx context.Context, ownerID string, m Manifest) (Resul
 	tAgents, routines, newSkills, plan, err := s.resolve(ctx, ownerID, m, ex)
 	if err != nil {
 		return Result{}, err
+	}
+	if plan.Digest != confirmed {
+		return Result{}, fmt.Errorf("%w: the import plan changed since the preview; preview it again", core.ErrConflict)
 	}
 	result := Result{ManifestID: m.ID}
 	for _, ta := range tAgents {

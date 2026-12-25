@@ -62,6 +62,15 @@ func (f *fixture) seedAccount(owner, kind string) string {
 	return id
 }
 
+// confirm imports what a preview taken right now shows.
+func (f *fixture) confirm(owner string, m templates.Manifest) (templates.Result, error) {
+	plan, err := f.svc.Preview(context.Background(), owner, m)
+	if err != nil {
+		return templates.Result{}, err
+	}
+	return f.svc.Import(context.Background(), owner, m, plan.Digest)
+}
+
 func validManifest() templates.Manifest {
 	return templates.Manifest{
 		SchemaVersion: 1,
@@ -104,7 +113,7 @@ func TestImportCreatesPausedRoutineAndInactiveSkillAndIsIdempotent(t *testing.T)
 		t.Fatalf("preview wrote agents: %v", list)
 	}
 
-	res, err := f.svc.Import(ctx, "owner-b", validManifest())
+	res, err := f.confirm("owner-b", validManifest())
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
@@ -132,7 +141,7 @@ func TestImportCreatesPausedRoutineAndInactiveSkillAndIsIdempotent(t *testing.T)
 	}
 
 	// Importing the identical manifest again is idempotent: nothing new is written.
-	again, err := f.svc.Import(ctx, "owner-b", validManifest())
+	again, err := f.confirm("owner-b", validManifest())
 	if err != nil {
 		t.Fatalf("second import: %v", err)
 	}
@@ -197,7 +206,7 @@ func TestExportRoundTripOmitsPrivateFields(t *testing.T) {
 		t.Fatalf("routines = %+v", m.Agents[0].Routines)
 	}
 	// Round-trip into another owner creates the same configuration.
-	res, err := f.svc.Import(ctx, "owner-b", m)
+	res, err := f.confirm("owner-b", m)
 	if err != nil {
 		t.Fatalf("import round-trip: %v", err)
 	}
@@ -281,7 +290,7 @@ func TestConflictRollsBackTheWholeImport(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create existing agent: %v", err)
 	}
-	if _, err := f.svc.Import(ctx, "owner-a", validManifest()); !errors.Is(err, core.ErrConflict) {
+	if _, err := f.confirm("owner-a", validManifest()); !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("import conflict: err=%v", err)
 	}
 	// Nothing from the manifest may have been written: no skill, no extra routine.
@@ -341,7 +350,7 @@ func TestRoundTripKeepsHomonymousSkillsWithTheirAgents(t *testing.T) {
 		t.Fatalf("exported manifest invalid: %v", err)
 	}
 	for round := range 2 {
-		if _, err := f.svc.Import(ctx, "owner-b", m); err != nil {
+		if _, err := f.confirm("owner-b", m); err != nil {
 			t.Fatalf("import %d: %v", round, err)
 		}
 		names := map[string]string{"": ""}
@@ -389,7 +398,7 @@ func TestImportNeverGrantsTrustedApproval(t *testing.T) {
 		t.Fatalf("preview does not declare the downgrade: %+v", plan.Agents[0])
 	}
 	for round := range 2 {
-		if _, err := f.svc.Import(ctx, "owner-b", m); err != nil {
+		if _, err := f.confirm("owner-b", m); err != nil {
 			t.Fatalf("import %d: %v", round, err)
 		}
 	}
@@ -411,5 +420,82 @@ func TestPreviewDeclaresTheAccountChosenAmongSeveral(t *testing.T) {
 	}
 	if d := plan.Agents[0].Detail; !strings.Contains(d, "1 of 2 codex accounts") {
 		t.Fatalf("preview hides the account choice: %q", d)
+	}
+}
+
+// A conta escolhida faz parte do que a pessoa confirmou: se ela mudar entre a prévia e a
+// importação, nada é gravado.
+func TestImportIsBoundToThePreviewedAccounts(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	older := core.ProviderAccount{ID: mustID(t, f.now), OwnerID: "owner-b", Kind: "codex", Label: "antiga", CreatedAt: f.now.Add(-time.Hour), UpdatedAt: f.now}
+	plan, err := f.svc.Preview(ctx, "owner-b", validManifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.DeleteProviderAccount(ctx, "owner-b", f.account["owner-b"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.InsertProviderAccount(ctx, older); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Import(ctx, "owner-b", validManifest(), plan.Digest); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("import with another account: err=%v, want conflict", err)
+	}
+	if _, err := f.svc.Import(ctx, "owner-b", validManifest(), ""); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("import without a preview: err=%v, want invalid input", err)
+	}
+	changed := validManifest()
+	changed.Agents[0].Instructions = "Outro texto que ninguém revisou."
+	if plan, err = f.svc.Preview(ctx, "owner-b", validManifest()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Import(ctx, "owner-b", changed, plan.Digest); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("import of another manifest: err=%v, want conflict", err)
+	}
+	if list, err := f.st.ListAgents(ctx, "owner-b"); err != nil || len(list) != 0 {
+		t.Fatalf("refused import wrote agents: %+v err=%v", list, err)
+	}
+}
+
+func TestAgentOnAnotherAccountIsNotIdentical(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if _, err := f.confirm("owner-b", validManifest()); err != nil {
+		t.Fatal(err)
+	}
+	list, err := f.st.ListAgents(ctx, "owner-b")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("agents = %+v err=%v", list, err)
+	}
+	other := core.ProviderAccount{ID: mustID(t, f.now), OwnerID: "owner-b", Kind: "codex", Label: "trabalho", CreatedAt: f.now.Add(time.Hour), UpdatedAt: f.now}
+	if err := f.st.InsertProviderAccount(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	moved := list[0]
+	moved.Providers[0].AccountID = other.ID
+	agSvc, err := agents.NewService(f.st, func() time.Time { return f.now }, core.NewID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agSvc.Replace(ctx, "owner-b", moved.ID, moved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Preview(ctx, "owner-b", validManifest()); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("agent on another account: err=%v, want conflict", err)
+	}
+}
+
+// Descrição não entra no hash de conteúdo: a diferença é avisada, não some em silêncio.
+func TestSkillDescriptionIsNotLostSilently(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.skill("owner-b", "", "Revisar PR", "Rode os testes antes de revisar o diff.")
+	plan, err := f.svc.Preview(ctx, "owner-b", validManifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := plan.Skills[0]; it.Action != "skip" || !strings.Contains(it.Detail, "description is kept") {
+		t.Fatalf("preview hides the description difference: %+v", it)
 	}
 }

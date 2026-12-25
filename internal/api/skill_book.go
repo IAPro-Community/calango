@@ -21,6 +21,7 @@ type skillPatchBody struct {
 	Description *string `json:"description"`
 	BodyMD      *string `json:"body_md"`
 	Action      string  `json:"action"`
+	Version     int     `json:"version"`
 }
 
 type skillResponse struct {
@@ -122,7 +123,7 @@ func (h *handler) reviewSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sk, err := h.skillsBook.Review(r.Context(), h.ownerID, r.PathValue("id"), skills.ReviewInput{
-		Name: body.Name, Description: body.Description, BodyMD: body.BodyMD, Action: body.Action,
+		Name: body.Name, Description: body.Description, BodyMD: body.BodyMD, Action: body.Action, Version: body.Version,
 	})
 	if err != nil {
 		writeServiceError(w, err)

@@ -1059,7 +1059,7 @@ export interface paths {
         head?: never;
         /**
          * Edit or review a skill
-         * @description Edits bump the version and re-run the safety checks. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
+         * @description Every change of text or status bumps the version, and edits re-run the safety checks. approve requires the version that was reviewed; a review based on an older version answers 409 and changes nothing. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
          */
         patch: operations["reviewSkill"];
         trace?: never;
@@ -1115,7 +1115,7 @@ export interface paths {
         put?: never;
         /**
          * Import a template (requires confirm=true)
-         * @description Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts.
+         * @description Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true and the digest of the preview: if the plan or the chosen provider accounts changed since then, answers 409 and writes nothing. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts.
          */
         post: operations["importTemplate"];
         delete?: never;
@@ -1846,6 +1846,8 @@ export interface components {
             body_md?: string;
             /** @enum {string} */
             action?: "approve" | "reject" | "deactivate";
+            /** @description Version the person reviewed. Required to approve; an older version answers 409. */
+            version?: number;
         };
         AgentDraft: {
             name: string;
@@ -1917,6 +1919,8 @@ export interface components {
             detail?: string;
         };
         TemplatePlan: {
+            /** @description Identifies the manifest, this plan and the provider accounts it binds. Send it as plan to import. */
+            digest: string;
             manifest_id?: string;
             agents: components["schemas"]["TemplatePlanItem"][];
             routines: components["schemas"]["TemplatePlanItem"][];
@@ -3849,6 +3853,8 @@ export interface operations {
             query: {
                 /** @description Must be true or 1 to write; any other value is refused with 400. */
                 confirm: string;
+                /** @description The digest returned by the preview the person confirmed. */
+                plan: string;
             };
             header?: never;
             path?: never;

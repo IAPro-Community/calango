@@ -62,7 +62,7 @@ func (h *handler) importTemplate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := h.templates.Import(r.Context(), h.ownerID, m)
+	result, err := h.templates.Import(r.Context(), h.ownerID, m, r.URL.Query().Get("plan"))
 	if err != nil {
 		writeServiceError(w, err)
 		return

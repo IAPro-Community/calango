@@ -92,20 +92,28 @@ func (s *Store) FindSkillByHash(ctx context.Context, ownerID, contentHash string
 	return sk, nil
 }
 
-// UpdateSkill replaces the mutable fields of a skill owned by ownerID.
-func (s *Store) UpdateSkill(ctx context.Context, sk core.Skill) error {
+// UpdateSkill replaces the mutable fields of a skill if it is still at fromVersion and in
+// the store; otherwise it changes nothing and returns ErrConflict.
+func (s *Store) UpdateSkill(ctx context.Context, sk core.Skill, fromVersion int) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE skills SET
 		name = ?, description = ?, body_md = ?, scope = ?, agent_id = ?, status = ?, version = ?,
 		content_hash = ?, approved_at = ?, expires_at = ?, updated_at = ?
-		WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`,
+		WHERE id = ? AND owner_id = ? AND version = ? AND deleted_at IS NULL`,
 		sk.Name, sk.Description, sk.BodyMD, string(sk.Scope), nullIfEmpty(sk.AgentID), string(sk.Status), sk.Version,
 		sk.ContentHash, nullableTime(sk.ApprovedAt), nullableTime(sk.ExpiresAt),
 		sk.UpdatedAt.UTC().Format(usageTimeLayout),
-		sk.ID, sk.OwnerID)
+		sk.ID, sk.OwnerID, fromVersion)
 	if err != nil {
 		return fmt.Errorf("update skill %s: %w", sk.ID, err)
 	}
-	return requireOneRow(res, "skill "+sk.ID)
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("update skill %s: %w", sk.ID, err)
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: skill %s changed since version %d", core.ErrConflict, sk.ID, fromVersion)
+	}
+	return nil
 }
 
 // DeleteSkill marks a skill as deleted (logical deletion).
@@ -122,7 +130,7 @@ func (s *Store) DeleteSkill(ctx context.Context, ownerID, id string, at time.Tim
 // ExpireSkills marks proposed skills past their expires_at as expired and returns how many.
 func (s *Store) ExpireSkills(ctx context.Context, now time.Time) (int64, error) {
 	at := now.UTC().Format(usageTimeLayout)
-	res, err := s.db.ExecContext(ctx, `UPDATE skills SET status = 'expired', updated_at = ?
+	res, err := s.db.ExecContext(ctx, `UPDATE skills SET status = 'expired', version = version + 1, updated_at = ?
 		WHERE status = 'proposed' AND expires_at IS NOT NULL AND expires_at <= ? AND deleted_at IS NULL`,
 		at, at)
 	if err != nil {
