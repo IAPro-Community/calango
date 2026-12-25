@@ -253,7 +253,7 @@ function TaskColumn({
                       )
                     }
                   >
-                    {t('taskDone')}
+                    {t('taskFinish')}
                   </Button>
                 )}
                 {task.state !== 'cancelled' && (
@@ -272,7 +272,7 @@ function TaskColumn({
                       )
                     }
                   >
-                    {t('taskCancelled')}
+                    {t('taskCancel')}
                   </Button>
                 )}
                 <Button
@@ -313,7 +313,7 @@ function TaskDetails({ task, runs, history, error, t }: Details & { t: ScreenPro
       {runs === null ? (
         <p className="muted">{t('commonLoading')}</p>
       ) : runs.length === 0 ? (
-        <p className="muted">{t('taskEmpty')}</p>
+        <p className="muted">{t('taskRunsEmpty')}</p>
       ) : (
         <ul className="list">
           {runs.map((run) => (
@@ -328,7 +328,7 @@ function TaskDetails({ task, runs, history, error, t }: Details & { t: ScreenPro
       {history === null ? (
         <p className="muted">{t('commonLoading')}</p>
       ) : history.length === 0 ? (
-        <p className="muted">{t('taskEmpty')}</p>
+        <p className="muted">{t('taskHistoryEmpty')}</p>
       ) : (
         <ul className="list">
           {history.map((entry) => (

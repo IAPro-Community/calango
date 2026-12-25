@@ -6,6 +6,7 @@ const screens = [
   ['conversations', 'navConversations'],
   ['approvals', 'navApprovals'],
   ['routines', 'navRoutines'],
+  ['tasks', 'navTasks'],
   ['agents', 'navAgents'],
   ['skills', 'navSkills'],
   ['usage', 'navUsage'],

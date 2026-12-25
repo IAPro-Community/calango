@@ -55,7 +55,7 @@ describe('TasksScreen', () => {
     });
     render(<TasksScreen client={client} t={t} />);
     const row = (await screen.findByText('Revisar contrato')).closest('li') as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: t('taskDone') }));
+    await user.click(within(row).getByRole('button', { name: t('taskFinish') }));
     expect(client.replaceTask).toHaveBeenCalledWith('task-1', {
       title: 'Revisar contrato',
       description: 'Descrição',
@@ -95,7 +95,7 @@ describe('TasksScreen', () => {
     });
     render(<TasksScreen client={client} t={t} />);
     const row = (await screen.findByText('Revisar contrato')).closest('li') as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: t('taskCancelled') }));
+    await user.click(within(row).getByRole('button', { name: t('taskCancel') }));
     expect(await screen.findByText(t('taskRevisionConflict'))).toBeInTheDocument();
   });
 
@@ -170,7 +170,7 @@ describe('TasksScreen', () => {
     render(<TasksScreen client={client} t={t} />);
     await user.click(await screen.findByText('Revisar contrato'));
     await screen.findByText('task.created');
-    await user.click(screen.getByRole('button', { name: t('taskDone') }));
+    await user.click(screen.getByRole('button', { name: t('taskFinish') }));
     expect(await screen.findByText('task.updated')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: t('taskDelete') }));
     await waitFor(() => expect(screen.queryByText('Revisar contrato')).not.toBeInTheDocument());
@@ -202,7 +202,7 @@ describe('TasksScreen', () => {
     return { client, release: () => release() };
   }
 
-  it.each(['taskDone', 'taskDelete'] as const)(
+  it.each(['taskFinish', 'taskDelete'] as const)(
     'mantém aberta a tarefa escolhida enquanto outra mudança termina (%s)',
     async (action) => {
       const user = userEvent.setup();
@@ -227,7 +227,7 @@ describe('TasksScreen', () => {
     const { client, release } = held();
     render(<TasksScreen client={client} t={t} />);
     const row = (await screen.findByText('Revisar contrato')).closest('li') as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: t('taskDone') }));
+    await user.click(within(row).getByRole('button', { name: t('taskFinish') }));
     await user.click(screen.getByText('Revisar contrato'));
     await screen.findByText('task-1-antes');
     release();
