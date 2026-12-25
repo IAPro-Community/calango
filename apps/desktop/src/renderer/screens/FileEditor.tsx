@@ -51,7 +51,7 @@ export interface FileEditorProps {
   t: Translate;
   dirty: boolean;
   saving: boolean;
-  onSave: () => void;
+  onSave: (snapshot: string) => void;
   onReload: () => void;
   onChange: (value: string) => void;
 }
@@ -89,13 +89,6 @@ export function FileEditor({ path, value, t, dirty, saving, onSave, onReload, on
     };
   }, [path]);
 
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (editor !== null && editor.getValue() !== value) {
-      editor.setValue(value);
-    }
-  }, [value]);
-
   return (
     <div className="flex min-h-0 flex-col gap-2xs">
       <div className="flex items-center justify-between gap-sm">
@@ -107,7 +100,14 @@ export function FileEditor({ path, value, t, dirty, saving, onSave, onReload, on
           <Button variant="ghost" size="sm" onClick={onReload} disabled={saving}>
             {t('fileReload')}
           </Button>
-          <Button size="sm" onClick={onSave} disabled={!dirty || saving}>
+          <Button
+            size="sm"
+            onClick={() => {
+              const editor = editorRef.current;
+              if (editor !== null) onSave(editor.getValue());
+            }}
+            disabled={!dirty || saving}
+          >
             {saving ? t('commonLoading') : t('fileSave')}
           </Button>
         </div>
