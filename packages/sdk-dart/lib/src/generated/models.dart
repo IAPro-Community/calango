@@ -2398,7 +2398,7 @@ final class SkillPatch {
     this.description,
     this.bodyMd,
     this.action,
-    this.version,
+    required this.version,
   });
 
   factory SkillPatch.fromJson(Map<String, Object?> json) {
@@ -2407,7 +2407,7 @@ final class SkillPatch {
       description: json['description'] as String?,
       bodyMd: json['body_md'] as String?,
       action: json['action'] == null ? null : SkillAction.fromJson(json['action'] as String),
-      version: json['version'] as int?,
+      version: json['version'] as int,
     );
   }
 
@@ -2419,8 +2419,8 @@ final class SkillPatch {
 
   final SkillAction? action;
 
-  /// Version the person reviewed. Required to approve; an older version answers 409.
-  final int? version;
+  /// Version originally read by the client. Required for edits and status changes.
+  final int version;
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
@@ -2428,7 +2428,7 @@ final class SkillPatch {
       'description': ?description,
       'body_md': ?bodyMd,
       'action': ?action?.toJson(),
-      'version': ?version,
+      'version': version,
     };
   }
 }
