@@ -42,9 +42,7 @@ type Config struct {
 	Repo  Repository
 	Now   func() time.Time
 	NewID func(time.Time) (string, error)
-	// Root bounds the directories a project may authorize (for example the
-	// daemon workspace or a configured projects root). Empty allows any
-	// absolute directory the owner explicitly submits.
+	// Root bounds the directories a project may authorize. Empty authorizes none.
 	Root string
 	// WorktreesDir holds created worktrees. It must be writable by the daemon.
 	WorktreesDir string
@@ -85,9 +83,9 @@ func gitClient() gitops.Client {
 	}}
 }
 
-// authorizeDir resolves an absolute directory after symlinks and refuses
-// anything outside cfg.Root when a root is configured. It also requires the
-// directory to exist.
+// authorizeDir resolves an absolute directory after symlinks and refuses anything outside
+// cfg.Root. The path is compared with the root before the disk is touched, and again after
+// its symlinks are resolved. It also requires the directory to exist.
 func (s *Service) authorizeDir(path string) (string, error) {
 	if strings.TrimSpace(path) == "" || strings.ContainsRune(path, 0) {
 		return "", fmt.Errorf("%w: directory is required", core.ErrInvalidInput)
@@ -95,24 +93,35 @@ func (s *Service) authorizeDir(path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("%w: directory must be absolute", core.ErrInvalidInput)
 	}
-	real, err := filepath.EvalSymlinks(filepath.Clean(path))
+	if s.cfg.Root == "" {
+		return "", fmt.Errorf("%w: no projects root is configured; set CALANGO_PROJECTS_ROOT", core.ErrInvalidInput)
+	}
+	outside := fmt.Errorf("%w: directory is outside the authorized root", core.ErrInvalidInput)
+	root, err := filepath.EvalSymlinks(s.cfg.Root)
+	if err != nil {
+		return "", fmt.Errorf("ade: configured root: %w", err)
+	}
+	clean := filepath.Clean(path)
+	if !inside(s.cfg.Root, clean) && !inside(root, clean) {
+		return "", outside
+	}
+	real, err := filepath.EvalSymlinks(clean)
 	if err != nil {
 		return "", fmt.Errorf("%w: directory does not exist or cannot be read", core.ErrInvalidInput)
+	}
+	if !inside(root, real) {
+		return "", outside
 	}
 	info, err := os.Stat(real)
 	if err != nil || !info.IsDir() {
 		return "", fmt.Errorf("%w: not a directory", core.ErrInvalidInput)
 	}
-	if s.cfg.Root != "" {
-		root, err := filepath.EvalSymlinks(s.cfg.Root)
-		if err != nil {
-			return "", fmt.Errorf("ade: configured root: %w", err)
-		}
-		if real != root && !strings.HasPrefix(real, root+string(filepath.Separator)) {
-			return "", fmt.Errorf("%w: directory is outside the authorized root", core.ErrInvalidInput)
-		}
-	}
 	return real, nil
+}
+
+// inside reports whether path is root or a descendant of it, by their text only.
+func inside(root, path string) bool {
+	return filepath.Clean(path) == filepath.Clean(root) || within(root, path)
 }
 
 // requireRepo checks that dir is the top level of a Git working tree.
