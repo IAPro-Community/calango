@@ -16,6 +16,10 @@ var ErrUnauthorized = errors.New("unauthorized")
 // PairingCodeTTL is how long a pairing code stays usable after it is issued.
 const PairingCodeTTL = 5 * time.Minute
 
+// PairingMaxFailures is how many consecutive wrong codes, from any origin, revoke every
+// pending pairing code. Same limit as IAPro Nexus v1.0.1 (accessCodeMaxFailures).
+const PairingMaxFailures = 10
+
 // PairingCodeLength is the number of characters in a pairing code.
 const PairingCodeLength = 8
 

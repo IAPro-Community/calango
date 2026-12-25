@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"calango/internal/auth"
@@ -18,6 +19,7 @@ import (
 // Repository is the persistence the service needs. *store.Store implements it.
 type Repository interface {
 	InsertPairingCode(ctx context.Context, digest string, pc core.PairingCode, ev core.AuditEvent) error
+	RevokePendingPairingCodes(ctx context.Context, ev core.AuditEvent) (int64, error)
 	PairDevice(ctx context.Context, digest string, at time.Time, d core.Device, ev core.AuditEvent) (core.Device, error)
 	DeviceByDigest(ctx context.Context, digest string) (core.Device, error)
 	TouchDevice(ctx context.Context, id string, at time.Time) error
@@ -30,6 +32,10 @@ type Service struct {
 	repo  Repository
 	now   func() time.Time
 	newID func(time.Time) (string, error)
+
+	// pairMu serializes redemption, so parallel guesses cannot pass the failure limit.
+	pairMu       sync.Mutex
+	pairFailures int
 }
 
 // NewService builds the service. now and newID are injected so time and ids are testable.
@@ -81,6 +87,11 @@ type Paired struct {
 
 // Pair exchanges a pairing code for a device token. Input is checked before the code
 // is consumed, so a mistyped name or platform does not burn the code.
+//
+// core.PairingMaxFailures consecutive wrong codes, from any origin, revoke every pending
+// code: the per-origin limit alone does not stop guesses spread over many addresses. The
+// person issues a new code on the node. The rule comes from IAPro Nexus v1.0.1
+// (AuthManager.ExchangeAccessCode); see ADR 0029.
 func (s *Service) Pair(ctx context.Context, code, name, platform string) (Paired, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > core.MaxDeviceNameLength {
@@ -114,11 +125,39 @@ func (s *Service) Pair(ctx context.Context, code, name, platform string) (Paired
 		TokenDigest: auth.Digest(token),
 		CreatedAt:   at,
 	}
+	s.pairMu.Lock()
+	defer s.pairMu.Unlock()
 	stored, err := s.repo.PairDevice(ctx, auth.Digest(normalized), at, d, ev)
+	if errors.Is(err, core.ErrUnauthorized) {
+		if guardErr := s.countWrongCode(ctx, at); guardErr != nil {
+			return Paired{}, guardErr
+		}
+	}
 	if err != nil {
 		return Paired{}, fmt.Errorf("pair device: %w", err)
 	}
+	s.pairFailures = 0
 	return Paired{DeviceID: stored.ID, Token: token, Scope: stored.Scope}, nil
+}
+
+// countWrongCode records a wrong code and revokes the pending ones at the limit. The caller
+// holds pairMu. The count restarts only after the revocation is stored, so a failed write
+// is tried again on the next wrong code.
+func (s *Service) countWrongCode(ctx context.Context, at time.Time) error {
+	s.pairFailures++
+	if s.pairFailures < core.PairingMaxFailures {
+		return nil
+	}
+	ev, err := s.audit(at, "", "pairing_code.revoked", "pairing_code", map[string]any{"reason": "too_many_failures"})
+	if err != nil {
+		return err
+	}
+	ev.ActorKind = "system"
+	if _, err := s.repo.RevokePendingPairingCodes(ctx, ev); err != nil {
+		return fmt.Errorf("pair device: %w", err)
+	}
+	s.pairFailures = 0
+	return nil
 }
 
 // Authenticate returns the active device that owns token and records the access. An

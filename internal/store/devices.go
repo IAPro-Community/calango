@@ -39,6 +39,36 @@ func (s *Store) InsertPairingCode(ctx context.Context, digest string, pc core.Pa
 	return nil
 }
 
+// RevokePendingPairingCodes removes every unused pairing code and audits it. It returns how
+// many codes were still valid at ev.At; when there were none, nothing is audited.
+func (s *Store) RevokePendingPairingCodes(ctx context.Context, ev core.AuditEvent) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin pairing code revocation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `DELETE FROM pairing_codes WHERE used_at IS NULL AND expires_at > ?`,
+		ev.At.UTC().Format(usageTimeLayout))
+	if err != nil {
+		return 0, fmt.Errorf("revoke pending pairing codes: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("revoke pending pairing codes: %w", err)
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	if err := insertAudit(ctx, tx, ev); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit pairing code revocation: %w", err)
+	}
+	return n, nil
+}
+
 // PairDevice consumes a pairing code and inserts the device in one transaction. The
 // code must be unused and unexpired at `at`. The update is conditional, so two
 // concurrent attempts with the same code cannot both succeed. OwnerID and Scope come
