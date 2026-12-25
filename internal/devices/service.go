@@ -33,7 +33,8 @@ type Service struct {
 	now   func() time.Time
 	newID func(time.Time) (string, error)
 
-	// pairMu serializes redemption, so parallel guesses cannot pass the failure limit.
+	// pairMu serializes issuing and redeeming codes, so parallel guesses cannot pass the
+	// failure limit. pairFailures lives in memory: a restart of the daemon clears it.
 	pairMu       sync.Mutex
 	pairFailures int
 }
@@ -66,7 +67,13 @@ func (s *Service) CreatePairingCode(ctx context.Context, ownerID, actorID string
 	if err != nil {
 		return IssuedCode{}, err
 	}
+	// A revocation still owed must not take the code issued now with it.
+	s.pairMu.Lock()
+	defer s.pairMu.Unlock()
 	at := s.now()
+	if err := s.settleRevocation(ctx, at); err != nil {
+		return IssuedCode{}, err
+	}
 	pc := core.PairingCode{OwnerID: ownerID, Scope: scope, ExpiresAt: at.Add(core.PairingCodeTTL)}
 	ev, err := s.audit(at, actorID, "pairing_code.created", "pairing_code", map[string]any{"scope": string(scope)})
 	if err != nil {
@@ -109,7 +116,13 @@ func (s *Service) Pair(ctx context.Context, code, name, platform string) (Paired
 	if err != nil {
 		return Paired{}, err
 	}
+	s.pairMu.Lock()
+	defer s.pairMu.Unlock()
+	// Read under the lock: a code that expires while this call waits must not be accepted.
 	at := s.now()
+	if err := s.settleRevocation(ctx, at); err != nil {
+		return Paired{}, err
+	}
 	id, err := s.newID(at)
 	if err != nil {
 		return Paired{}, fmt.Errorf("devices: device id: %w", err)
@@ -125,11 +138,10 @@ func (s *Service) Pair(ctx context.Context, code, name, platform string) (Paired
 		TokenDigest: auth.Digest(token),
 		CreatedAt:   at,
 	}
-	s.pairMu.Lock()
-	defer s.pairMu.Unlock()
 	stored, err := s.repo.PairDevice(ctx, auth.Digest(normalized), at, d, ev)
 	if errors.Is(err, core.ErrUnauthorized) {
-		if guardErr := s.countWrongCode(ctx, at); guardErr != nil {
+		s.pairFailures++
+		if guardErr := s.settleRevocation(ctx, at); guardErr != nil {
 			return Paired{}, guardErr
 		}
 	}
@@ -140,11 +152,11 @@ func (s *Service) Pair(ctx context.Context, code, name, platform string) (Paired
 	return Paired{DeviceID: stored.ID, Token: token, Scope: stored.Scope}, nil
 }
 
-// countWrongCode records a wrong code and revokes the pending ones at the limit. The caller
-// holds pairMu. The count restarts only after the revocation is stored, so a failed write
-// is tried again on the next wrong code.
-func (s *Service) countWrongCode(ctx context.Context, at time.Time) error {
-	s.pairFailures++
+// settleRevocation revokes the pending codes once the failure limit is reached. The caller
+// holds pairMu. The count restarts only after the revocation and its audit event are stored
+// together; until then no code is issued or redeemed, so a failed write cannot keep a
+// pending code alive.
+func (s *Service) settleRevocation(ctx context.Context, at time.Time) error {
 	if s.pairFailures < core.PairingMaxFailures {
 		return nil
 	}
@@ -154,7 +166,7 @@ func (s *Service) countWrongCode(ctx context.Context, at time.Time) error {
 	}
 	ev.ActorKind = "system"
 	if _, err := s.repo.RevokePendingPairingCodes(ctx, ev); err != nil {
-		return fmt.Errorf("pair device: %w", err)
+		return fmt.Errorf("devices: %w", err)
 	}
 	s.pairFailures = 0
 	return nil
