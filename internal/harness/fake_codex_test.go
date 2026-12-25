@@ -30,6 +30,9 @@ func TestMain(m *testing.M) {
 	if name == "codex" {
 		os.Exit(fakeCodexMain(os.Args[1:]))
 	}
+	if name == "claude" {
+		os.Exit(fakeClaudeMain(os.Args[1:]))
+	}
 	os.Exit(m.Run())
 }
 

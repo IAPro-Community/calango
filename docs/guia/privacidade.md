@@ -61,6 +61,9 @@ Outros pontos:
 
 - **Memórias:** apagar uma memória a tira do uso na hora. A remoção física acontece 30 dias depois, numa limpeza diária.
 - **Auditoria:** ações importantes (aprovações, troca de versão do Maestro, entre outras) ficam numa cadeia de registros encadeados por hash. A tela **Auditoria** verifica a cadeia e exporta em JSONL ou CSV.
+- **Exportar seus dados:** `GET /v1/privacy/export` devolve um JSON com agentes, memórias, conversas, rotinas, tarefas, dispositivos e os nomes dos itens do cofre. Chaves e tokens guardados no cofre não saem.
+  - **Revise o arquivo antes de compartilhar.** Mensagens, memórias, instruções e prompts saem como foram escritos. Se você colou uma senha numa conversa, ela está no arquivo.
+  - O documento inteiro é montado em memória. Cada coleção é lida separadamente: qualquer escrita durante a exportação pode aparecer em uma parte do arquivo e não em outra.
 - **Apagar tudo:**
   1. feche o app e confirme que o processo `calango` terminou;
   2. apague a pasta de dados;
