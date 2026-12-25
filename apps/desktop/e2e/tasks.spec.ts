@@ -25,8 +25,14 @@ test('tarefas: criar, concluir e reabrir a tela sem perder o estado', async ({ d
     await page.getByRole('button', { name: t('navSettings'), exact: true }).click();
     await page.getByRole('combobox', { name: t('settingsTheme') }).selectOption(theme);
     await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await openBoard();
-    await expect(page.getByText('Revisar contrato')).toBeVisible();
+    // Só a tarefa aberta oferece concluir; a concluída fica na coluna dela.
+    await expect(row).toBeVisible();
+    await expect(row.getByRole('button', { name: t('taskFinish'), exact: true })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: t('taskCancel'), exact: true })).toBeVisible();
+    const done = page.getByRole('region', { name: t('taskDone'), exact: true });
+    await expect(done.getByRole('listitem')).toHaveText(/Revisar contrato/);
     await page.getByText('Revisar contrato').click();
     await expect(page.getByText('task.updated')).toBeVisible();
     for (const width of [960, 1280]) {
