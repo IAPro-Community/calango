@@ -37,11 +37,32 @@ test('edita e salva um arquivo do worktree sem alterar outros bytes', async ({ d
   await expect(save).toBeDisabled();
   await page.locator('.monaco-editor .view-lines').click();
   await page.keyboard.press('Control+End');
-  await page.keyboard.type('fim');
+  const saved = () => readFileSync(path.join(worktree.path, 'notas.md'), 'utf8');
+
+  // O que é digitado enquanto o salvamento está em andamento não se perde: continua no editor
+  // como alteração pendente e entra no salvamento seguinte.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/v1/ade/worktrees/*/file', async (route) => {
+    if (route.request().method() === 'PUT') await held;
+    await route.continue();
+  });
+  await page.keyboard.type('f');
   await expect(save).toBeEnabled();
   await save.click();
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('im');
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText('fim');
+  expect(saved()).toBe('olá\r\nação\r\n');
+  release();
+  await expect.poll(saved).toBe('olá\r\nação\r\nf');
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect.poll(saved).toBe('olá\r\nação\r\nfim');
   await expect(save).toBeDisabled();
-  expect(readFileSync(path.join(worktree.path, 'notas.md'), 'utf8')).toBe('olá\r\nação\r\nfim');
   expect(workerProblems).toEqual([]);
 
   // Um arquivo que perderia bytes não abre no editor e continua igual em disco.
