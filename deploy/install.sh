@@ -474,6 +474,9 @@ $maestro_note
 Token de acesso local (trate como senha; não cole em logs, issues nem chats):
   sudo docker compose -f $DIR/docker-compose.yml exec calango calango print-token
 
+Primeiro acesso de um dispositivo: gere um código de uso único, válido por 5 minutos (escopos: full, approve_only, read):
+  sudo docker compose -f $DIR/docker-compose.yml exec calango calango pairing-code --scope read
+
 Faça backup da chave do cofre em local cifrado fora do VPS: $DIR/secrets/vault.key
 Atualizar: rode este instalador de novo com --version nova (chave e dados são mantidos).
 Remover: sh install.sh --uninstall (preserva dados; --purge apaga tudo).

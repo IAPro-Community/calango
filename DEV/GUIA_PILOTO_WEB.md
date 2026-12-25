@@ -152,7 +152,7 @@ Confirme todos antes de convidar alguém.
 
 ### 2. Como gerar o código de pareamento
 
-O código é gerado pela equipe, no Calango Desktop do nó do participante, nunca pelo Web (`/v1/pairing-codes` é negado para o navegador).
+O código é gerado pela equipe, no Calango Desktop do nó do participante, nunca pelo Web (`/v1/pairing-codes` é negado para o navegador). Em um VPS sem Desktop, gere no servidor com `calango pairing-code --scope full` ([Calango no VPS](../docs/guia/vps.md)); os passos 1 a 3 abaixo valem só para o Desktop.
 
 1. Abra o Calango Desktop e vá em **Dispositivos**.
 2. Em "Parear novo dispositivo", escolha o acesso do novo dispositivo. Para o piloto use "Acesso total": o Web precisa conversar, criar rotina e decidir aprovações, e o servidor já limita o navegador a essas rotas, mesmo com esse escopo.

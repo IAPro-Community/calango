@@ -51,7 +51,13 @@ Para solicitar a parada dessa execução, se necessário:
 "$CALANGO" run stop "$RUN_ID"
 ```
 
-A saída é JSON. `ask` abre uma conversa nova; use `--conversation "$CONVERSATION_ID"` para continuar uma existente, após atribuir a essa variável o ID da conversa. Se a mensagem tiver palavras que começam com `-`, coloque as opções antes da mensagem e `--` imediatamente antes dela.
+Para parear um dispositivo novo, gere um código de uso único. A saída é só o código, e o escopo é obrigatório ([Pareamento](pareamento.md)):
+
+```bash
+"$CALANGO" pairing-code --scope read
+```
+
+Nos demais comandos a saída é JSON. `ask` abre uma conversa nova; use `--conversation "$CONVERSATION_ID"` para continuar uma existente, após atribuir a essa variável o ID da conversa. Se a mensagem tiver palavras que começam com `-`, coloque as opções antes da mensagem e `--` imediatamente antes dela.
 
 Para repetir um envio com segurança, use `--idempotency-key` junto com `--conversation`: a mesma chave devolve a mesma mensagem, sem executar de novo.
 

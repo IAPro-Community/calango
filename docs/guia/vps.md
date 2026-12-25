@@ -71,6 +71,14 @@ docker exec calango calango print-token
 
 O primeiro comando responde `{"status":"ok"}`. O segundo imprime o token local; trate como senha. Recriar o contêiner com o mesmo volume e a mesma chave mantém dados e token.
 
+Para o primeiro acesso de outro dispositivo, gere um código no servidor e digite-o no dispositivo em até 5 minutos. Ele vale uma vez:
+
+```bash
+docker exec calango calango pairing-code --scope read
+```
+
+O escopo é obrigatório: `full` (tudo, inclusive conversar com agentes), `approve_only` ou `read`. Não existe senha de administrador: quem controla o servidor gera o código.
+
 ### 5. Acesso de fora: só com TLS
 
 A porta 7317 nunca deve ficar aberta sem TLS. Dois caminhos:
@@ -122,7 +130,7 @@ isolamento ou o [roteiro do piloto](../../DEV/WEB_PILOTO.md#5-roteiro-de-valida�
 
 - Publicação e homologação externa das imagens multi-arquitetura e do instalador para VPS (#72).
 - Desktop e celular conectados ao nó remoto, execução PC/VPS/auto e replicação entre nós (fase 3).
-- Senha de administrador no primeiro acesso e consumo do QR Code pelo aplicativo móvel (fases 2 e 3).
+- Consumo do QR Code pelo aplicativo móvel (fases 2 e 3).
 - Hospedagem gerenciada para quem não quer manter um VPS (plano pago, a definir).
 
 ## Veja também
