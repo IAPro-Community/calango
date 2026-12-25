@@ -215,13 +215,32 @@ final class CalangoClient {
   }
 
   /// Create agent
-  Future<Agent> createAgent(AgentInput body) async {
+  ///
+  /// Creates an agent. An optional Idempotency-Key header (max 200 chars) makes creation idempotent per owner: repeating the key returns 200 with the existing agent instead of creating another.
+  Future<Agent> createAgent(AgentInput body, {String? idempotencyKey}) async {
     final response = await _transport.sendJson(
       'POST',
       '/v1/agents',
+      headers: <String, String>{
+        'Idempotency-Key': ?idempotencyKey,
+      },
       body: body.toJson(),
     );
     return Agent.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Draft an agent from a description
+  ///
+  /// Turns a natural-language description into an editable structured draft (name, role, instructions, budget, suggested model, approval). Persists nothing and never derives tools, connectors or grants from the text; missing fields are listed in needs and complete is false.
+  Future<AgentDraft> draftAgent({required String description}) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/agents/draft',
+      body: <String, Object?>{
+        'description': description,
+      },
+    );
+    return AgentDraft.fromJson(response as Map<String, Object?>);
   }
 
   /// Agent details
@@ -495,11 +514,16 @@ final class CalangoClient {
     return (response as List<Object?>).map((e) => TaskHistoryEntry.fromJson(e as Map<String, Object?>)).toList();
   }
 
-  /// List conversations
-  Future<List<Conversation>> listConversations() async {
+  /// List conversations with organization state
+  ///
+  /// Returns the owner's conversations with pinned/archived flags, the agent partner, unread agent message count and last_read_at. q filters by title or agent name (case-insensitive substring); archived conversations are included.
+  Future<List<Conversation>> listConversations({String? q}) async {
     final response = await _transport.sendJson(
       'GET',
       '/v1/conversations',
+      query: <String, String?>{
+        'q': q,
+      },
     );
     return (response as List<Object?>).map((e) => Conversation.fromJson(e as Map<String, Object?>)).toList();
   }
@@ -513,6 +537,18 @@ final class CalangoClient {
         'agent_id': agentId,
         'title': ?title,
       },
+    );
+    return Conversation.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Pin, archive or mark a conversation read
+  ///
+  /// Updates the owner's organization state. Nil fields keep their value. Archiving never cancels a run nor deletes history. read=true sets last_read_at to now, clearing the unread counter.
+  Future<Conversation> organizeConversation(String id, ConversationOrganization body) async {
+    final response = await _transport.sendJson(
+      'PATCH',
+      '/v1/conversations/${Uri.encodeComponent(id)}',
+      body: body.toJson(),
     );
     return Conversation.fromJson(response as Map<String, Object?>);
   }
@@ -742,6 +778,52 @@ final class CalangoClient {
     );
   }
 
+  /// Export agents as a portable template
+  ///
+  /// Builds a versioned JSON manifest from the owner's agents (all, or agent_id). Only allowlisted fields are exported: no credentials, history, memory, ids, paths, grants or tokens.
+  Future<TemplateManifest> exportTemplate({String? agentId}) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/templates/export',
+      query: <String, String?>{
+        'agent_id': agentId,
+      },
+    );
+    return TemplateManifest.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Preview a template import without writing
+  ///
+  /// Reports what would be created or skipped. The detail of an agent names the provider account chosen when the owner has more than one of that kind, and any approval level that is not imported.
+  Future<TemplatePlan> previewTemplate(TemplateManifest body) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/templates/preview',
+      body: body.toJson(),
+    );
+    return TemplatePlan.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Import a template (requires confirm=true)
+  ///
+  /// Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true and the digest of the preview: if the plan or the chosen provider accounts changed since then, answers 409 and writes nothing. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts.
+  ///
+  /// [confirm]: Must be true or 1 to write; any other value is refused with 400.
+  ///
+  /// [plan]: The digest returned by the preview the person confirmed.
+  Future<TemplateResult> importTemplate(TemplateManifest body, {required String confirm, required String plan}) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/templates/import',
+      query: <String, String?>{
+        'confirm': confirm,
+        'plan': plan,
+      },
+      body: body.toJson(),
+    );
+    return TemplateResult.fromJson(response as Map<String, Object?>);
+  }
+
   /// List memories
   Future<List<Memory>> listMemories({ListMemoriesScope? scope, String? scopeId}) async {
     final response = await _transport.sendJson(
@@ -892,5 +974,134 @@ final class CalangoClient {
       },
     );
     return (response as List<Object?>).map((e) => UsageRow.fromJson(e as Map<String, Object?>)).toList();
+  }
+
+  /// List authorized projects
+  Future<List<ADEProject>> listADEProjects() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/projects',
+    );
+    return (response as List<Object?>).map((e) => ADEProject.fromJson(e as Map<String, Object?>)).toList();
+  }
+
+  /// Authorize a repository directory as a project
+  Future<ADEProject> createADEProject(ADEProjectInput body) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/ade/projects',
+      body: body.toJson(),
+    );
+    return ADEProject.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Get one project
+  Future<ADEProject> getADEProject(String id) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/projects/${Uri.encodeComponent(id)}',
+    );
+    return ADEProject.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Remove a project with no active worktrees
+  Future<void> deleteADEProject(String id) async {
+    await _transport.sendJson(
+      'DELETE',
+      '/v1/ade/projects/${Uri.encodeComponent(id)}',
+    );
+  }
+
+  /// List worktrees, optionally of one task
+  Future<List<ADEWorktree>> listADEWorktrees({String? taskId}) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/worktrees',
+      query: <String, String?>{
+        'task_id': taskId,
+      },
+    );
+    return (response as List<Object?>).map((e) => ADEWorktree.fromJson(e as Map<String, Object?>)).toList();
+  }
+
+  /// Create an isolated branch and checkout for a task
+  Future<ADEWorktree> createADEWorktree(ADEWorktreeInput body) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/ade/worktrees',
+      body: body.toJson(),
+    );
+    return ADEWorktree.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Working tree changes of a worktree
+  Future<ADEWorktreeDiff> diffADEWorktree(String id) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/diff',
+    );
+    return ADEWorktreeDiff.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Merge the worktree branch into the project default branch after a clean SDK merge preview
+  ///
+  /// Refuses with 409 when the project checkout is not on its default branch (it is never switched), when the worktree has uncommitted changes or is on another branch, and on conflicts. The checkout is removed after the merge and the worktree becomes discarded. If files ignored by Git remain in it, nothing is deleted and the worktree stays active.
+  Future<ADEWorktree> mergeADEWorktree(String id) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/merge',
+    );
+    return ADEWorktree.fromJson(response as Map<String, Object?>);
+  }
+
+  /// List files of an active worktree, bounded
+  Future<List<ADETreeEntry>> listADEFiles(String id) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/files',
+    );
+    return (response as List<Object?>).map((e) => ADETreeEntry.fromJson(e as Map<String, Object?>)).toList();
+  }
+
+  /// Read one worktree file (base64), bounded to 1 MiB
+  Future<ADEFile> readADEFile(String id, {required String path}) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/file',
+      query: <String, String?>{
+        'path': path,
+      },
+    );
+    return ADEFile.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Write one worktree file; expected guards concurrent edits
+  Future<void> writeADEFile(String id, ADEFileWrite body) async {
+    await _transport.sendJson(
+      'PUT',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/file',
+      body: body.toJson(),
+    );
+  }
+
+  /// Unified diff of one worktree path versus HEAD
+  Future<ADEFileDiff> diffADEFile(String id, {required String path}) async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/file-diff',
+      query: <String, String?>{
+        'path': path,
+      },
+    );
+    return ADEFileDiff.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Discard a clean worktree; requires confirm=true, keeps the branch
+  Future<void> discardADEWorktree(String id, {ADEWorktreeDiscardInput? body}) async {
+    await _transport.sendJson(
+      'POST',
+      '/v1/ade/worktrees/${Uri.encodeComponent(id)}/discard',
+      body: body?.toJson(),
+    );
   }
 }
