@@ -1,6 +1,7 @@
 {
   "$comment": "Single source of interface translations. Generates the TypeScript catalog and Flutter ARB files.",
   "pt-BR": {
+    "webLegalNotices": "Avisos e licenças",
     "settingsConnectorHintStdio": "Confira se o executável está instalado no nó e se os argumentos configurados estão corretos.",
     "settingsConnectorHintHttp": "Confira o endereço MCP Streamable HTTP e se o servidor exige autenticação.",
     "settingsConnectorTitle": "Conectores MCP",
@@ -566,6 +567,7 @@
     "editorDiscardConfirm": "Descartar as alterações não salvas deste arquivo?"
   },
   "en": {
+    "webLegalNotices": "Notices and licenses",
     "settingsConnectorHintStdio": "Check that the executable is installed on the node and that its configured arguments are correct.",
     "settingsConnectorHintHttp": "Check the MCP Streamable HTTP address and whether the server requires authentication.",
     "settingsConnectorTitle": "MCP connectors",
@@ -1131,6 +1133,7 @@
     "editorDiscardConfirm": "Discard the unsaved changes to this file?"
   },
   "es": {
+    "webLegalNotices": "Avisos y licencias",
     "settingsConnectorHintStdio": "Comprueba que el ejecutable esté instalado en el nodo y que los argumentos configurados sean correctos.",
     "settingsConnectorHintHttp": "Comprueba la dirección MCP Streamable HTTP y si el servidor requiere autenticación.",
     "settingsConnectorTitle": "Conectores MCP",

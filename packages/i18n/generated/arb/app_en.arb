@@ -1,5 +1,6 @@
 {
   "@@locale": "en",
+  "webLegalNotices": "Notices and licenses",
   "settingsConnectorHintStdio": "Check that the executable is installed on the node and that its configured arguments are correct.",
   "settingsConnectorHintHttp": "Check the MCP Streamable HTTP address and whether the server requires authentication.",
   "settingsConnectorTitle": "MCP connectors",
