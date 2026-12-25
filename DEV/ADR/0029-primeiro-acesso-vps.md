@@ -20,7 +20,7 @@ The IAPro-SDK version in `go.mod` has no access-code component (its `remoteconne
 
 1. The VPS node has no administrator password. Control of the server is the administration, as in Nexus.
 2. `calango pairing-code --scope full|approve_only|read`, run on the server, asks the running daemon for a code over loopback. The scope has no default, so full access is always explicit. Only the code goes to stdout. No route is added.
-3. `core.PairingMaxFailures` (10) consecutive wrong codes, from any origin, revoke every pending code, with the audit event `pairing_code.revoked`. A right code restarts the count; malformed codes do not count, because they cannot match. It covers `POST /v1/pair` and the Web login, which share `devices.Service.Pair`.
+3. `core.PairingMaxFailures` (10) consecutive wrong codes, from any origin, revoke every pending code, with the audit event `pairing_code.revoked`. The revocation and its audit event are one transaction; while it is owed and not stored, no code is issued or redeemed. A right code restarts the count; malformed codes do not count, because they cannot match. It covers `POST /v1/pair` and the Web login, which share `devices.Service.Pair`.
 4. Recovery is issuing another code on the server.
 5. The rule is rewritten over Calango's pairing service; no Nexus file is copied. Moving it to the SDK is worth it once a second product consumes it from there.
 
@@ -33,6 +33,8 @@ The IAPro-SDK version in `go.mod` has no access-code component (its `remoteconne
 ## Consequences
 
 - The acceptance item "administrative password" of #72 becomes "first access by a code issued on the server".
+- The other acceptance items of #72 (clean install on a reference server, authorized image publication) and #45 are not affected and stay open.
+- The installer shows the command only when the image declares it (`LABEL calango.pairing-code=1`), because it also installs older images.
 - Pairing the first device needs a shell on the server. Later devices can be paired from any client with `full` scope, as before.
-- An outsider can waste the pending code by sending ten wrong ones. That closes only that code: paired devices keep working and the person issues another. The per-origin limit still applies.
-- The count lives in memory and restarts with the daemon. Pending codes last at most 5 minutes, and an outsider cannot restart the daemon.
+- An outsider can waste **every** pending code by sending ten wrong ones, not just one. Active devices and their tokens stay valid; the person issues new codes on the server. The per-origin limit still applies.
+- The count lives in memory, is not durable and restarts with the daemon. Pending codes last at most 5 minutes, and an outsider cannot restart the daemon.

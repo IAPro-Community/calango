@@ -465,6 +465,15 @@ desligue em Configurações > Maestro ou com PATCH /v1/maestro/settings {\"auto_
 		maestro_note="A imagem não declara a variante (LABEL calango.variant); confira se ela tem Node.js para o Maestro."
 	fi
 
+	# Imagens antigas não têm o subcomando pairing-code e subiriam um segundo daemon: só
+	# mostra a instrução se a imagem declara o comando (LABEL calango.pairing-code).
+	if [ "$(docker image inspect --format '{{index .Config.Labels "calango.pairing-code"}}' "$pinned" 2>/dev/null || true)" = 1 ]; then
+		pairing_note="Primeiro acesso de um dispositivo: gere um código de uso único, válido por 5 minutos (escopos: full, approve_only, read):
+  sudo docker compose -f $DIR/docker-compose.yml exec calango calango pairing-code --scope read"
+	else
+		pairing_note="Primeiro acesso de um dispositivo: esta imagem não tem o comando pairing-code; atualize para uma versão que o inclua."
+	fi
+
 	cat <<EOF
 
 Calango instalado em $DIR para https://$DOMAIN
@@ -474,8 +483,7 @@ $maestro_note
 Token de acesso local (trate como senha; não cole em logs, issues nem chats):
   sudo docker compose -f $DIR/docker-compose.yml exec calango calango print-token
 
-Primeiro acesso de um dispositivo: gere um código de uso único, válido por 5 minutos (escopos: full, approve_only, read):
-  sudo docker compose -f $DIR/docker-compose.yml exec calango calango pairing-code --scope read
+$pairing_note
 
 Faça backup da chave do cofre em local cifrado fora do VPS: $DIR/secrets/vault.key
 Atualizar: rode este instalador de novo com --version nova (chave e dados são mantidos).

@@ -77,7 +77,7 @@ Para o primeiro acesso de outro dispositivo, gere um código no servidor e digit
 docker exec calango calango pairing-code --scope read
 ```
 
-O escopo é obrigatório: `full` (tudo, inclusive conversar com agentes), `approve_only` ou `read`. Não existe senha de administrador: quem controla o servidor gera o código.
+Imagens anteriores a este comando não o reconhecem; atualize antes de usá-lo. O escopo é obrigatório: `full` (tudo, inclusive conversar com agentes), `approve_only` ou `read`. Não existe senha de administrador: quem controla o servidor gera o código.
 
 ### 5. Acesso de fora: só com TLS
 
