@@ -42,6 +42,7 @@ type Service struct {
 
 	mu       sync.Mutex
 	sessions map[string]*mcp.ClientSession
+	closed   bool
 
 	// Diagnostics are serialized independently of the live agent sessions.
 	probeMu sync.Mutex
@@ -96,10 +97,17 @@ func (s *Service) Get(ctx context.Context, ownerID, id string) (core.Connector, 
 
 // Delete removes a connector, its grants, and its live session.
 func (s *Service) Delete(ctx context.Context, ownerID, id string) error {
+	s.mu.Lock()
 	if err := s.repo.DeleteConnector(ctx, ownerID, id); err != nil {
+		s.mu.Unlock()
 		return err
 	}
-	s.drop(id)
+	sess := s.sessions[id]
+	delete(s.sessions, id)
+	s.mu.Unlock()
+	if sess != nil {
+		_ = sess.Close()
+	}
 	return nil
 }
 
@@ -205,6 +213,7 @@ func (s *Service) CallRemote(ctx context.Context, c core.Connector, tool string,
 // Close ends every live session. Call it when the daemon stops.
 func (s *Service) Close() {
 	s.mu.Lock()
+	s.closed = true
 	sessions := s.sessions
 	s.sessions = make(map[string]*mcp.ClientSession)
 	s.mu.Unlock()
@@ -222,16 +231,34 @@ func (s *Service) owns(ctx context.Context, ownerID, agentID, connectorID string
 }
 
 // session returns the live session for a connector, connecting it on first use.
-// Two callers may race to connect; the loser closes its session.
+// Two callers may race to connect; the loser closes its session. Publication is
+// serialized with Delete and Close, including the persisted owner/id check.
 func (s *Service) session(ctx context.Context, c core.Connector) (*mcp.ClientSession, error) {
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, ErrUnavailable
+	}
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	current, err := s.repo.GetConnector(ctx, c.OwnerID, c.ID)
+	if err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
 	if sess, ok := s.sessions[c.ID]; ok {
 		s.mu.Unlock()
 		return sess, nil
 	}
 	s.mu.Unlock()
 
-	transport, err := transportFor(c)
+	transport, err := transportFor(current)
 	if err != nil {
 		return nil, err
 	}
@@ -240,27 +267,38 @@ func (s *Service) session(ctx context.Context, c core.Connector) (*mcp.ClientSes
 	client := mcp.NewClient(&mcp.Implementation{Name: "calango", Version: "1"}, nil)
 	sess, err := client.Connect(connectCtx, transport, nil)
 	if err != nil {
-		return nil, fmt.Errorf("connect %s: %w", c.Name, err)
+		return nil, fmt.Errorf("connect %s: %w", current.Name, err)
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = sess.Close()
+		return nil, ErrUnavailable
+	}
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		_ = sess.Close()
+		return nil, err
+	}
+	if _, err := s.repo.GetConnector(ctx, c.OwnerID, c.ID); err != nil {
+		s.mu.Unlock()
+		_ = sess.Close()
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		_ = sess.Close()
+		return nil, err
+	}
 	if existing, ok := s.sessions[c.ID]; ok {
+		s.mu.Unlock()
 		_ = sess.Close()
 		return existing, nil
 	}
 	s.sessions[c.ID] = sess
-	return sess, nil
-}
-
-func (s *Service) drop(connectorID string) {
-	s.mu.Lock()
-	sess, ok := s.sessions[connectorID]
-	delete(s.sessions, connectorID)
 	s.mu.Unlock()
-	if ok {
-		_ = sess.Close()
-	}
+	return sess, nil
 }
 
 // dropIfCurrent invalidates only the session that returned the error.
