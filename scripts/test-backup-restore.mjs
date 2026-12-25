@@ -82,6 +82,82 @@ function inspect(dataDir) {
   }
 }
 
+// Rows of the owner's own tables. With columns, reads only those of an older schema, so an
+// added table or column does not count as a difference.
+const OWNER_TABLES = [
+  'agents',
+  'provider_accounts',
+  'agent_providers',
+  'conversations',
+  'conversation_members',
+  'messages',
+  'runs',
+  'tasks',
+  'routines',
+  'memories',
+];
+
+function ownerRows(dataDir, columns) {
+  const db = new DatabaseSync(path.join(dataDir, 'calango.db'), { readOnly: true });
+  try {
+    const read = {};
+    for (const table of OWNER_TABLES) {
+      const names =
+        columns?.[table] ??
+        db
+          .prepare(`PRAGMA table_info(${table})`)
+          .all()
+          .map((column) => column.name);
+      assert.ok(names.length > 0, `table ${table} is missing`);
+      const rows = db.prepare(`SELECT ${names.map((name) => `"${name}"`).join(', ')} FROM ${table}`).all();
+      read[table] = { names, rows: rows.map((row) => JSON.stringify(row)).sort() };
+    }
+    return read;
+  } finally {
+    db.close();
+  }
+}
+
+// Real records through the API. The message starts a run that fails without a provider:
+// nothing leaves the machine.
+async function seedOwnerData(request) {
+  const post = async (route, body) => {
+    const response = await request('POST', route, body);
+    assert.ok(
+      [201, 202].includes(response.status),
+      `POST ${route} answered ${response.status}: ${JSON.stringify(response.body)}`,
+    );
+    return response.body;
+  };
+  const account = await post('/v1/provider-accounts', { kind: 'codex', label: 'trabalho' });
+  const agent = await post('/v1/agents', {
+    name: 'Ágata',
+    role: 'organização',
+    instructions: 'Texto do dono com acentuação: ação, água.',
+    providers: [{ account_id: account.id, model: 'modelo-sintetico' }],
+    token_limit_month: 1000,
+  });
+  const conversation = await post('/v1/conversations', { agent_id: agent.id, title: 'Plano de ação' });
+  const sent = await post(`/v1/conversations/${conversation.id}/messages`, { body: 'mensagem antes da atualização' });
+  await post('/v1/tasks', { title: 'Revisar contrato', description: 'antes da atualização', agent_id: agent.id });
+  await post('/v1/memories', { scope: 'agent', scope_id: agent.id, kind: 'preference', text: 'Prefere manhã' });
+  const routine = await post('/v1/routines', {
+    agent_id: agent.id,
+    name: 'Resumo semanal',
+    prompt: 'Resuma a semana.',
+    trigger_kind: 'cron',
+    schedule: '0 9 1 1 *',
+  });
+  assert.ok(routine.id);
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const run = await request('GET', `/v1/runs/${sent.run.id}`);
+    if (['done', 'failed', 'stopped'].includes(run.body?.status)) break;
+    assert.ok(Date.now() < deadline, 'The seeded run did not finish.');
+    await delay(100);
+  }
+}
+
 async function main() {
   assert.equal(process.platform, 'linux', 'This acceptance script targets Linux; it does not certify other platforms.');
   assert.ok(
@@ -180,12 +256,14 @@ async function main() {
       const token = stdout.trim();
       assert.ok(token, 'print-token returned no local token.');
       secrets.push(token);
+      let operations = 0;
       const request = async (method, route, body, authenticated = true) => {
         const response = await fetch(`${baseUrl}${route}`, {
           method,
           headers: {
             ...(authenticated ? { Authorization: `Bearer ${token}` } : {}),
             'Content-Type': 'application/json',
+            ...(method === 'POST' ? { 'Idempotency-Key': `backup-${++operations}` } : {}),
           },
           body: body === undefined ? undefined : JSON.stringify(body),
           signal: AbortSignal.timeout(5_000),
@@ -202,6 +280,7 @@ async function main() {
     const set = await before.request('PUT', '/v1/vault/backup-checkpoint', sentinel);
     assert.equal(set.status, 200);
     const originalMetadata = set.body;
+    await seedOwnerData(before.request);
     const originalToken = before.token;
     const extraFile = 'offline directory payload — synthetic';
     await mkdir(path.join(original, 'workspace'), { recursive: true, mode: 0o700 });
@@ -218,6 +297,12 @@ async function main() {
     await execFileAsync('tar', ['-C', original, '-cf', archive, '.'], { cwd: work, timeout: 30_000 });
     await execFileAsync('tar', ['-tf', archive], { cwd: work, timeout: 10_000 });
     const oldState = inspect(original);
+    const oldRows = ownerRows(original);
+    const oldColumns = Object.fromEntries(Object.entries(oldRows).map(([table, { names }]) => [table, names]));
+    check(
+      'the snapshot has owner data in every compared table',
+      Object.values(oldRows).every(({ rows }) => rows.length > 0),
+    );
     check(
       'previous binary creates the real schema and encrypted API token',
       oldState.vault.some((item) => item.name === 'api-token'),
@@ -264,6 +349,10 @@ async function main() {
       'existing migration identities remain unchanged',
       isDeepStrictEqual(upgradedState.migrations.slice(0, oldState.migrations.length), oldState.migrations),
     );
+    check(
+      'owner data is identical after the schema upgrade',
+      isDeepStrictEqual(ownerRows(upgradedDir, oldColumns), oldRows),
+    );
     await verify('key rotation', await start(current, upgradedDir, nextKeyFile, 2, keyFile), upgradedDir);
     await stop();
     check(
@@ -293,6 +382,7 @@ async function main() {
       'rollback restores the pre-update schema before running the previous binary',
       isDeepStrictEqual(inspect(rollbackDir).migrations, oldState.migrations),
     );
+    check('owner data is identical after the rollback', isDeepStrictEqual(ownerRows(rollbackDir), oldRows));
     check('original pre-update archive remains byte-identical', (await fingerprint(archive)) === snapshotHash);
     check(
       'daemon logs contain none of the disposable secrets',
