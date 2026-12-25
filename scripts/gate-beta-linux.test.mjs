@@ -15,8 +15,11 @@ const skip = process.platform !== 'linux' || !['zip', 'unzip', 'dpkg-deb', 'pyth
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const COMMIT = 'a'.repeat(40);
 const DEB = 'Calango-0.1.0-linux-amd64.deb';
-const BUILD = `${'1'.repeat(32)}  opt/Calango/calango-desktop\n`;
-const OTHER_BUILD = `${'2'.repeat(32)}  opt/Calango/calango-desktop\n`;
+const ENTRY_APP = `${'1'.repeat(32)}  opt/Calango/calango-desktop\n`;
+const ENTRY_DAEMON = `${'3'.repeat(32)}  opt/Calango/resources/bin/calango\n`;
+const BUILD = ENTRY_APP + ENTRY_DAEMON;
+const REORDERED = ENTRY_DAEMON + ENTRY_APP;
+const OTHER_BUILD = `${'2'.repeat(32)}  opt/Calango/calango-desktop\n${ENTRY_DAEMON}`;
 const CURRENT = { status: 'install ok installed 0.1.0', manifest: BUILD };
 const PREVIOUS = { status: 'install ok installed 0.1.0', manifest: OTHER_BUILD };
 const APPIMAGE = 'Calango-0.1.0-linux-x86_64.AppImage';
@@ -303,6 +306,17 @@ test('estado anterior residual, ausente ou não demonstrado não habilita atuali
   const withoutData = run(t, { before: PREVIOUS, after: CURRENT, hasData: false, input: approvalInput });
   assert.match(withoutData.report, upgradePending);
   assert.doesNotMatch(withoutData.report, upgradePassed);
+});
+
+test('ordenação de registros não torna outra build e não invalida o candidato', { skip }, (t) => {
+  const reordered = { ...CURRENT, manifest: REORDERED };
+  const same = run(t, { before: reordered, after: CURRENT, input: approvalInput });
+  assert.match(same.report, upgradePending);
+  assert.doesNotMatch(same.report, upgradePassed);
+  const valid = run(t, { before: PREVIOUS, after: reordered, input: approvalInput });
+  assert.match(valid.report, metadataPassed);
+  assert.match(valid.report, filesPassed);
+  assert.match(valid.report, upgradePassed);
 });
 
 test('estado, versão e manifesto do candidato devem coincidir depois da pausa', { skip }, (t) => {
