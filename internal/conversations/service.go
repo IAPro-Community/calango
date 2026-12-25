@@ -54,6 +54,7 @@ type Repository interface {
 	ConversationsWithQueuedRuns(ctx context.Context) ([]string, error)
 	InterruptRunningRuns(ctx context.Context, at time.Time) (int64, error)
 	ListConversationViews(ctx context.Context, ownerID, query string) ([]core.ConversationView, error)
+	GetConversationView(ctx context.Context, ownerID, conversationID string) (core.ConversationView, error)
 	UpsertConversationPrefs(ctx context.Context, ownerID, conversationID string, pinned, archived *bool, lastReadAt *time.Time, at time.Time) error
 }
 
@@ -217,16 +218,7 @@ func (s *Service) UpdateOrganization(ctx context.Context, ownerID, conversationI
 	if err := s.cfg.Repo.UpsertConversationPrefs(ctx, ownerID, conversationID, p.Pinned, p.Archived, readAt, now); err != nil {
 		return core.ConversationView{}, err
 	}
-	views, err := s.cfg.Repo.ListConversationViews(ctx, ownerID, "")
-	if err != nil {
-		return core.ConversationView{}, err
-	}
-	for _, v := range views {
-		if v.ID == conversationID {
-			return v, nil
-		}
-	}
-	return core.ConversationView{}, fmt.Errorf("%w: conversation %s", core.ErrNotFound, conversationID)
+	return s.cfg.Repo.GetConversationView(ctx, ownerID, conversationID)
 }
 
 // SendMessage stores a message from ownerID and admits one run for the DM's
