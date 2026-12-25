@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -248,5 +249,43 @@ func TestClaudeNeverOffersToolsOutsideTheApprovalGateway(t *testing.T) {
 				t.Fatalf("--allowedTools = %q, want only the turn gateway", allowed)
 			}
 		})
+	}
+}
+
+// As flags pedem a restrição; o init mostra o que a sessão tem de fato. Se houver algo
+// fora do gateway, ou se o CLI não declarar, o turno falha sem entregar texto.
+func TestClaudeRefusesASessionWithToolsOutsideTheGateway(t *testing.T) {
+	for _, marker := range []string{"FAKE_NATIVE_TOOL", "FAKE_OTHER_SERVER", "FAKE_NO_TOOL_LIST"} {
+		for _, withMCP := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s mcp=%v", marker, withMCP), func(t *testing.T) {
+				c, dir := newFakeClaude(t)
+				if err := os.WriteFile(filepath.Join(dir, marker), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				req := claudeRequest("hi")
+				if withMCP {
+					req.Tools = &gateway.ToolEndpoint{URL: "http://127.0.0.1:9/mcp/turn", Token: "turn-token"}
+				}
+				streamed := 0
+				_, err := c.Complete(context.Background(), req, func(gateway.Chunk) { streamed++ })
+				if !errors.Is(err, ErrUnexpectedTools) || streamed != 0 {
+					t.Fatalf("err=%v streamed=%d, want ErrUnexpectedTools and no text", err, streamed)
+				}
+			})
+		}
+	}
+}
+
+func TestClaudeTurnsArtifactsOffAndDeniesWhatWasNotPreapproved(t *testing.T) {
+	c, dir := newFakeClaude(t)
+	if _, err := c.Complete(context.Background(), claudeRequest("hi"), nil); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args.txt"))
+	if !strings.Contains(string(args), "--permission-mode\ndontAsk\n") {
+		t.Fatalf("args = %q", args)
+	}
+	if off, _ := os.ReadFile(filepath.Join(dir, "artifact.txt")); string(off) != "1" {
+		t.Fatalf("CLAUDE_CODE_DISABLE_ARTIFACT = %q, want 1", off)
 	}
 }

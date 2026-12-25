@@ -37,6 +37,7 @@ func fakeClaudeMain(args []string) int {
 	cwd, _ := os.Getwd()
 	write("cwd.txt", cwd)
 	write("mcp_token.txt", os.Getenv("CALANGO_MCP_TOKEN"))
+	write("artifact.txt", os.Getenv("CLAUDE_CODE_DISABLE_ARTIFACT"))
 	if has("FAKE_CHILD") {
 		child := exec.Command(self)
 		// A long-lived descendant: TestMain sleeps when this env var is set.
@@ -66,7 +67,22 @@ func fakeClaudeMain(args []string) int {
 		return 3
 	}
 	const session = "synthetic"
-	fmt.Printf(`{"type":"system","subtype":"init","session_id":%q}`+"\n", session)
+	// Like the real CLI, init declares the tools and MCP servers of the session.
+	tools, servers := `[]`, `[]`
+	if has("mcp_config.json") {
+		tools, servers = `["mcp__calango__search"]`, `[{"name":"calango","status":"connected"}]`
+	}
+	switch {
+	case has("FAKE_NATIVE_TOOL"):
+		tools = `["Bash"]`
+	case has("FAKE_OTHER_SERVER"):
+		servers = `[{"name":"claude-artifacts","status":"connected"}]`
+	}
+	if has("FAKE_NO_TOOL_LIST") {
+		fmt.Printf(`{"type":"system","subtype":"init","session_id":%q}`+"\n", session)
+	} else {
+		fmt.Printf(`{"type":"system","subtype":"init","session_id":%q,"tools":%s,"mcp_servers":%s}`+"\n", session, tools, servers)
+	}
 	fmt.Printf(`{"type":"assistant","session_id":%q,"uuid":"m1","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"hello from fake claude"}]}}`+"\n", session)
 	if has("FAKE_UNSUPPORTED_MODEL") {
 		fmt.Printf(`{"type":"result","subtype":"error_during_execution","session_id":%q,"is_error":true,"errors":["model not supported"]}`+"\n", session)

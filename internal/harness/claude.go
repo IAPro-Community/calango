@@ -76,6 +76,10 @@ func (c *Claude) launchWithHome(ctx context.Context, home string, args ...string
 		overrides["HOME"] = home
 		overrides["CLAUDE_CONFIG_DIR"] = filepath.Join(home, ".claude")
 	}
+	// --strict-mcp-config still loads the built-in artifact publisher unless it is off, and
+	// tool search would add a native tool next to the MCP ones.
+	overrides["CLAUDE_CODE_DISABLE_ARTIFACT"] = "1"
+	overrides["ENABLE_TOOL_SEARCH"] = "false"
 	// Allow only platform variables; never inherit a previous turn's token.
 	cmd.Env = sdkruntime.EnvSet(safeCLIEnv(os.Environ()), overrides, "CALANGO_MCP_TOKEN")
 	return cmd
@@ -197,6 +201,7 @@ func (c *Claude) Complete(ctx context.Context, req gateway.Request, stream func(
 		"--tools", "",
 		"--setting-sources", "",
 		"--strict-mcp-config",
+		"--permission-mode", "dontAsk",
 	}
 	var mcpConfigPath string
 	if req.Tools != nil {
@@ -211,13 +216,8 @@ func (c *Claude) Complete(ctx context.Context, req gateway.Request, stream func(
 
 	var textBytes int64
 	var messages int
-	result, err := process.RunWithOptions(ctx, func(runCtx context.Context) (*exec.Cmd, error) {
-		cmd := c.launchWithHome(runCtx, c.home, args...)
-		if req.Tools != nil {
-			cmd.Env = sdkruntime.EnvSet(cmd.Env, map[string]string{mcpTokenEnv: req.Tools.Token})
-		}
-		return cmd, nil
-	}, req.Prompt, claudeparser.NewExecDecoder(func(event providers.Event) error {
+	guard := &toolGuard{mcp: req.Tools != nil}
+	guard.Decoder = claudeparser.NewExecDecoder(func(event providers.Event) error {
 		if event.Kind != providers.EventText {
 			return nil
 		}
@@ -234,7 +234,17 @@ func (c *Claude) Complete(ctx context.Context, req gateway.Request, stream func(
 			stream(gateway.Chunk{Text: text})
 		}
 		return nil
-	}), process.Options{ProcessGroup: true})
+	})
+	result, err := process.RunWithOptions(ctx, func(runCtx context.Context) (*exec.Cmd, error) {
+		cmd := c.launchWithHome(runCtx, c.home, args...)
+		if req.Tools != nil {
+			cmd.Env = sdkruntime.EnvSet(cmd.Env, map[string]string{mcpTokenEnv: req.Tools.Token})
+		}
+		return cmd, nil
+	}, req.Prompt, guard, process.Options{ProcessGroup: true})
+	if guard.err != nil {
+		return gateway.Usage{}, guard.err
+	}
 	// The SDK classifies the failure; the host only names the ones that are
 	// safe to retry elsewhere. A model the account cannot use is a caller fix.
 	if err != nil && result.Failure.Kind == model.FailureModelUnsupported {
