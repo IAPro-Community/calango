@@ -34,6 +34,8 @@ func fakeClaudeMain(args []string) int {
 	write("stdin.txt", string(stdin))
 	write("home.txt", os.Getenv("HOME"))
 	write("config_dir.txt", os.Getenv("CLAUDE_CONFIG_DIR"))
+	cwd, _ := os.Getwd()
+	write("cwd.txt", cwd)
 	write("mcp_token.txt", os.Getenv("CALANGO_MCP_TOKEN"))
 	if has("FAKE_CHILD") {
 		child := exec.Command(self)

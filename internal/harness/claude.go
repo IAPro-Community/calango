@@ -70,6 +70,7 @@ func (c *Claude) Env() []string {
 
 func (c *Claude) launchWithHome(ctx context.Context, home string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.bin, args...)
+	cmd.Dir = c.workDir
 	overrides := make(map[string]string)
 	if home != "" {
 		overrides["HOME"] = home
@@ -188,7 +189,15 @@ func (c *Claude) Complete(ctx context.Context, req gateway.Request, stream func(
 
 	// mcpTokenEnv names the variable that carries a turn's MCP bearer token.
 	const mcpTokenEnv = "CALANGO_MCP_TOKEN"
-	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--model", req.Model}
+	// Native tools (shell, file edits, web) act without Calango's approval, so no turn
+	// offers them: the only tools are the ones behind the turn gateway. Settings are not
+	// loaded because their hooks, permissions and MCP servers would bypass it as well.
+	args := []string{
+		"-p", "--output-format", "stream-json", "--verbose", "--model", req.Model,
+		"--tools", "",
+		"--setting-sources", "",
+		"--strict-mcp-config",
+	}
 	var mcpConfigPath string
 	if req.Tools != nil {
 		path, cleanup, err := writeMCPConfig(c.home, req.Tools)
@@ -197,7 +206,7 @@ func (c *Claude) Complete(ctx context.Context, req gateway.Request, stream func(
 		}
 		defer cleanup()
 		mcpConfigPath = path
-		args = append(args, "--mcp-config", mcpConfigPath, "--strict-mcp-config")
+		args = append(args, "--mcp-config", mcpConfigPath, "--allowedTools", "mcp__calango")
 	}
 
 	var textBytes int64

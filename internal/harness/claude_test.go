@@ -177,3 +177,76 @@ func TestClaudeCancellationStopsTheRun(t *testing.T) {
 		t.Fatalf("cancelled run took %s; the CLI was not stopped", elapsed)
 	}
 }
+
+// flagValue returns the argument after flag in the recorded argv.
+func flagValue(t *testing.T, dir, flag string) (string, bool) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "args.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	for i, a := range args {
+		if a == flag && i+1 < len(args) {
+			return args[i+1], true
+		}
+	}
+	return "", false
+}
+
+func TestClaudeRunsInTheConfiguredWorkDir(t *testing.T) {
+	c, dir := newFakeClaude(t)
+	if _, err := c.Complete(context.Background(), claudeRequest("hi"), nil); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "cwd.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotInfo, err := os.Stat(string(got))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantInfo, err := os.Stat(c.workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(gotInfo, wantInfo) {
+		t.Fatalf("cwd = %q, want %q", got, c.workDir)
+	}
+}
+
+// Native tools act without Calango's approval, so no turn may offer them. Settings are
+// not loaded either, because their hooks and MCP servers would run outside the gateway.
+func TestClaudeNeverOffersToolsOutsideTheApprovalGateway(t *testing.T) {
+	for name, tools := range map[string]*gateway.ToolEndpoint{
+		"text only": nil,
+		"with mcp":  {URL: "http://127.0.0.1:9/mcp/turn", Token: "turn-secret-token"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, dir := newFakeClaude(t)
+			req := claudeRequest("hi")
+			req.Tools = tools
+			if _, err := c.Complete(context.Background(), req, nil); err != nil {
+				t.Fatalf("Complete: %v", err)
+			}
+			if v, ok := flagValue(t, dir, "--tools"); !ok || v != "" {
+				t.Fatalf("--tools = %q (present=%v), want an empty list", v, ok)
+			}
+			if v, ok := flagValue(t, dir, "--setting-sources"); !ok || v != "" {
+				t.Fatalf("--setting-sources = %q (present=%v), want none", v, ok)
+			}
+			args, _ := os.ReadFile(filepath.Join(dir, "args.txt"))
+			if !strings.Contains(string(args), "--strict-mcp-config") {
+				t.Fatalf("ambient MCP servers are not excluded: %q", args)
+			}
+			allowed, ok := flagValue(t, dir, "--allowedTools")
+			if tools == nil && ok {
+				t.Fatalf("text-only turn allows tools: %q", allowed)
+			}
+			if tools != nil && allowed != "mcp__calango" {
+				t.Fatalf("--allowedTools = %q, want only the turn gateway", allowed)
+			}
+		})
+	}
+}
