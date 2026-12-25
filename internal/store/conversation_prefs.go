@@ -62,7 +62,8 @@ func (s *Store) ListConversationViews(ctx context.Context, ownerID, query string
 }
 
 // UpsertConversationPrefs stores the organization state of one conversation for
-// the owner. A nil field keeps its previous value.
+// the owner. A nil field keeps its previous value. The read marker only moves
+// forward, so marks stored out of order never make read messages unread again.
 func (s *Store) UpsertConversationPrefs(ctx context.Context, ownerID, conversationID string, pinned, archived *bool, lastReadAt *time.Time, at time.Time) error {
 	now := at.UTC().Format(usageTimeLayout)
 	var read sql.NullString
@@ -74,10 +75,13 @@ func (s *Store) UpsertConversationPrefs(ctx context.Context, ownerID, conversati
 		ON CONFLICT(owner_id, conversation_id) DO UPDATE SET
 			pinned = COALESCE(?, conversation_prefs.pinned),
 			archived = COALESCE(?, conversation_prefs.archived),
-			last_read_at = COALESCE(?, conversation_prefs.last_read_at),
+			last_read_at = CASE
+				WHEN conversation_prefs.last_read_at IS NULL OR excluded.last_read_at > conversation_prefs.last_read_at
+				THEN COALESCE(excluded.last_read_at, conversation_prefs.last_read_at)
+				ELSE conversation_prefs.last_read_at END,
 			updated_at = excluded.updated_at`,
 		ownerID, conversationID, nullableInt(pinned), nullableInt(archived), read, now,
-		nullableInt(pinned), nullableInt(archived), read)
+		nullableInt(pinned), nullableInt(archived))
 	if err != nil {
 		return fmt.Errorf("upsert conversation prefs: %w", err)
 	}

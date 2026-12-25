@@ -760,7 +760,7 @@ final class CalangoClient {
 
   /// Edit or review a skill
   ///
-  /// Edits bump the version and re-run the safety checks. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills cannot be approved.
+  /// Edits bump the version and re-run the safety checks. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
   Future<Skill> reviewSkill(String id, SkillPatch body) async {
     final response = await _transport.sendJson(
       'PATCH',
@@ -793,6 +793,8 @@ final class CalangoClient {
   }
 
   /// Preview a template import without writing
+  ///
+  /// Reports what would be created or skipped. The detail of an agent names the provider account chosen when the owner has more than one of that kind, and any approval level that is not imported.
   Future<TemplatePlan> previewTemplate(TemplateManifest body) async {
     final response = await _transport.sendJson(
       'POST',
@@ -804,7 +806,7 @@ final class CalangoClient {
 
   /// Import a template (requires confirm=true)
   ///
-  /// Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true. Identical existing items are skipped; a differently configured agent with the same name conflicts.
+  /// Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts.
   ///
   /// [confirm]: Must be true or 1 to write; any other value is refused with 400.
   Future<TemplateResult> importTemplate(TemplateManifest body, {required String confirm}) async {
