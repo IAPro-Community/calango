@@ -35,6 +35,11 @@ export type MaestroStatus = Schemas['MaestroStatus'];
 export type MaestroUpdateResult = Schemas['MaestroUpdateResult'];
 export type PtySession = Schemas['PtySession'];
 export type PtySessionInput = Schemas['PtySessionInput'];
+export type ADEProject = Schemas['ADEProject'];
+export type ADEProjectInput = Schemas['ADEProjectInput'];
+export type ADEWorktree = Schemas['ADEWorktree'];
+export type ADEWorktreeInput = Schemas['ADEWorktreeInput'];
+export type ADEWorktreeDiff = Schemas['ADEWorktreeDiff'];
 export type SkillDiscovery = Schemas['SkillDiscovery'];
 export type DiscoveredSkill = Schemas['DiscoveredSkill'];
 export type SkippedSkill = Schemas['SkippedSkill'];
@@ -154,6 +159,19 @@ export interface CalangoClient {
   listPtySessions(): Promise<PtySession[]>;
   /** Ends the session and kills its whole process tree. */
   deletePtySession(sessionId: string): Promise<void>;
+
+  /** Authorized project directories (#82). */
+  listADEProjects(): Promise<ADEProject[]>;
+  createADEProject(input: ADEProjectInput): Promise<ADEProject>;
+  getADEProject(projectId: string): Promise<ADEProject>;
+  deleteADEProject(projectId: string): Promise<void>;
+  /** Isolated task worktrees (#83). */
+  listADEWorktrees(taskId?: string): Promise<ADEWorktree[]>;
+  createADEWorktree(input: ADEWorktreeInput): Promise<ADEWorktree>;
+  diffADEWorktree(worktreeId: string): Promise<ADEWorktreeDiff>;
+  mergeADEWorktree(worktreeId: string): Promise<ADEWorktree>;
+  /** Discards a clean worktree; requires confirm=true and keeps the branch. */
+  discardADEWorktree(worktreeId: string, confirm: boolean): Promise<void>;
   /** Read-only scan of the authorized skill directories. */
   discoverSkills(): Promise<SkillDiscovery>;
   listImportedSkills(): Promise<ImportedSkill[]>;
@@ -329,6 +347,19 @@ export function createClient(options: ClientOptions): CalangoClient {
     createPtySession: (input = {}) => request<PtySession>('POST', '/v1/pty', input),
     listPtySessions: () => request<PtySession[]>('GET', '/v1/pty'),
     deletePtySession: (sessionId) => request<void>('DELETE', `/v1/pty/${encodeURIComponent(sessionId)}`),
+    listADEProjects: () => request<ADEProject[]>('GET', '/v1/ade/projects'),
+    createADEProject: (input) => request<ADEProject>('POST', '/v1/ade/projects', input),
+    getADEProject: (projectId) => request<ADEProject>('GET', `/v1/ade/projects/${encodeURIComponent(projectId)}`),
+    deleteADEProject: (projectId) => request<void>('DELETE', `/v1/ade/projects/${encodeURIComponent(projectId)}`),
+    listADEWorktrees: (taskId) =>
+      request<ADEWorktree[]>('GET', `/v1/ade/worktrees${taskId ? `?task_id=${encodeURIComponent(taskId)}` : ''}`),
+    createADEWorktree: (input) => request<ADEWorktree>('POST', '/v1/ade/worktrees', input),
+    diffADEWorktree: (worktreeId) =>
+      request<ADEWorktreeDiff>('GET', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/diff`),
+    mergeADEWorktree: (worktreeId) =>
+      request<ADEWorktree>('POST', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/merge`),
+    discardADEWorktree: (worktreeId, confirm) =>
+      request<void>('POST', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/discard`, { confirm }),
 
     discoverSkills: () => request<SkillDiscovery>('GET', '/v1/skill-imports/discover'),
     listImportedSkills: () => request<ImportedSkill[]>('GET', '/v1/skill-imports'),

@@ -37,6 +37,8 @@ tags:
     description: Discovery and import of Claude Code and Codex skills from authorized directories.
   - name: license
     description: Offline-verified node license and effective plan.
+  - name: ade
+    description: Authorized project directories (#82) and isolated task worktrees (#83).
 paths:
   /healthz:
     get:
@@ -1572,6 +1574,144 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/UsageRow" }
+  /v1/ade/projects:
+    get:
+      operationId: listADEProjects
+      tags: [ade]
+      summary: List authorized projects
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ADEProject" }
+    post:
+      operationId: createADEProject
+      tags: [ade]
+      summary: Authorize a repository directory as a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ADEProjectInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEProject" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/projects/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getADEProject
+      tags: [ade]
+      summary: Get one project
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEProject" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteADEProject
+      tags: [ade]
+      summary: Remove a project with no active worktrees
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees:
+    get:
+      operationId: listADEWorktrees
+      tags: [ade]
+      summary: List worktrees, optionally of one task
+      parameters:
+        - name: task_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ADEWorktree" }
+    post:
+      operationId: createADEWorktree
+      tags: [ade]
+      summary: Create an isolated branch and checkout for a task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ADEWorktreeInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEWorktree" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/diff:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: diffADEWorktree
+      tags: [ade]
+      summary: Working tree changes of a worktree
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEWorktreeDiff" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/merge:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: mergeADEWorktree
+      tags: [ade]
+      summary: Merge the worktree branch into the project default branch after a clean SDK merge preview
+      description: >-
+        Refuses with 409 when the project checkout is not on its default branch (it is never
+        switched), when the worktree has uncommitted changes or is on another branch, and on
+        conflicts. The checkout is removed after the merge and the worktree becomes discarded.
+        If files ignored by Git remain in it, nothing is deleted and the worktree stays active.
+      responses:
+        "200":
+          description: Merged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEWorktree" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/discard:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: discardADEWorktree
+      tags: [ade]
+      summary: Discard a clean worktree; requires confirm=true, keeps the branch
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ADEWorktreeDiscardInput" }
+      responses:
+        "204": { description: Discarded }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     device:
@@ -2220,6 +2360,65 @@ components:
         quiet_end: { type: integer }
         max_retries: { type: integer }
         notify_on: { type: string, enum: [always, news, failure] }
+    ADEProject:
+      type: object
+      required: [id, name, repo_path, default_base, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        repo_path: { type: string }
+        default_base: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ADEProjectInput:
+      type: object
+      required: [name, repo_path]
+      properties:
+        name: { type: string }
+        repo_path: { type: string }
+        default_base: { type: string }
+    ADEWorktree:
+      type: object
+      required: [id, project_id, task_id, branch, path, base_commit, state, created_at, updated_at]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        task_id: { type: string }
+        branch: { type: string }
+        path: { type: string }
+        base_commit: { type: string }
+        state: { type: string, enum: [active, discarded] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ADEWorktreeInput:
+      type: object
+      required: [project_id, name]
+      properties:
+        project_id: { type: string }
+        task_id: { type: string }
+        name: { type: string }
+        base: { type: string }
+    ADEWorktreeDiscardInput:
+      type: object
+      required: [confirm]
+      properties:
+        confirm: { type: boolean }
+    ADEChange:
+      type: object
+      required: [path]
+      properties:
+        path: { type: string }
+        index: { type: string }
+        worktree: { type: string }
+        original_path: { type: string }
+    ADEWorktreeDiff:
+      type: object
+      required: [worktree_id, changes]
+      properties:
+        worktree_id: { type: string }
+        changes:
+          type: array
+          items: { $ref: "#/components/schemas/ADEChange" }
     TemplatePlanItem:
       type: object
       required: [name, action]
