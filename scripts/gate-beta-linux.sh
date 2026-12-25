@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
 # Roteiro assistido do gate do beta Linux (#285), para rodar no Pop!_OS real.
-# Uso: bash scripts/gate-beta-linux.sh <pasta do artefato> [relatorio.md]
-#   A pasta é o artefato da CI descompactado: .deb, AppImage, SHA256SUMS e ORIGEM.txt.
-# O script confere o que a máquina pode provar e pergunta o que só a pessoa vê. Não instala,
-# não usa sudo, não lê conteúdo do Calango e não envia nada. O relatório fica no computador;
-# revise antes de publicar. Resposta sem demonstração deve ser "n" ou "p" (pendente).
+# Uso: bash scripts/gate-beta-linux.sh <artefato.zip> [relatorio.md]
+#   O zip é o artefato calango-linux-interno-nao-assinado-x64, como baixado do GitHub Actions.
+# Antes de qualquer instalação, confere o conteúdo exato, os checksums e se o zip é o que a CI
+# da develop publicou; se algo divergir, para ali. Depois pergunta o que só a pessoa vê. Não
+# instala, não usa sudo, não lê conteúdo do Calango e não envia nada: a única rede é a consulta
+# pública ao GitHub (gh). O relatório fica no computador; revise antes de publicar. Resposta
+# sem demonstração deve ser "n" ou "p" (pendente).
 set -uo pipefail
-dir="${1:-}"
+repo=IAPro-Community/calango
+artifact=calango-linux-interno-nao-assinado-x64
+zip="${1:-}"
 report="${2:-gate-beta-linux-$(date +%Y%m%d-%H%M).md}"
-if [ ! -f "$dir/SHA256SUMS" ]; then
-  echo "uso: $0 <pasta do artefato com SHA256SUMS> [relatorio.md]" >&2
+if [ ! -f "$zip" ] || ! command -v unzip >/dev/null; then
+  echo "uso: $0 <artefato.zip> [relatorio.md] (requer unzip)" >&2
   exit 2
 fi
-deb="$(find "$dir" -maxdepth 1 -name 'Calango-*-linux-amd64.deb' | head -1)"
+work="$(mktemp -d)" || exit 2
+trap 'rm -rf -- "$work"' EXIT
+dir="$work/apps/desktop/release"
 data="${XDG_CONFIG_HOME:-$HOME/.config}/calango/calango.db"
 failed=0
 pending=0
@@ -41,27 +47,72 @@ ask() { # item, instrução
 wait_for() { read -r -p "$1 Pressione Enter ao terminar. " _ || true; }
 installed() { dpkg-query -W -f='${Status} ${Version}' calango-desktop 2>/dev/null; }
 
+stop() { # motivo
+  line ""
+  line "Interrompido antes da instalação: $1"
+  printf '\nINTERROMPIDO: %s\nNão instale este pacote. Relatório: %s\n' "$1" "$report" >&2
+  exit 1
+}
+# exact_contents exige um .deb, um AppImage, ORIGEM.txt e SHA256SUMS, sem nada a mais, e um
+# manifesto que cite exatamente os três primeiros.
+exact_contents() {
+  local names listed
+  names="$(cd "$dir" && find . -mindepth 1 -printf '%y %P\n' | LC_ALL=C sort)" || return 1
+  [ "$(grep -cE '^f Calango-[0-9A-Za-z.+~-]+-linux-amd64\.deb$' <<<"$names")" = 1 ] || return 1
+  [ "$(grep -cE '^f Calango-[0-9A-Za-z.+~-]+-linux-x86_64\.AppImage$' <<<"$names")" = 1 ] || return 1
+  grep -qx 'f ORIGEM.txt' <<<"$names" && grep -qx 'f SHA256SUMS' <<<"$names" || return 1
+  [ "$(wc -l <<<"$names")" = 4 ] || return 1
+  listed="$(sed -nE 's/^[0-9a-f]{64} [ *](.+)$/f \1/p' "$dir/SHA256SUMS" | LC_ALL=C sort)"
+  [ "$(wc -l <"$dir/SHA256SUMS")" = 3 ] && [ "$listed" = "$(grep -vx 'f SHA256SUMS' <<<"$names")" ]
+}
+
 os="$(. /etc/os-release && echo "$PRETTY_NAME")"
-version="$(dpkg-deb -f "$deb" Version 2>/dev/null)"
 : >"$report" || exit 2
 line "# Gate do beta Linux (#285)"
 line ""
 line "- Data: $(date +%Y-%m-%d)"
 line "- Sistema: $os, kernel $(uname -r), $(uname -m)"
 line "- Sessão: ${XDG_CURRENT_DESKTOP:-desconhecida}, ${XDG_SESSION_TYPE:-desconhecida}"
-line "- Pacote: $(basename "$deb"), versão ${version:-desconhecida}"
+
+unzip -q "$zip" -d "$work" 2>/dev/null || stop "o zip não pôde ser aberto"
+exact_contents || stop "o artefato não tem exatamente um .deb, um AppImage, ORIGEM.txt e SHA256SUMS"
+(cd "$dir" && sha256sum --check --strict --status SHA256SUMS) || stop "checksum divergente"
+commit="$(sed -nE 's/^commit ([0-9a-f]{40})$/\1/p' "$dir/ORIGEM.txt")"
+run="$(sed -nE 's/^run ([0-9]+)$/\1/p' "$dir/ORIGEM.txt")"
+{ [ -n "$commit" ] && [ -n "$run" ]; } || stop "ORIGEM.txt sem commit ou execução"
+
+# Os hashes de dentro do zip não provam de onde ele veio; quem prova é o registro do GitHub.
+digest="sha256:$(sha256sum "$zip" | cut -d' ' -f1)"
+query_run='[.head_sha, .head_branch, .event, .path, .conclusion] | join(" ")'
+query_digest=".artifacts[] | select(.name == \"$artifact\") | .digest"
+if remote_run="$(gh api "repos/$repo/actions/runs/$run" --jq "$query_run" 2>/dev/null)" &&
+  remote_digest="$(gh api "repos/$repo/actions/runs/$run/artifacts" --jq "$query_digest" 2>/dev/null)"; then
+  [ "$remote_run" = "$commit develop push .github/workflows/ci.yml success" ] ||
+    stop "a execução $run não é uma CI verde da develop no commit $commit"
+  [ "$remote_digest" = "$digest" ] || stop "o zip não é o que a execução $run publicou"
+  origin="PASSOU|digest e commit conferidos no GitHub"
+else
+  printf '\nNão consegui consultar o GitHub. Abra https://github.com/%s/actions/runs/%s e confira:\n' "$repo" "$run"
+  printf '  branch develop, execução verde, commit %s\n  digest do artefato %s\n' "$commit" "$digest"
+  read -r -p "  Tudo igual? [s]im / [n]ão: " answer || answer=n
+  case "$answer" in s | S) origin="PASSOU|conferido pela pessoa na página da execução" ;; *) stop "origem não confirmada no GitHub" ;; esac
+fi
+
+deb="$(find "$dir" -name 'Calango-*-linux-amd64.deb')"
+version="$(dpkg-deb -f "$deb" Version 2>/dev/null)" || stop "o .deb não pôde ser lido"
+line "- Pacote: $(basename "$deb"), versão $version"
 line "- Versão instalada antes: $(installed || echo nenhuma)"
-line "- Origem: $(tr '\n' ' ' <"$dir/ORIGEM.txt" 2>/dev/null || echo 'desconhecida: artefato sem ORIGEM.txt')"
+line "- Origem: commit $commit, execução $run, $digest"
 line ""
 line "| Item | Estado | Como |"
 line "|---|---|---|"
-
+result "Conteúdo e checksums do artefato" PASSOU "conferido pelo script"
+result "Origem do artefato" "${origin%%|*}" "${origin#*|}"
 case "$os" in Pop!_OS*) result "Pop!_OS real" PASSOU "$os" ;; *) result "Pop!_OS real" PENDENTE "sistema atual: $os" ;; esac
-auto "Checksums do artefato" bash -c 'cd "$1" && sha256sum --check --strict SHA256SUMS' _ "$dir"
 
 existed=no
 [ -f "$data" ] && existed=yes
-printf '\nInstale ou atualize em outro terminal:\n  sudo apt install "%s"\n' "$(realpath "$deb")"
+printf '\nInstale ou atualize em outro terminal:\n  sudo apt install "%s"\n' "$deb"
 wait_for ""
 auto "Versão do artefato instalada" test "$(installed)" = "install ok installed $version"
 auto "Entrada de menu instalada" test -f /usr/share/applications/calango-desktop.desktop
