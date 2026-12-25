@@ -23,7 +23,7 @@ vi.mock('./FileEditor', () => ({
     t: (k: string) => string;
     dirty: boolean;
     saving: boolean;
-    onSave: () => void;
+    onSave: (snapshot: string) => void;
     onReload: () => void;
     onChange: (v: string) => void;
   }) => (
@@ -36,7 +36,7 @@ vi.mock('./FileEditor', () => ({
       <button type="button" onClick={onReload}>
         {t('fileReload')}
       </button>
-      <button type="button" onClick={onSave} disabled={!dirty || saving}>
+      <button type="button" onClick={() => onSave(value)} disabled={!dirty || saving}>
         {t('fileSave')}
       </button>
     </div>
