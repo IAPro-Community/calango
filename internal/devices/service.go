@@ -124,6 +124,42 @@ func (s *Service) Pair(ctx context.Context, code, name, platform string) (Paired
 // Authenticate returns the active device that owns token and records the access. An
 // empty, unknown or revoked token is core.ErrUnauthorized.
 func (s *Service) Authenticate(ctx context.Context, token string) (core.Device, error) {
+	return s.authenticate(ctx, token, "")
+}
+
+// AuthenticateForOwner binds the token to the node's configured owner before
+// recording access. A foreign device is indistinguishable from an unknown token.
+func (s *Service) AuthenticateForOwner(ctx context.Context, ownerID, token string) (core.Device, error) {
+	if ownerID == "" {
+		return core.Device{}, core.ErrUnauthorized
+	}
+	return s.authenticate(ctx, token, ownerID)
+}
+
+// CheckTokenForOwner validates a device for the node owner without recording
+// activity. Long-lived streams use it to enforce revocation without keeping
+// an idle session alive.
+func (s *Service) CheckTokenForOwner(ctx context.Context, ownerID, token string) (core.Device, error) {
+	if ownerID == "" {
+		return core.Device{}, core.ErrUnauthorized
+	}
+	return s.checkToken(ctx, token, ownerID)
+}
+
+func (s *Service) authenticate(ctx context.Context, token, ownerID string) (core.Device, error) {
+	d, err := s.checkToken(ctx, token, ownerID)
+	if err != nil {
+		return core.Device{}, err
+	}
+	at := s.now()
+	if err := s.repo.TouchDevice(ctx, d.ID, at); err != nil {
+		return core.Device{}, err
+	}
+	d.LastSeenAt = at
+	return d, nil
+}
+
+func (s *Service) checkToken(ctx context.Context, token, ownerID string) (core.Device, error) {
 	if token == "" {
 		return core.Device{}, fmt.Errorf("%w: missing token", core.ErrUnauthorized)
 	}
@@ -134,14 +170,12 @@ func (s *Service) Authenticate(ctx context.Context, token string) (core.Device, 
 	if err != nil {
 		return core.Device{}, fmt.Errorf("authenticate: %w", err)
 	}
+	if ownerID != "" && d.OwnerID != ownerID {
+		return core.Device{}, core.ErrUnauthorized
+	}
 	if !d.Active() {
 		return core.Device{}, fmt.Errorf("%w: device revoked", core.ErrUnauthorized)
 	}
-	at := s.now()
-	if err := s.repo.TouchDevice(ctx, d.ID, at); err != nil {
-		return core.Device{}, err
-	}
-	d.LastSeenAt = at
 	return d, nil
 }
 

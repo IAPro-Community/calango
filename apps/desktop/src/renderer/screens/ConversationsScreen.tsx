@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { Agent, Approval, Conversation, Message, Run } from '@calango/sdk-ts';
 import { ApprovalCard, Badge, type BadgeProps, Button, Card, cn, Field, Input, PageHeader, Select, Textarea } from '@';
 import { usePoll } from '../usePoll';
@@ -40,9 +40,42 @@ export function ConversationsScreen({ client, t }: ScreenProps) {
   }, [client]);
   const { data, error, refresh } = usePoll(load, 5_000);
   const [selected, setSelected] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [organizeError, setOrganizeError] = useState<string | null>(null);
+  const searchId = useId();
 
   const conversations = data?.conversations ?? [];
   const agents = data?.agents ?? [];
+  const needle = query.trim().toLocaleLowerCase('pt-BR');
+  const visible = conversations
+    .filter((conversation) => {
+      const archived = conversation.archived === true;
+      if (archived && !showArchived) return false;
+      if (needle === '') return true;
+      return (
+        conversation.title.toLocaleLowerCase('pt-BR').includes(needle) ||
+        (conversation.agent_name ?? '').toLocaleLowerCase('pt-BR').includes(needle)
+      );
+    })
+    .sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true));
+
+  async function organize(conversationId: string, patch: { pinned?: boolean; archived?: boolean; read?: boolean }) {
+    setOrganizeError(null);
+    try {
+      await client.organizeConversation(conversationId, patch);
+      refresh();
+    } catch (err) {
+      setOrganizeError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function select(conversation: Conversation) {
+    setSelected(conversation.id);
+    if ((conversation.unread ?? 0) > 0) {
+      void organize(conversation.id, { read: true });
+    }
+  }
 
   function created(id: string) {
     refresh();
@@ -50,7 +83,7 @@ export function ConversationsScreen({ client, t }: ScreenProps) {
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-col gap-md">
+    <section className="flex h-full min-h-0 flex-col gap-md" aria-busy={data === null && error === null}>
       <PageHeader title={t('navConversations')} />
       <div className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] gap-md">
         <Card className="self-start">
@@ -58,34 +91,81 @@ export function ConversationsScreen({ client, t }: ScreenProps) {
           {conversations.length === 0 ? (
             <p className="muted">{t('conversationEmptyList')}</p>
           ) : (
-            <ul className="m-0 flex list-none flex-col gap-xs p-0">
-              {conversations.map((conversation: Conversation) => {
-                const active = conversation.id === selected;
-                return (
-                  <li key={conversation.id}>
-                    <button
-                      type="button"
-                      className={cn(
-                        'flex w-full cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit',
-                        active ? 'border-leaf bg-ok-soft' : 'border-line bg-paper hover:brightness-110',
-                      )}
-                      aria-current={active ? 'true' : undefined}
-                      onClick={() => setSelected(conversation.id)}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={cn('size-2 shrink-0 rounded-[2px]', active ? 'bg-leaf' : 'bg-clay')}
-                      />
-                      <span className="truncate">{conversation.title}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <>
+              <Field label={t('conversationSearchLabel')}>
+                <Input id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
+              </Field>
+              <button
+                type="button"
+                aria-pressed={showArchived}
+                className="cursor-pointer self-start rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                onClick={() => setShowArchived((value) => !value)}
+              >
+                {t('conversationShowArchived')}
+              </button>
+              {visible.length === 0 ? (
+                <p className="muted" aria-live="polite">
+                  {t('conversationNoResults')}
+                </p>
+              ) : (
+                <ul className="m-0 flex list-none flex-col gap-xs p-0">
+                  {visible.map((conversation: Conversation) => {
+                    const active = conversation.id === selected;
+                    const pinned = conversation.pinned === true;
+                    const archived = conversation.archived === true;
+                    const unread = conversation.unread ?? 0;
+                    return (
+                      <li key={conversation.id} className="flex items-stretch gap-2xs">
+                        <button
+                          type="button"
+                          className={cn(
+                            'flex min-w-0 flex-1 cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+                            active ? 'border-leaf bg-ok-soft' : 'border-line bg-paper hover:brightness-110',
+                          )}
+                          aria-current={active ? 'true' : undefined}
+                          onClick={() => select(conversation)}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cn('size-2 shrink-0 rounded-[2px]', active ? 'bg-leaf' : 'bg-clay')}
+                          />
+                          <span className="truncate">{conversation.title}</span>
+                          {pinned && <span className="sr-only">{`, ${t('conversationPinnedBadge')}`}</span>}
+                          {archived && <span className="sr-only">{`, ${t('conversationArchivedBadge')}`}</span>}
+                          {unread > 0 && (
+                            <span className="ml-auto shrink-0 rounded-xs bg-ok-soft px-xs font-mono text-[11px] leading-[15px] font-medium text-moss-text">
+                              {unread}
+                              <span className="sr-only"> {t('conversationUnreadBadge')}</span>
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={pinned}
+                          aria-label={`${pinned ? t('conversationUnpin') : t('conversationPin')}: ${conversation.title}`}
+                          className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                          onClick={() => void organize(conversation.id, { pinned: !pinned })}
+                        >
+                          {pinned ? t('conversationUnpin') : t('conversationPin')}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`${archived ? t('conversationRestore') : t('conversationArchive')}: ${conversation.title}`}
+                          className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                          onClick={() => void organize(conversation.id, { archived: !archived })}
+                        >
+                          {archived ? t('conversationRestore') : t('conversationArchive')}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
           )}
-          {error && (
+          {(error || organizeError) && (
             <p className="error" role="alert">
-              {error}
+              {organizeError ?? error}
             </p>
           )}
         </Card>
@@ -321,7 +401,11 @@ function RunWatcher({ client, t, runId }: ScreenProps & { runId: string }) {
             {status === undefined ? t('commonLoading') : t(RUN_STATUS_KEY[status])}
           </Badge>
         </output>
-        {run?.error_code && <span className="font-mono text-[12px] text-ink-soft">{run.error_code}</span>}
+        {run?.error_code && (
+          <span className="font-mono text-[12px] text-ink-soft">
+            {run.error_code === 'harness_not_installed' ? t('runErrorHarnessNotInstalled') : run.error_code}
+          </span>
+        )}
         {error && (
           <span className="error" role="alert">
             {error}

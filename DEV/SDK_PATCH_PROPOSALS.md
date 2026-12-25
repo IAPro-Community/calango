@@ -1,146 +1,70 @@
-# Patch proposto ao IAPro-SDK (Subagente C, v0.2.0)
+# IAPro-SDK — propostas reconciliadas
 
-## Pin consumido pelo Calango
+## Pin corrente e proveniência
 
-```
-github.com/IAPro-Community/IAPro-SDK v0.0.0-20261201014408-028ae3a56c48
-```
+No `go.mod` do Calango em `688b3ded50058fe036ae6d627110fab23222dd2a`, o pin corrente é
+`github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220044606-acdcf596f235`.
+O commit [acdcf596f235](https://github.com/IAPro-Community/IAPro-SDK/commit/acdcf596f235a07ddd7224ed416873258a20b5cb)
+trata do encerramento de jobs Windows. O README nesse pin descreve os
+contratos de provedores e custo, não um fluxo de imagem validado. As provas de
+resolução externa e CI registradas abaixo referem-se ao pin histórico
+`5ba01c737781`; não são revalidação do pin atual.
 
-- Commit: `028ae3a56c48` (PR #244 do Calango, bump do SDK para a fundação
-  Git/worktrees).
-- Pin anterior: `v0.0.0-20261130203255-7ff06ee54388` (PR #235 do Calango).
-  As Propostas 1 e 2 continuam integradas e disponíveis neste pin.
-- Origem: módulo Go imutável; o fonte não é vendorizado. `third_party/iapro-sdk/`
-  guarda apenas `LICENSE` e `NOTICE`, como exige o `NOTICE` do Calango.
-- O repositório `/projetos/IAPro-SDK` foi somente lido nesta execução: nada foi
-  alterado, commitado ou publicado lá.
+No recorte histórico abaixo, o Calango consumia `github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220025351-5ba01c737781`, código publicado primeiro na branch `integration/overnight-linux` do SDK, em `5ba01c737781893c62fb7bad732a84ef9c2211e5`. `go get` por SHA, `go list -m -json` e `go mod verify` confirmaram resolução externa em `go/pkg/mod`, com `GOWORK=off` e sem replace. O workspace privado serviu somente ao experimento anterior e foi removido.
+
+- Módulo: `h1:g1AxdpPJW3ytbXql0fDKdlDBSBTIwEkhJFMtNamFdxY=`.
+- go.mod: `h1:SLKQqo08JxcQgDi8pcuQdvy+HJWoJ5AI/Cgp6khgutg=`.
+- [PR SDK44](https://github.com/IAPro-Community/IAPro-SDK/pull/44): limite de discovery através de invalidação e lifecycle non-turn. Main, tags e releases não foram movidas por esse recorte.
+
+Os pins `7ff06ee54388`, `028ae3a56c48`, `b4440015577f` e `a6edea9f64db` identificam etapas históricas. O snapshot original de01/12/2026 foi escrito durante uma execução em que o SDK era somente lido; isso não descreve o trabalho publicado acima. Não reimplementar propostas já adotadas com base naquele snapshot.
 
 ## Estado das propostas
 
-| Proposta | Situação |
-|---|---|
-| 1 — limpeza de descendentes no cancelamento | **Integrada** desde o pin `7ff06ee54388` (`providers/process`, `Options{ProcessGroup}`), presente em `028ae3a56c48` |
-| 2 — contrato de conformidade compartilhado | **Integrada**: o SDK publica `providers/conformance`; `internal/conformance` já delega o vocabulário a ele |
-| 3 — eventos de uso monotônicos no parser de streaming | Em aberto: o host mantém a contagem monotônica no adaptador Anthropic |
-| 4 — grupo de processos para comandos que não são turno | Em aberto (abaixo) |
-| 5 — geração assíncrona de uma imagem | Proposta de contrato para [Calango #286](https://github.com/IAPro-Community/calango/issues/286); sem implementação ou provedor homologado |
+| Proposta | Estado e implementação compartilhada | Fronteira que permanece no host |
+|---|---|---|
+|1 — descendentes de turno | **Implementada e adotada.** `providers/process.RunWithOptions` com `Options{ProcessGroup:true}`; Codex usa o runner real do SDK. | Binário, flags, HOME, ambiente permitido, workspace, MCP, autorização e quando cancelar. |
+|2 — conformidade | **Implementada e adotada.** `providers/conformance`; `internal/conformance` delega tipos, vocabulário e fronteira de fallback ao SDK. | Fixtures de cada adaptador, protocolo efetivamente suportado e interpretação do resultado no produto. |
+|3 — contadores cumulativos monotônicos | **Implementada e adotada.** `providers.UsageCounter`; `internal/anthropic/anthropic.go` usa Input/Output/Fill para eventos repetidos e fora de ordem. | Parser SSE, exigência de evento terminal, estimativa de uso faltante, reservas e ledger. Não é necessário criar outro adapter SSE no SDK para compartilhar o contador. |
+|4 — comandos non-turn | **Implementada e adotada.** `process.Start`/`Command.Wait`, `CheckLoginStatusWithOptions`, `StartStdioRPCWithOptions` e `DedicatedQuotaConfig.ProcessOptions`. | Factories autorizadas e configuração de conta. Disponibilidade, login de quota e app-server de quota selecionam o mesmo cleanup do SDK; o executor npm/Maestro também usa o lifecycle genérico, sem tornar esse comando um turno de modelo. |
+|5 — geração assíncrona de uma imagem | **Proposta, não implementada.** Refinamento de [Calango #286](https://github.com/IAPro-Community/calango/issues/286). | Autorização, orçamento durável, aprovação, isolamento de artefato e retenção; modelo e conta de teste ainda a decidir. |
 
-## Proposta 1 — limpeza de descendentes no cancelamento (genérica) — integrada
+## Lifecycle e compatibilidade
 
-**Onde:** `providers/process/run.go` (SDK).
+`process.Start(cmd, opts)` configura/inicia/arma na mesma goroutine. `Command` é retornado por valor, sem mutex/Once copiado: um proprietário e uma chamada a Wait. I/O deve estar configurado antes de Start. `Command.Wait` faz reap e libera os recursos depois de o callback de cancelamento terminar. O RPC mantém pipes, framing, serialização e Close idempotente; não foi substituído por um executor fictício.
 
-**Por que é do SDK:** a morte de descendentes é lógica genérica de execução de
-CLI, igual a `runtime.EnvSet` e ao decoder de JSONL. O host decide a política
-(lançamento, sandbox, aprovação), mas a mecânica de matar o grupo de
-processos pertence à biblioteca que executa o processo.
+O SDK preserva `CheckLoginStatus`, `StartStdioRPC` e `Run` com opções zero para consumidores externos ainda existentes. O Calango seleciona as opções explícitas; não mantém alias local de implementação antiga. Foram removidos `commandWithHome`, `process_group_unix.go`, `process_group_windows.go` e seus testes do helper privado. As provas substitutas exercitam as APIs públicas SDK e os três caminhos reais do host, com descendentes observáveis antes do cancelamento.
 
-**Estado no Calango:** **integrada no SDK**. O pin
-`v0.0.0-20261130203255-7ff06ee54388` traz `providers/process` com
-`Options{ProcessGroup: true}`: grupo de processos no POSIX e **job object**
-no Windows, com o CLI iniciado suspenso e atribuído ao job antes de ser
-retomado, o que fecha a corrida de criação de filhos. O pin
-`v0.0.0-20261201014408-028ae3a56c48` mantém a mesma interface pública.
+Com grupo explicitamente solicitado, a preparação falha fechada se Windows não puder criar/atribuir o job ou se a plataforma não suportar grupos/jobs. Em Windows o CLI é criado suspenso e só retomado depois da atribuição, sem watcher concorrente lendo `cmd.Process`. Erros anteriores à execução podem certificar `ErrNotDispatched`; falha de Wait ou comando previamente iniciado não recebe esse certificado.
 
-O host consome a opção pública no runner de turno
-(`internal/harness/codex.go`, `Complete`) e não mantém uma segunda
-implementação desse caminho. O comportamento está provado por teste com
-controle negativo (`internal/harness/codex_descendants_test.go`,
-`internal/harness/process_group_windows_test.go`): sem o grupo de processos,
-o processo filho sobrevive ao cancelamento.
+Grupos/jobs são mecânica de lifecycle, não sandbox, autorização de ferramentas ou contenção de processo deliberadamente evasivo. Não presumir que um comando curto nunca cria descendentes. Login status e app-server precisam da mesma política explícita.
 
-**Restante:** o runner do SDK só expõe `ProcessGroup` para turnos de
-modelo. O comando `codex login status` (que o SDK executa por um caminho
-próprio) ainda cancela pelo callback do host
-(`internal/harness/process_group_unix.go` e `process_group_windows.go`).
-Proposta 4 abaixo.
+No Maestro, o daemon cancela e aguarda o scheduler antes de fechar o banco. Isso cobre SIGTERM normal do worker; não promete sobrevivência/cleanup após SIGKILL nem que toda recuperação termine em dois segundos. A recuperação de ativação continua usando seu contexto separado e limitado a dois minutos.
 
-**Esboço do patch:**
+## Discovery de versão — correção adicional da issue13
 
-```go
-// RunOptions are the optional process behaviors of a structured CLI run.
-type RunOptions struct {
-	// ProcessGroup puts the command in its own process group (POSIX). A
-	// canceled run then kills the CLI and every process it spawned.
-	ProcessGroup bool
-}
+`runtime/versionprobe.Cache` conta runners realmente ativos, inclusive os de gerações invalidadas. Invalidate limpa resultados/coalescing, mas não libera slots de processos ainda em execução; cancelar waiters também não libera esses slots. O defeito reproduzido admitia o257º runner com256ativos. Regressões cobrem saturação, cancelamento, recuperação dos slots e conclusão antiga sem substituir o resultado novo.
 
-// RunWithOptions is Run with explicit process behaviors.
-func RunWithOptions(ctx context.Context, launch Launch, prompt string, decoder Decoder, opts RunOptions) (providers.RunResult, error) {
-	// ... hoje: cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.WaitDelay
-	// novo: se opts.ProcessGroup, configurar Setpgid no SysProcAttr e
-	// substituir cmd.Cancel por uma função que mata o grupo inteiro.
-}
-```
+Isso não conclui todos os critérios de lifecycle/discovery da issue13 e não transforma uma versão detectada em prova de login ou capacidade do provider.
 
-Pontos de atenção para o SDK:
+## Evidência e limites
 
-1. `cmd.Cancel` do `exec.CommandContext` mata apenas o processo direto. O SDK
-   precisa de uma opção explícita, porque o comportamento muda conforme a
-   política do host.
-2. A limpeza de descendentes no Windows exige job object; a implementação
-   precisa manter o caminho POSIX e declarar a limitação no Windows.
-3. A mudança precisa manter `Run` como hoje (compatibilidade) e o teste de
-   controle negativo junto.
+- SDK: vet/test completos no Linux com Go1.23 e1.25; vet/race completos Go1.26. Provas reais de subprocessos para login cancelado, Close concorrente, RPC pendente cancelado e distinção pré/pós-despacho.
+- Primeiro CI de `f80482b` falhou nas novas provas Windows: a fixture comparava um errno POSIX sintético do Go com Winsock10061. Corrigido somente o reconhecimento nativo, mantendo conexão recusada, prontidão, prazos e asserts. Nenhuma alteração de runtime ou skip para aprovar.
+- CI exata de `5ba01c7`: [push50572718039](https://github.com/IAPro-Community/IAPro-SDK/actions/runs/50572718039), [PR50572720792](https://github.com/IAPro-Community/IAPro-SDK/actions/runs/50572720792) e [análise50572717986](https://github.com/IAPro-Community/IAPro-SDK/actions/runs/50572717986), todas SUCCESS. Windows/macOS executaram vet/test; race Windows foi skipped pela condição preexistente do workflow, não é uma prova de race Windows.
+- Smoke fora da suíte SDK usou printf real, RPC stdio local sintético e shell exit7; HOME isolado, sem credenciais. Não é login ou quota real.
+- Smoke do daemon e cliente TS reais atravessou24 checkpoints: criação/replay, vínculo antes do dispatch, execução pelo SDK, filho real cancelado, retry explícito, restart sem redispatch, CAS concorrente, tombstone e histórico privado. CLI e metadata npm eram fixtures privadas, não mocks de produção; perfis e executáveis sintéticos foram removidos.
+- Shutdown Maestro: daemon real com npm view sintético e filho sleep real saiu0 em SIGTERM, mas deixava o filho vivo antes da correção. Regressão permanente e o mesmo smoke depois comprovam término do filho. Ambiente, stdout, erro sanitizado e recuperação existente continuam testados.
+- Revisão arquitetural independente aprovou SDK/lifecycle/cutover por inspeção e leitura das evidências; não equivale a revisão humana ou jurídica.
 
-## Proposta 2 — contrato de conformidade compartilhado (genérico) — integrada
-
-**Onde:** pacote `providers/conformance` no SDK.
-
-**Por que é do SDK:** a issue #117 pede um contrato de testes comum para os
-adaptadores de IA e proíbe duplicar a suíte do SDK.
-
-**Escopo:** o vocabulário de desfecho (`succeeded`,
-`failed_before_output`, `failed_after_output`, `canceled`, `auth_failed`,
-`unavailable`) e a avaliação da fronteira de cadeia por
-`routing.CanAdvanceChain`. O pacote do SDK é pequeno e sem política de host.
-
-**Estado no Calango:** **integrada** desde o pin `7ff06ee54388`, mantida em
-`028ae3a56c48`.
-`internal/conformance` delega o vocabulário e a decisão ao SDK
-(`sdk.Outcome`, `sdk.Evidence.FallbackAllowed`) e não reimplementa regra
-nenhuma. A suíte de adapters do host consome esse contrato; a verificação
-de que o documento de conformidade e o código não divergem é do host e roda
-na CI (`internal/conformance/contract_test.go`).
-
-## Proposta 3 — eventos de uso monotônicos no parser de streaming
-
-**Onde:** adaptadores de streaming que traduzem contadores cumulativos
-(ex.: Messages API do Anthropic).
-
-**Observação:** o adaptador do Calango já trata a contagem como monotônica
-(`internal/anthropic/anthropic.go`): um evento repetido ou fora de ordem não
-reduz a medição. Se o SDK passar a oferecer adaptadores de streaming com o
-mesmo contrato, essa regra deve ficar lá, e o host passa a consumi-la.
-
-**Estado:** não bloqueia o v0.2.0; registrado para a próxima onda de adapters.
-
-## Proposta 4 — grupo de processos também nos comandos que não são turno
-
-**Onde:** `providers/process` e `providers/codex` (SDK).
-
-**Por que é do SDK:** a mecânica de matar a árvore de processos já é do SDK
-(Proposta 1). O que falta é a mesma opção no caminho de `codex login status`,
-que o SDK executa por um runner próprio e que hoje não recebe
-`Options{ProcessGroup}`.
-
-**Escopo sugerido:** `providers/codex.CheckLoginStatus` (e qualquer outro
-comando de curta duração) deveria aceitar a mesma opção de grupo de
-processos, para que o host possa remover
-`internal/harness/process_group_unix.go` e
-`internal/harness/process_group_windows.go` por completo.
-
-**Estado no Calango:** em aberto. O host mantém o mínimo para esse caminho
-(comentário apontando para esta proposta), como autoriza a regra 3 de
-`DEV/REGRAS_SDK_NEXUS.md`. O risco é baixo: `codex login status` não cria
-descendentes na prática, e o callback do host encerra o processo direto.
+Nada disso certifica provider real, autorização para usar conta pessoal, paridade integral Nexus36, Remote Connect, piloto humano, release ou instaladores antigos. Não transportar política de produto, credenciais ou execução paga para o SDK.
 
 ## Proposta 5 — uma imagem PNG com limite de gasto e retomada
 
 **Estado: refinamento, não implementada.** A primeira prova é uma imagem para
 um único projeto. Não inclui vídeo, lote, fallback entre contas ou publicação.
-O pin `028ae3a56c48` descreve um [contrato compartilhado de provedores e
-custos](https://github.com/IAPro-Community/IAPro-SDK/blob/028ae3a56c48849385cd5a83be6e0f89d514a495/README.md),
-não uma integração de geração de imagem homologada. Não converter imagem em
+O pin corrente de `go.mod`, `acdcf596f235`, descreve um [contrato
+compartilhado de provedores e custos](https://github.com/IAPro-Community/IAPro-SDK/blob/acdcf596f235a07ddd7224ed416873258a20b5cb/README.md),
+mas não estabelece um adapter de imagem nem sua homologação. Não converter imagem em
 tokens fictícios para reutilizar `internal/gateway.Request.MaxOutputTokens`.
 
 **Fronteira proposta.** O SDK padroniza a consulta de capacidade por
@@ -176,9 +100,19 @@ segredo ou URL temporária.
 **Ordem para habilitar.** Rever esta fronteira com os mantenedores do SDK e
 definir responsável; implementar primeiro o contrato e sua conformidade no
 SDK e adotar um pin testado. Antes de expor a ação, comprovar isolamento de
-projeto (#82), aprovação (#54), custo e teto (#53, #60) e autorização/retenção
-do arquivo (#107). A integração do host precisa demonstrar o fluxo pelo
+projeto (#82), aprovação e recibos (#54, #57), custo e teto (#53, #60) e
+armazenamento, autorização, compartilhamento e retenção do arquivo (#107).
+O encerramento de #54 não demonstra aprovação nem recibo de mídia. A #107 é
+P3, pós-V1: este refinamento não antecipa a fase nem altera o escopo do MVP.
+É necessária decisão explícita dos mantenedores sobre o recorte de artefatos
+antes de expor a ação. A integração do host precisa demonstrar o fluxo pelo
 Desktop (solicitar, aprovar, reiniciar e reabrir a imagem). A homologação real
 é separada: modelo, conta de teste e limite aprovados, uma imagem, recibo e
 artefato verificados. Esta proposta não cria API, não habilita cobrança e não
 constitui aceite da #286.
+
+**Decisões ainda abertas:** mantenedores do SDK e do host devem acordar a
+fronteira e o responsável, recorte de artefato e retenção após V1, contrato de
+cotação e reconciliação para resultados desconhecidos; a escolha do modelo,
+conta de teste e teto de gasto são decisões de homologação, não deste texto.
+Não autoriza implementar SDK ou host, chamar um provedor ou antecipar release.

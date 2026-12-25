@@ -11,6 +11,7 @@ import (
 // Provider kinds. An account's kind selects the adapter that runs its calls.
 const (
 	ProviderKindCodex     = string(model.ProviderCodex)
+	ProviderKindClaude    = string(model.ProviderClaude)
 	ProviderKindAnthropic = "anthropic"
 )
 
@@ -41,9 +42,9 @@ func ProviderKeyOf(kind, label string) string { return sdk.AccountKey(kind, labe
 // Validate checks the kind and label. Errors wrap ErrInvalidInput.
 func (a ProviderAccount) Validate() error {
 	switch a.Kind {
-	case ProviderKindCodex, ProviderKindAnthropic:
+	case ProviderKindCodex, ProviderKindClaude, ProviderKindAnthropic:
 	default:
-		return fmt.Errorf("%w: kind must be codex or anthropic", ErrInvalidInput)
+		return fmt.Errorf("%w: kind must be codex, claude or anthropic", ErrInvalidInput)
 	}
 	if !sdk.ValidPortableLabel(a.Label) {
 		return fmt.Errorf("%w: label must be 1-32 lowercase letters, digits or hyphens", ErrInvalidInput)

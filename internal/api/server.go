@@ -28,6 +28,8 @@ import (
 	"calango/internal/pty"
 	"calango/internal/routines"
 	"calango/internal/skills"
+	"calango/internal/tasks"
+	"calango/internal/templates"
 	"calango/internal/tools"
 	"calango/internal/usage"
 )
@@ -52,16 +54,28 @@ type Config struct {
 	Routines *routines.Service
 	// Tools manages connector routes and agent grants.
 	Tools *tools.Service
+	// Tasks manages persistent work and references real conversation runs.
+	Tasks *tasks.Service
 	// Maestro manages the isolated official CLI. Nil disables its API routes.
 	Maestro *maestro.Manager
 	// Terminal runs integrated terminal sessions for /v1/pty. Nil disables its routes.
 	Terminal *pty.Manager
 	// Skills discovers and imports Claude Code and Codex skills. Nil disables its routes.
 	Skills *skills.Library
+	// SkillsBook manages proposed and approved skills (#124). Nil disables /v1/skills.
+	SkillsBook *skills.ProposalService
+	// Templates exports, previews and imports portable agent templates (#218). Nil disables its routes.
+	Templates *templates.Service
+	// ADE manages authorized projects (#82) and task worktrees (#83). Nil disables /v1/ade.
+	ADE adeService
 	// Vault stores secrets and never returns a secret value.
 	Vault VaultStore
 	// Audit reads the audit chain and exports.
 	Audit AuditLedger
+	// Privacy builds the owner data export. Nil disables GET /v1/privacy/export.
+	Privacy PrivacyExporter
+	// Discovery builds the first-use report. Nil disables GET /v1/discovery.
+	Discovery DiscoveryReader
 	// License reports the evaluated node license for GET /v1/license.
 	License LicenseReader
 	// Token is the live local bearer token; it acts with full scope.
@@ -87,15 +101,21 @@ type handler struct {
 	devices       *devices.Service
 	usage         *usage.Service
 	audit         AuditLedger
+	privacy       PrivacyExporter
+	discovery     DiscoveryReader
 	license       LicenseReader
 	vault         VaultStore
 	conversations *conversations.Service
 	events        *events.Hub
 	routines      *routines.Service
 	tools         *tools.Service
+	tasks         *tasks.Service
 	maestro       *maestro.Manager
 	terminal      *pty.Manager
 	skills        *skills.Library
+	skillsBook    *skills.ProposalService
+	templates     *templates.Service
+	ade           adeService
 	localToken    *auth.LocalToken
 	ownerID       string
 	deviceID      string
@@ -109,8 +129,8 @@ type handler struct {
 // NewHandler validates cfg and returns the node's HTTP handler.
 func NewHandler(cfg Config) (http.Handler, error) {
 	switch {
-	case cfg.Agents == nil, cfg.Memories == nil, cfg.Approvals == nil, cfg.Devices == nil, cfg.Usage == nil, cfg.Vault == nil, cfg.Audit == nil, cfg.Conversations == nil, cfg.Events == nil, cfg.Accounts == nil, cfg.Routines == nil, cfg.Tools == nil, cfg.License == nil:
-		return nil, errors.New("api: agents, memories, approvals, devices, usage, vault, audit, conversations, events, provider accounts, routines, tools and license services are required")
+	case cfg.Agents == nil, cfg.Memories == nil, cfg.Approvals == nil, cfg.Devices == nil, cfg.Usage == nil, cfg.Vault == nil, cfg.Audit == nil, cfg.Conversations == nil, cfg.Events == nil, cfg.Accounts == nil, cfg.Routines == nil, cfg.Tools == nil, cfg.Tasks == nil, cfg.License == nil:
+		return nil, errors.New("api: agents, memories, approvals, devices, usage, vault, audit, conversations, events, provider accounts, routines, tasks, tools and license services are required")
 	case cfg.Token == nil:
 		return nil, errors.New("api: bearer token is required")
 	case cfg.OwnerID == "", cfg.DeviceID == "":
@@ -120,9 +140,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	h := &handler{
 		agents: cfg.Agents, memories: cfg.Memories, accounts: cfg.Accounts,
 		approvals: cfg.Approvals, devices: cfg.Devices, usage: cfg.Usage,
-		vault: cfg.Vault, audit: cfg.Audit, license: cfg.License, conversations: cfg.Conversations,
-		events: cfg.Events, routines: cfg.Routines, tools: cfg.Tools,
-		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, localToken: cfg.Token, ownerID: cfg.OwnerID,
+		vault: cfg.Vault, audit: cfg.Audit, privacy: cfg.Privacy, discovery: cfg.Discovery, license: cfg.License, conversations: cfg.Conversations,
+		events: cfg.Events, routines: cfg.Routines, tools: cfg.Tools, tasks: cfg.Tasks,
+		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, skillsBook: cfg.SkillsBook, templates: cfg.Templates, ade: cfg.ADE, localToken: cfg.Token, ownerID: cfg.OwnerID,
 		deviceID: cfg.DeviceID, pairLimit: newAttemptLimiter(pairAttemptsPerWindow, pairWindow, time.Now),
 		trusted: cfg.TrustedProxies, loc: cfg.Timezone, webSessions: newWebSessionStore(time.Now),
 		webLoginLimit: newFailureLimiter(webLoginFailureLimit, webLoginFailureWindow, time.Now),
@@ -137,7 +157,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	h.registerVault(v1)
 	h.registerAuth(v1)
 	h.registerAudit(v1)
+	h.registerPrivacy(v1)
 	h.registerConversations(v1)
+	h.registerTasks(v1)
 	h.registerEvents(v1)
 	h.registerWebSessions(v1)
 	h.registerProviderAccounts(v1)
@@ -150,6 +172,15 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	}
 	if h.terminal != nil {
 		h.registerPTY(v1)
+	}
+	if h.skillsBook != nil {
+		h.registerSkillBook(v1)
+	}
+	if h.templates != nil {
+		h.registerTemplates(v1)
+	}
+	if h.ade != nil {
+		h.registerADE(v1)
 	}
 	if h.skills != nil {
 		h.registerSkills(v1)
@@ -194,7 +225,8 @@ func principalOf(ctx context.Context) principal {
 }
 
 // authenticate resolves the bearer token to a principal. The local token is compared in
-// constant time and acts with full scope. Any other token must belong to an active device.
+// constant time and acts with full scope. Any other token must belong to an active
+// device of the configured owner.
 func (h *handler) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -221,7 +253,7 @@ func (h *handler) authenticate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(withPrincipal(r.Context(), principal{h.deviceID, core.ScopeFull})))
 			return
 		}
-		d, err := h.devices.Authenticate(r.Context(), token)
+		d, err := h.devices.AuthenticateForOwner(r.Context(), h.ownerID, token)
 		if err != nil {
 			if sess != nil {
 				// The device behind the session was revoked: end the session with it.

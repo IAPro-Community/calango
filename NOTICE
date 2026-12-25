@@ -67,12 +67,27 @@ Dart and Flutter packages (packages/sdk-dart, packages/theme-flutter; versions i
 
 npm packages used only to generate code (not shipped)
   js-yaml 4.3.2, MIT (Copyright 2011-2015 Vitaly Puzrin), reads api/openapi.yaml for scripts/generate-sdk-dart.mjs.
-npm packages bundled into the desktop renderer
+npm packages bundled into the desktop and Web clients
   Full license texts: third_party/npm/<package>/. The bundler drops their license comments.
   react 19.2.0, MIT (Copyright (c) Meta Platforms, Inc. and affiliates)
   react-dom 19.2.0, MIT (Copyright (c) Meta Platforms, Inc. and affiliates)
   scheduler 0.27.0, MIT (Copyright (c) Meta Platforms, Inc. and affiliates)
   qrcode-generator 2.0.4, MIT (Copyright (c) 2009 Kazuhiko Arase). https://github.com/kazuhikoarase/qrcode-generator
   "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+  monaco-editor 0.58.0, MIT (Copyright (c) 2016 - present Microsoft Corporation); its own third parties are in
+  third_party/npm/monaco-editor/ThirdPartyNotices.txt
+  @vscode/diff 0.0.2-145, MIT (Copyright (c) Microsoft Corporation)
+  dompurify 3.4.17, used under the Apache License 2.0 (dual-licensed with MPL 2.0; Copyright Cure53 and other contributors)
+  marked 14.0.0, MIT (Copyright (c) 2018+, MarkedJS; Copyright (c) 2011-2018, Christopher Jeffrey)
+  @xterm/xterm 6.0.0, @xterm/addon-fit 0.11.0, MIT (Copyright (c) The xterm.js authors)
+  @radix-ui/react-slot 1.5.0, @radix-ui/react-compose-refs 1.1.5, MIT (Copyright (c) 2022 WorkOS)
+  class-variance-authority 0.7.1, Apache License 2.0 (Copyright Joe Bell)
+  clsx 2.1.1, MIT (Copyright (c) Luke Edwards)
+  tailwind-merge 3.7.1, MIT (Copyright (c) 2021 Dany Castillo)
+  tailwindcss 4.3.5, MIT (Copyright (c) Tailwind Labs, Inc.): base styles in the generated CSS
+Fonts bundled into the clients, SIL Open Font License 1.1
+  @fontsource-variable/bricolage-grotesque 5.3.0 (Copyright 2022 The Bricolage Grotesque Project Authors)
+  @fontsource-variable/instrument-sans 5.3.0 (Copyright 2022 The Instrument Sans Project Authors)
+  @fontsource-variable/jetbrains-mono 5.3.0 (Copyright 2020 The JetBrains Mono Project Authors)
 
 The trademarks and names of the projects mentioned belong to their owners.

@@ -14,7 +14,7 @@ import (
 )
 
 const agentColumns = `id, owner_id, name, role, instructions,
-	reasoning_effort, run_on, token_limit_month, approval_level, maestro_enabled, capacity_routing, created_at, updated_at`
+	reasoning_effort, run_on, token_limit_month, approval_level, maestro_enabled, capacity_routing, created_at, updated_at, creation_key`
 
 // InsertAgent stores a new agent and its provider chain in one transaction. The
 // caller validates the agent first.
@@ -26,10 +26,10 @@ func (s *Store) InsertAgent(ctx context.Context, a core.Agent) error {
 	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO agents (`+agentColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, a.OwnerID, a.Name, a.Role, a.Instructions,
 		effortValue(a.ReasoningEffort), string(a.RunOn), a.TokenLimitMonth, string(a.ApprovalLevel), a.MaestroEnabled, a.CapacityRouting,
-		a.CreatedAt.UTC().Format(usageTimeLayout), a.UpdatedAt.UTC().Format(usageTimeLayout)); err != nil {
+		a.CreatedAt.UTC().Format(usageTimeLayout), a.UpdatedAt.UTC().Format(usageTimeLayout), nullIfEmpty(a.CreationKey)); err != nil {
 		return fmt.Errorf("insert agent %s: %w", a.ID, err)
 	}
 	if err := writeProviderChain(ctx, tx, a); err != nil {
@@ -114,6 +114,23 @@ func (s *Store) GetAgent(ctx context.Context, ownerID, id string) (core.Agent, e
 	return a, nil
 }
 
+// GetAgentByCreationKey returns the agent the owner created with key, if any.
+func (s *Store) GetAgentByCreationKey(ctx context.Context, ownerID, key string) (core.Agent, error) {
+	row := s.db.QueryRowContext(ctx,
+		`SELECT `+agentColumns+` FROM agents WHERE owner_id = ? AND creation_key = ?`, ownerID, key)
+	a, err := scanAgent(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.Agent{}, fmt.Errorf("%w: agent with creation key", core.ErrNotFound)
+	}
+	if err != nil {
+		return core.Agent{}, fmt.Errorf("read agent by creation key: %w", err)
+	}
+	if a.Providers, err = loadProviderChain(ctx, s.db, a.ID); err != nil {
+		return core.Agent{}, err
+	}
+	return a, nil
+}
+
 // ListAgents returns the owner's agents, oldest first.
 func (s *Store) ListAgents(ctx context.Context, ownerID string) ([]core.Agent, error) {
 	rows, err := s.db.QueryContext(ctx,
@@ -175,13 +192,13 @@ func (s *Store) ReplaceAgent(ctx context.Context, a core.Agent) error {
 	return nil
 }
 
-// DeleteAgent removes an agent. It returns core.ErrConflict when the agent has runs or
-// usage, because history must stay attributable.
+// DeleteAgent removes an unreferenced agent. Tasks and execution/usage history
+// keep their attribution, so their foreign keys prevent deletion.
 func (s *Store) DeleteAgent(ctx context.Context, ownerID, id string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM agents WHERE id = ? AND owner_id = ?`, id, ownerID)
 	var sqliteErr *sqlite.Error
 	if errors.As(err, &sqliteErr) && strings.Contains(sqliteErr.Error(), "FOREIGN KEY constraint failed") {
-		return fmt.Errorf("%w: agent %s has runs or usage history", core.ErrConflict, id)
+		return fmt.Errorf("%w: agent %s has referenced history or tasks", core.ErrConflict, id)
 	}
 	if err != nil {
 		return fmt.Errorf("delete agent %s: %w", id, err)
@@ -221,11 +238,13 @@ func scanAgent(row rowScanner) (core.Agent, error) {
 		effort               sql.NullString
 		runOn, approval      string
 		createdAt, updatedAt string
+		creationKey          sql.NullString
 	)
 	if err := row.Scan(&a.ID, &a.OwnerID, &a.Name, &a.Role, &a.Instructions,
-		&effort, &runOn, &a.TokenLimitMonth, &approval, &a.MaestroEnabled, &a.CapacityRouting, &createdAt, &updatedAt); err != nil {
+		&effort, &runOn, &a.TokenLimitMonth, &approval, &a.MaestroEnabled, &a.CapacityRouting, &createdAt, &updatedAt, &creationKey); err != nil {
 		return core.Agent{}, err
 	}
+	a.CreationKey = creationKey.String
 	a.ReasoningEffort = core.ReasoningEffort(effort.String)
 	a.RunOn = core.RunOn(runOn)
 	a.ApprovalLevel = core.ApprovalLevel(approval)

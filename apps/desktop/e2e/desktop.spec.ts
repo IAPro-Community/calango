@@ -1,8 +1,8 @@
 // Desktop E2E: the packaged-shape app (dist/) with the real daemon and the fake
 // Codex CLI. Each test gets a fresh profile, database and port.
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, FAKE_REPLY, fixturesDir, onboard, send, startConversation, t, test } from './app';
+import { conversationButton, expect, FAKE_REPLY, fixturesDir, onboard, send, startConversation, t, test } from './app';
 
 test('onboarding cria conta, agente e mantém a fronteira IPC fechada', async ({ desktop }) => {
   const { page } = desktop;
@@ -86,6 +86,36 @@ test('cancelar interrompe uma execução em andamento', async ({ desktop }) => {
   await expect(run).toContainText(t('runStopped'));
   await expect(run.getByRole('button', { name: t('actionStop') })).toHaveCount(0);
   await expect(page.locator('.message').filter({ hasText: FAKE_REPLY })).toHaveCount(0);
+});
+
+test('catálogo MCP local é consultado somente após clicar e não chama ferramenta', async ({ desktop }, testInfo) => {
+  const { page, api } = desktop;
+  const audit = testInfo.outputPath('mcp-catalog-methods.txt');
+  mkdirSync(path.dirname(audit), { recursive: true });
+  const name = 'catalogo-mcp-e2e';
+  const fixture = 'fake-mcp-catalog.mjs';
+  const settings = page.getByRole('button', { name: t('navSettings'), exact: true });
+  await settings.click();
+  // The empty catalog requires a successful list from the daemon, unlike the nav button.
+  await expect(page.getByText(t('settingsConnectorEmpty'), { exact: true })).toBeVisible();
+  await api('POST', '/v1/connectors', {
+    name,
+    transport: 'stdio',
+    command: process.execPath,
+    args: [path.join(fixturesDir, fixture), audit],
+  });
+
+  await page.getByRole('button', { name: t('navAgents'), exact: true }).click();
+  await expect(page.getByRole('heading', { name: t('navAgents'), exact: true })).toBeVisible();
+  await settings.click();
+  const row = page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(row.getByText(t('settingsConnectorStdio'), { exact: true })).toBeVisible();
+  await expect(page.getByText(fixture, { exact: false })).toHaveCount(0);
+  expect(existsSync(audit)).toBe(false);
+
+  await row.getByRole('button', { name: t('settingsConnectorTest'), exact: true }).click();
+  await expect(row.getByText(t('settingsConnectorToolCount').replace('{count}', '1'), { exact: true })).toBeVisible();
+  expect(readFileSync(audit, 'utf8')).toBe('spawn\nserver/discover\ninitialize\ntools/list\n');
 });
 
 test('escrita por conector espera aprovação e segue depois de aprovada', async ({ desktop }, testInfo) => {
@@ -266,12 +296,22 @@ test('rotina é criada, pausada e retomada', async ({ desktop }) => {
 test('app reinicia o daemon depois de uma queda sem perder dados', async ({ desktop }) => {
   const { page } = desktop;
   await onboard(page);
+  const signedOut = path.join(desktop.fakeCodexHome, 'e2e-signed-out');
+  writeFileSync(signedOut, '');
+  await startConversation(page, 'Codex desconectado');
+  await send(page, 'Mensagem com Codex desconectado.');
+  await expect(page.locator('.run')).toContainText(t('runFailed'));
+  await expect(page.getByText(FAKE_REPLY, { exact: true })).toHaveCount(0);
+  expect(existsSync(path.join(desktop.fakeCodexHome, 'e2e-saw-signed-out-status'))).toBe(true);
+  expect(existsSync(path.join(desktop.fakeCodexHome, 'e2e-exec-while-signed-out'))).toBe(false);
+  unlinkSync(signedOut);
+
   const title = 'Conversa persistida antes da queda';
   const previous = 'Primeira mensagem, antes da reinicialização.';
   const next = 'Segunda mensagem, na mesma conversa.';
   await startConversation(page, title);
   await send(page, previous);
-  const reply = page.locator('.message').filter({ hasText: FAKE_REPLY });
+  const reply = page.locator('.message').filter({ has: page.getByText(FAKE_REPLY, { exact: true }) });
   await expect(reply).toHaveCount(1);
 
   const first = desktop.daemonPid();
@@ -295,7 +335,7 @@ test('app reinicia o daemon depois de uma queda sem perder dados', async ({ desk
 
   // Reabre a mesma conversa com o token novo, sem reenviar o pedido anterior.
   await page.getByRole('button', { name: t('navConversations'), exact: true }).click();
-  await page.getByRole('button', { name: title, exact: true }).click();
+  await conversationButton(page, title).click();
   const message = (text: string) => page.locator('.message').filter({ hasText: text });
   await expect(message(previous)).toHaveCount(1);
   await expect(reply).toHaveCount(1);
@@ -303,6 +343,56 @@ test('app reinicia o daemon depois de uma queda sem perder dados', async ({ desk
   await expect(message(next)).toHaveCount(1);
   await expect(reply).toHaveCount(2);
   await expect(message(previous)).toHaveCount(1);
+});
+
+test('aprovação pendente sobrevive ao reinício e executa uma vez só', async ({ desktop }, testInfo) => {
+  const { page, api } = desktop;
+  const effects = testInfo.outputPath('connector-effects.txt');
+  mkdirSync(path.dirname(effects), { recursive: true });
+  await onboard(page);
+
+  const [agent] = await api<{ id: string }[]>('GET', '/v1/agents');
+  const connector = await api<{ id: string }>('POST', '/v1/connectors', {
+    name: 'notas',
+    transport: 'stdio',
+    command: process.execPath,
+    args: [path.join(fixturesDir, 'fake-mcp.mjs'), effects],
+  });
+  await api('PUT', `/v1/agents/${agent.id}/tools/${connector.id}`, { access: 'write' });
+
+  await startConversation(page, 'Recuperação');
+  await send(page, 'Salve uma nota [e2e:tool]');
+  await expect(page.locator('.run')).toContainText(t('runWaitingApproval'));
+  const [pending] = await api<{ id: string }[]>('GET', '/v1/approvals?status=pending');
+  expect(pending).toBeDefined();
+
+  // A interrupção acontece com a aprovação ainda pendente e sem efeito no conector.
+  const first = desktop.daemonPid();
+  expect(first).toBeDefined();
+  process.kill(first as number, 'SIGKILL');
+  await expect(page.getByRole('heading', { name: t('daemonRetrying') })).toBeVisible();
+  await expect
+    .poll(() => {
+      const pid = desktop.daemonPid();
+      return pid !== undefined && pid !== first;
+    })
+    .toBe(true);
+
+  // Depois do reinício a mesma aprovação está pendente e decide uma única vez.
+  const approvalsNav = page.getByRole('button', { name: t('navApprovals'), exact: true });
+  await expect(approvalsNav).toBeEnabled({ timeout: 20_000 });
+  await approvalsNav.click();
+  const approval = page.locator('li').filter({ hasText: 'connector_write' });
+  await expect(approval).toContainText(/notas\/.*\/create_note/);
+  expect(existsSync(effects)).toBe(false);
+
+  await approval.getByRole('button', { name: t('actionApprove'), exact: true }).click();
+  await expect
+    .poll(() => api<{ status: string; outcome: string }[]>('GET', '/v1/approvals?status=approved'))
+    .toContainEqual(expect.objectContaining({ id: pending.id, outcome: 'completed' }));
+  await expect.poll(() => (existsSync(effects) ? readFileSync(effects, 'utf8') : '')).toBe('nota do teste E2E\n');
+  await expect(api('POST', `/v1/approvals/${pending.id}/decide`, { decision: 'approve' })).rejects.toThrow(/409/);
+  expect(readFileSync(effects, 'utf8')).toBe('nota do teste E2E\n');
 });
 
 test('segredos não chegam ao renderer nem aos logs', async ({ desktop }) => {

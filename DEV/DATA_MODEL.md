@@ -19,13 +19,23 @@ Database: SQLite per node (`modernc.org/sqlite`). IDs are ULID text. Dates in UT
 - `conversations(id, kind['dm'|'channel'], title, created_at)`
 - `conversation_members(conversation_id, member_kind['person'|'agent'], member_id, joined_at)` (migration 0003; the conversation cannot be deleted while members exist)
 - `messages(id, conversation_id, thread_id, author_kind, author_id, body, created_at)`
-- `runs(id, agent_id, conversation_id, source_message_id, idempotency_key, trigger['message'|'routine'|'task'], node_id, status['queued'|'running'|'done'|'failed'|'stopped'|'waiting_approval'], tokens_in, tokens_out, cost_micros, cost_status['known'|'estimated'|'unknown'], started_at, ended_at, error_code, instructions, retry_of)` — the idempotency key is unique per owner/operation. `instructions` and `retry_of` came in migration 0003; `retry_of` points at the run this one redoes. The run has no `created_at`: admission order is the ULID `id`.
+- `runs(id, agent_id, conversation_id, source_message_id, idempotency_key, trigger['message'|'routine'|'task'], node_id, status['queued'|'running'|'done'|'failed'|'stopped'|'waiting_approval'], tokens_in, tokens_out, cost_micros, cost_status['known'|'estimated'|'unknown'], started_at, ended_at, error_code, instructions, retry_of, steer_of, task_id)` — the stored run key is globally unique in the existing node schema; replay is checked against its conversation/task and authorized owner. `retry_of` and `steer_of` preserve lineage. Optional `task_id` is migration0020. Admission/FIFO order is SQLite rowid, not a lexical ULID comparison.
 - `run_steps(id, run_id, seq, kind['thought'|'tool_call'|'tool_result'|'text'], payload_json, created_at)`
 
 ### Routines and tasks
 - `routines(id, owner_id, agent_id, name, prompt, trigger_kind['cron'|'interval'|'event'], schedule, run_on['pc'|'vps'|'auto'], quiet_start, quiet_end, max_retries[0–5], notify_on['always'|'news'|'failure'], paused, next_run_at, created_at, updated_at)` — migration `0005`. `event` is planned for phase 3 and is not allowed by the migration yet.
 - `routine_runs(id, routine_id, occurrence_id, scheduled_for, run_id, attempt, status['pending'|'running'|'done'|'failed'], had_news, last_error, next_attempt_at, created_at, updated_at)` — `UNIQUE(routine_id, occurrence_id)`; `occurrence_id` is `routine_id@<scheduled time, UTC RFC 3339>`. `attempt` counts executions; a retry reuses the row. Columns beyond the first draft: `prompt`, `next_attempt_at`, `last_error`.
-- `tasks(id, title, body, status['todo'|'doing'|'done'], assignee_kind, assignee_id, suggested_by_agent_id, project_id, created_at, updated_at)`
+- `tasks(id, owner_id, title, description, agent_id NULL, origin['manual'|'run_reference'], source_run_id NULL, state['open'|'done'|'cancelled'], revision, creation_key, created_at, updated_at, deleted_at NULL)` — migration0020. `UNIQUE(owner_id, creation_key)` makes creation replay durable. The earlier `todo/doing/done` draft mixed editorial and execution state; this implementation separates them instead of treating one successful run as a completed task.
+
+Task backend invariants:
+- The authenticated owner controls the scope. An assigned agent, source run, conversation and every associated execution must agree with that owner. A source run identifies provenance; arbitrary submitted text is not thereby certified as agent-authored.
+- Editorial `open/done/cancelled` is independent from the actual `queued/running/waiting_approval/done/failed/stopped` status of each run. Task reads project the latest persisted run; history contains all runs, not one overwritten pointer.
+- `POST /v1/tasks` never dispatches. Sending a conversation message with `task_id` commits message, run association and audit together before using the existing gateway/queue. No new scheduler or SDK execution engine is introduced.
+- Metadata replacement uses an expected positive int64 revision, encoded as a decimal string over JSON to avoid JavaScript precision loss. Closing, reassigning or deleting while queued/active/approval-waiting work exists is rejected in the same database write boundary as admission.
+- Deletion is a tombstone. Historical runs/audit remain owner-readable; the original creation key cannot revive the task. Audit facts contain revisions, state and identifiers, never free-form title/description.
+- Accepted steer is persisted before cancelling its active predecessor; stopping a queued predecessor and admitting its continuation are atomic. Restart marks queued descendants of an interrupted ancestor as failed/interrupted, including chains through stopped intermediate runs, rather than dispatching uncertain work again.
+- Task endpoints and task-run mutations require bearer/device authorization. The Web pilot cookie allowlist is not expanded. This does not make conversation text or existing owner events a separate confidentiality domain.
+- The backend contract does not approve a new Board interface. Frame/product validation under `design.md` and the visual acceptance criteria of207 remain separate.
 
 ### Approvals and audit
 - `approvals(id, run_id, agent_id, seq, action, target, args_json, action_digest, expires_at, status['pending'|'approved'|'denied'|'expired'], outcome['completed'|'failed'|'not_run'|null], outcome_reason, decided_by_device_id, decided_at, created_at)` — snapshot columns (`run_id`, `agent_id`, `seq`, `action`, `target`, `args_json`, `action_digest`, `expires_at`, `created_at`) are immutable; `status` and `outcome` change once. `action_digest` is the SHA-256 of the canonical payload that was approved.
@@ -51,6 +61,6 @@ Database: SQLite per node (`modernc.org/sqlite`). IDs are ULID text. Dates in UT
 
 ## Real-time events (`/v1/events`, WebSocket)
 
-`message.created`, `run.started`, `run.step`, `run.finished`, `approval.requested`, `approval.decided`, `routine.fired`, `routine.failed`, `task.updated`, `node.online`, `node.offline`, `usage.threshold`.
+Target vocabulary: `message.created`, `run.started`, `run.step`, `run.finished`, `approval.requested`, `approval.decided`, `routine.fired`, `routine.failed`, `task.updated`, `node.online`, `node.offline`, `usage.threshold`. This is not a claim that every target event is emitted. Task metadata/history are read from their durable REST endpoints; actual run events carry TaskID and remain the execution source of truth.
 
 Format: `{ "type": "...", "at": "...", "node_id": "...", "data": { ... } }`. The client may reconnect and read again, because the sequence of steps and the persisted transitions are the source of truth.

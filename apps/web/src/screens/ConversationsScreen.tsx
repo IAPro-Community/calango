@@ -7,33 +7,16 @@ import { useConnection, useStreamEvents } from '../connection';
 import { isMessage, isRun, upsertMessage } from '../events';
 import { errorKey } from '../errors';
 import {
-  CONVERSATION_PREFS_KEY,
+  createPrefsQueue,
+  forgetLocalPrefs,
+  migrateLocalPrefs,
   organizeConversations,
-  parsePrefs,
-  toggleArchived,
-  togglePinned,
   type ConversationPrefs,
 } from '../conversationOrganization';
 import { useI18n, type MessageKey } from '../i18n';
 import { useResource } from '../useResource';
 
 type RunStatus = NonNullable<Run['status']>;
-
-function readPrefs(): ConversationPrefs {
-  try {
-    return parsePrefs(window.localStorage.getItem(CONVERSATION_PREFS_KEY));
-  } catch {
-    return parsePrefs(null);
-  }
-}
-
-function writePrefs(prefs: ConversationPrefs): void {
-  try {
-    window.localStorage.setItem(CONVERSATION_PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-    // Armazenamento indisponível: a organização vale só nesta sessão.
-  }
-}
 
 const RUN_STATUS_KEY: Record<RunStatus, MessageKey> = {
   queued: 'runQueued',
@@ -69,6 +52,7 @@ const RUN_ERROR_KEY: Record<string, MessageKey> = {
   budget_exceeded: 'webRunErrorBudgetExceeded',
   provider_error: 'webRunErrorProviderError',
   harness_signed_out: 'webRunErrorHarnessSignedOut',
+  harness_not_installed: 'runErrorHarnessNotInstalled',
   store_error: 'webRunErrorStoreError',
   no_provider: 'webRunErrorNoProvider',
   maestro_unavailable: 'webRunErrorMaestroUnavailable',
@@ -80,25 +64,71 @@ export function ConversationsScreen() {
   const client = useMemo(() => webClient(), []);
   const load = useCallback(async () => {
     const [conversations, agents] = await Promise.all([client.listConversations(), client.listAgents()]);
-    return { conversations, agents };
+    return { conversations: conversations ?? [], agents: agents ?? [] };
   }, [client]);
-  const { data, loading, error, refresh } = useResource(load, [client, epoch], 15_000);
+  const { data, loading, error, refresh, setData } = useResource(load, [client, epoch], 15_000);
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const createPanelId = useId();
-  const [prefs, setPrefs] = useState<ConversationPrefs>(() => readPrefs());
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [organizeError, setOrganizeError] = useState<string | null>(null);
   const searchId = useId();
 
   const conversations: Conversation[] = data?.conversations ?? [];
   const agents = data?.agents ?? [];
   const selectedConversation = conversations.find((conversation) => conversation.id === selected);
+  // A organização vem do daemon (pinned/archived por owner); o filtro local só
+  // aplica busca, ordenação e o botão "mostrar arquivadas".
+  const prefs: ConversationPrefs = {
+    pinned: conversations.filter((conversation) => conversation.pinned === true).map((conversation) => conversation.id),
+    archived: conversations
+      .filter((conversation) => conversation.archived === true)
+      .map((conversation) => conversation.id),
+  };
   const visibleConversations = organizeConversations(conversations, prefs, { query, showArchived });
 
+  // Uma tentativa por abertura da tela; o que falhar continua no navegador para a próxima.
+  const migrated = useRef(false);
+  const runPrefs = useMemo(createPrefsQueue, []);
   useEffect(() => {
-    writePrefs(prefs);
-  }, [prefs]);
+    if (data === null || migrated.current) return;
+    migrated.current = true;
+    migrateLocalPrefs(data.conversations, (id, patch) => client.organizeConversation(id, patch), runPrefs)
+      .then((saved) => saved && refresh())
+      .catch((err: unknown) => setOrganizeError(t(errorKey(err))));
+  }, [client, data, refresh, runPrefs, t]);
+
+  async function organize(conversationId: string, patch: { pinned?: boolean; archived?: boolean; read?: boolean }) {
+    setOrganizeError(null);
+    try {
+      // Atualiza a lista a partir da resposta do daemon sem esperar outro GET. Só os
+      // campos deste pedido são aplicados: uma resposta atrasada não desfaz outra mudança.
+      const updated = await runPrefs(conversationId, patch, async () => {
+        const result = await client.organizeConversation(conversationId, patch);
+        forgetLocalPrefs(conversationId, patch);
+        return result;
+      });
+      const applied: Partial<Conversation> = {
+        ...(patch.pinned === undefined ? {} : { pinned: updated.pinned }),
+        ...(patch.archived === undefined ? {} : { archived: updated.archived }),
+        ...(patch.read === undefined ? {} : { unread: updated.unread, last_read_at: updated.last_read_at }),
+      };
+      setData(
+        (current) =>
+          current && {
+            ...current,
+            conversations: current.conversations.map((item) =>
+              item.id === conversationId ? { ...item, ...applied } : item,
+            ),
+          },
+      );
+      // Descarta uma leitura iniciada antes desta gravação, que traria o estado antigo.
+      refresh();
+    } catch (err) {
+      setOrganizeError(t(errorKey(err)));
+    }
+  }
 
   useEffect(() => {
     if (selected === null && conversations[0] !== undefined) setSelected(conversations[0].id);
@@ -132,6 +162,11 @@ export function ConversationsScreen() {
       {error !== null && (
         <p className="m-0 font-body text-[13px] text-danger-text" role="alert">
           {t(errorKey(error))}
+        </p>
+      )}
+      {organizeError !== null && (
+        <p className="m-0 font-body text-[13px] text-danger-text" role="alert">
+          {organizeError}
         </p>
       )}
       <div className="grid grid-cols-1 gap-md lg:grid-cols-[300px_minmax(0,1fr)]">
@@ -171,7 +206,7 @@ export function ConversationsScreen() {
                   <button
                     type="button"
                     aria-pressed={showArchived}
-                    className="cursor-pointer self-start rounded-md border border-line bg-paper px-sm py-2xs font-body text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit"
+                    className="cursor-pointer self-start rounded-md border border-line bg-paper px-sm py-2xs font-body text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                     onClick={() => setShowArchived((value) => !value)}
                   >
                     {t('conversationShowArchived')}
@@ -193,7 +228,7 @@ export function ConversationsScreen() {
                             type="button"
                             aria-current={active ? 'true' : undefined}
                             className={cn(
-                              'flex min-w-0 flex-1 cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit',
+                              'flex min-w-0 flex-1 cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
                               active ? 'border-leaf bg-ok-soft' : 'border-line bg-paper hover:brightness-110',
                             )}
                             onClick={() => setSelected(conversation.id)}
@@ -205,21 +240,27 @@ export function ConversationsScreen() {
                             <span className="truncate">{conversation.title}</span>
                             {pinned && <span className="sr-only">{`, ${t('conversationPinnedBadge')}`}</span>}
                             {archived && <span className="sr-only">{`, ${t('conversationArchivedBadge')}`}</span>}
+                            {(conversation.unread ?? 0) > 0 && (
+                              <span className="ml-auto shrink-0 rounded-xs bg-ok-soft px-xs font-mono text-[11px] leading-[15px] font-medium text-moss-text">
+                                {conversation.unread}
+                                <span className="sr-only"> {t('conversationUnreadBadge')}</span>
+                              </span>
+                            )}
                           </button>
                           <button
                             type="button"
                             aria-pressed={pinned}
                             aria-label={`${pinned ? t('conversationUnpin') : t('conversationPin')}: ${conversation.title}`}
-                            className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit"
-                            onClick={() => setPrefs((current) => togglePinned(current, conversation.id))}
+                            className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                            onClick={() => void organize(conversation.id, { pinned: !pinned })}
                           >
                             {pinned ? t('conversationUnpin') : t('conversationPin')}
                           </button>
                           <button
                             type="button"
                             aria-label={`${archived ? t('conversationRestore') : t('conversationArchive')}: ${conversation.title}`}
-                            className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-postit"
-                            onClick={() => setPrefs((current) => toggleArchived(current, conversation.id))}
+                            className="cursor-pointer rounded-md border border-line bg-paper px-xs font-body text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                            onClick={() => void organize(conversation.id, { archived: !archived })}
                           >
                             {archived ? t('conversationRestore') : t('conversationArchive')}
                           </button>

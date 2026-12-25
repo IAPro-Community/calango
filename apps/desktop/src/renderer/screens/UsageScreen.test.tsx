@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { UsageRow } from '@calango/sdk-ts';
 import { describe, expect, it } from 'vitest';
 import { aUsageRow, fakeClient, tr } from '../test/fakes';
 import { UsageScreen } from './UsageScreen';
@@ -69,11 +70,58 @@ describe('UsageScreen', () => {
     );
   });
 
+  it.each([
+    ['2026-11-30', '2026-12-01'],
+    ['2026-12-31', '2027-01-01'],
+    // In America/New_York, these spring and fall days span 23 and 25 hours.
+    ['2026-03-08', '2026-03-09'],
+    ['2026-11-01', '2026-11-02'],
+  ])('inclui todo o dia %s quando De e Até são iguais', async (day, nextDay) => {
+    const user = userEvent.setup();
+    const client = fakeClient({ getUsage: async () => [] });
+    render(<UsageScreen client={client} t={t} />);
+    await screen.findByText(t('usageEmpty'));
+
+    await user.type(screen.getByLabelText(t('usageFrom')), day);
+    const end = screen.getByLabelText(t('usageTo'));
+    await user.type(end, day);
+    const from = new Date(`${day}T00:00:00`).toISOString();
+    await waitFor(() =>
+      expect(client.getUsage).toHaveBeenLastCalledWith({
+        groupBy: 'agent',
+        from,
+        to: new Date(`${nextDay}T00:00:00`).toISOString(),
+      }),
+    );
+
+    await user.clear(end);
+    await waitFor(() => expect(client.getUsage).toHaveBeenLastCalledWith({ groupBy: 'agent', from, to: undefined }));
+  });
+
   it('mostra o erro de carregamento', async () => {
     render(
       <UsageScreen client={fakeClient({ getUsage: async () => Promise.reject(new Error('sem ledger')) })} t={t} />,
     );
     expect(await screen.findByText('sem ledger')).toBeInTheDocument();
     expect(screen.queryByText(t('usageTokensTotal'))).not.toBeInTheDocument();
+  });
+
+  it('anuncia aria-busy enquanto carrega e limpa ao receber os dados', async () => {
+    let rows: UsageRow[] | null = null;
+    let finish: () => void = () => {};
+    const waiting = new Promise<UsageRow[]>((resolve) => {
+      finish = () => resolve(rows ?? []);
+    });
+    const client = fakeClient({
+      getUsage: () => (rows === null ? waiting : Promise.resolve(rows)),
+    });
+    const { container, rerender } = render(<UsageScreen client={client} t={t} />);
+    const section = container.querySelector('section');
+    expect(section).toHaveAttribute('aria-busy', 'true');
+    rows = [];
+    finish();
+    rerender(<UsageScreen client={client} t={t} />);
+    expect(await screen.findByText(t('usageEmpty'))).toBeInTheDocument();
+    expect(section).toHaveAttribute('aria-busy', 'false');
   });
 });

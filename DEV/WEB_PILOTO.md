@@ -24,10 +24,20 @@ O passo a passo para participantes e para a equipe está em [GUIA_PILOTO_WEB.md]
   configure `CALANGO_TRUSTED_PROXIES` com a rede/endereço efetivo do proxy. O daemon
   só confia no protocolo encaminhado por peers autorizados e compara o esquema e Host
   de `Origin` com o transporte efetivo (403 para origem cruzada).
-- Não abrir a API do daemon direto na internet: o piloto usa o proxy, com o daemon
-  preso ao loopback. Se a terminação TLS acontecer em outra máquina, o daemon escuta
-  no loopback e o proxy encaminha; `CALANGO_WEB=1` só é necessário quando o daemon
-  escuta fora do loopback.
+- Não publique a porta do daemon na internet. Um proxy no mesmo host pode usar
+  loopback; no Compose do instalador, Caddy usa a rede privada do Compose. Um proxy
+  em outro host não alcança o loopback do daemon: precisa de um caminho privado e
+  protegido até ele, sem abrir a API ao público. Use `CALANGO_WEB=1` se o daemon
+  escutar fora do loopback, só atrás do proxy TLS confiável.
+
+No VPS montado pelo instalador oficial, use `--enable-web` para alimentar
+`CALANGO_WEB=1` no Compose; sem opção o padrão é desligado. A escolha é mantida
+em reinstalações e `--disable-web` a revoga, sem afetar o volume. Antes de
+convidar participantes, confira `https://<domínio>/web/` e que o asset
+`/web/theme-boot.js` responde 200 como JavaScript via Caddy com o certificado confiável,
+não como fallback HTML. Veja a [pré-checagem](../docs/guia/vps.md#6-pré-checagem-do-piloto-web-somente-em-ambiente-autorizado). Um
+`/healthz` bem-sucedido só confirma que o daemon está saudável. O instalador não
+monta automaticamente ambientes independentes para participantes.
 
 ## 2. CSP e cabeçalhos atuais
 
@@ -177,6 +187,15 @@ suíte, sem exceção de plataforma.
 
 Fora do alcance automático, e por isso ainda manual: provider real e orçamento, proxy com
 TLS, acesso por duas pessoas distintas, leitor de tela e as capturas em 390/768/1440 px.
+
+### 5.3 Ensaio de TLS e isolamento (#204)
+
+`node scripts/gate-web-tls.mjs --binary <calango com o Web embutido>` sobe dois nós, um por
+participante, atrás de um Caddy real com CA interna. Confere o certificado, a recusa de login
+em HTTP, o cookie `Secure`, a CSP, o CSRF, o WebSocket, as rotas negadas, a revogação, o
+reinício do nó e que a sessão e o código de um participante não valem no nó do outro.
+Resultado local (24/12/2026): 26 de 26 verificações. O ensaio não substitui o nó de
+referência com certificado público, duas pessoas reais nem o aceite humano.
 
 ## 6. Bloqueios de homologação (não contornar no piloto)
 

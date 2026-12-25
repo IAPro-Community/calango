@@ -66,7 +66,16 @@ const cases = (['dark', 'light'] as Theme[]).flatMap((theme) => {
   return pairs.map(([name, fg, bg]) => [theme, name, fg, bg] as const);
 });
 
+const focusCases = (['dark', 'light'] as const).flatMap((theme) => {
+  const vars = themeVars(theme);
+  return (['bg', 'card', 'paper'] as const).map((surface) => [theme, surface, vars.focus, vars[surface]] as const);
+});
+
 describe('contraste do UI kit', () => {
+  it.each(focusCases)('%s: foco em %s atinge 3:1', (_theme, _surface, fg, bg) => {
+    expect(contrast(resolve(fg), resolve(bg))).toBeGreaterThanOrEqual(3);
+  });
+
   it.each(cases)('%s: %s atinge 4.5:1', (_theme, _name, fg, bg) => {
     expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
   });

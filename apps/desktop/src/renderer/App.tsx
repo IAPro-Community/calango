@@ -1,9 +1,9 @@
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createClient, type CalangoClient } from '@calango/sdk-ts';
 import { BrandMark, NavItem, NodePill, type NodeState } from '@';
 import type { DaemonState } from '../shared/ipc';
 import { bridge } from './bridge';
-import { detectLocale, translator, type Translate, type MessageKey } from './i18n';
+import { useTranslate, type Translate, type MessageKey } from './language';
 import { useDaemon } from './useDaemon';
 import { usePoll } from './usePoll';
 import { AgentsScreen } from './screens/AgentsScreen';
@@ -16,6 +16,7 @@ import { BrowserScreen } from './screens/BrowserScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { DevicesScreen } from './screens/DevicesScreen';
 import { SkillsScreen } from './screens/SkillsScreen';
+import { ProjectsScreen } from './screens/ProjectsScreen';
 
 // xterm.js is large; load the terminal screen only when it is opened.
 const TerminalScreen = lazy(() => import('./screens/TerminalScreen').then((m) => ({ default: m.TerminalScreen })));
@@ -26,6 +27,7 @@ type Section =
   | 'approvals'
   | 'routines'
   | 'skills'
+  | 'projects'
   | 'terminal'
   | 'usage'
   | 'audit'
@@ -48,6 +50,7 @@ const NAV_GROUPS: { key: MessageKey; items: { id: Section; key: MessageKey }[] }
     items: [
       { id: 'agents', key: 'navAgents' },
       { id: 'skills', key: 'navSkills' },
+      { id: 'projects', key: 'navProjects' },
       { id: 'usage', key: 'navUsage' },
       { id: 'audit', key: 'navAudit' },
       { id: 'settings', key: 'navSettings' },
@@ -70,10 +73,10 @@ const NODE_STATE: Record<DaemonState['status'], { state: NodeState; key: Message
 };
 
 export function App() {
-  const [locale] = useState(detectLocale);
-  const t = useMemo(() => translator(locale), [locale]);
+  const { locale, t } = useTranslate();
   const [section, setSection] = useState<Section>('agents');
   const mainRef = useRef<HTMLElement>(null);
+  const mainId = useId();
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
@@ -108,6 +111,12 @@ export function App() {
 
   return (
     <div className="grid h-screen grid-cols-[248px_minmax(0,1fr)] bg-bg font-body text-ink">
+      <a
+        href={`#${mainId}`}
+        className="sr-only rounded-sm bg-card px-sm py-xs font-body text-[13px] text-ink focus:not-sr-only focus:fixed focus:top-xs focus:left-xs focus:z-50"
+      >
+        {t('webSkipToContent')}
+      </a>
       <nav
         className="flex flex-col gap-md overflow-y-auto border-r border-line bg-card px-md py-6"
         aria-label={t('appName')}
@@ -146,7 +155,7 @@ export function App() {
           </li>
         </NavGroup>
       </nav>
-      <main className="min-w-0 overflow-y-auto px-2xl py-6 focus:outline-none" ref={mainRef} tabIndex={-1}>
+      <main id={mainId} className="min-w-0 overflow-y-auto px-2xl py-6 focus:outline-none" ref={mainRef} tabIndex={-1}>
         {notice !== null ? (
           <output className="notice">
             {notice}
@@ -196,6 +205,8 @@ function SectionView({ section, client, t }: { section: Section; client: Calango
       return <BrowserScreen client={client} t={t} />;
     case 'skills':
       return <SkillsScreen client={client} t={t} />;
+    case 'projects':
+      return <ProjectsScreen client={client} t={t} />;
     case 'usage':
       return <UsageScreen client={client} t={t} />;
     case 'audit':

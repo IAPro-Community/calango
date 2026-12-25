@@ -1,0 +1,89 @@
+name: Reinstalação entre builds Linux
+on:
+  pull_request:
+    paths:
+      - scripts/test-linux-package.sh
+      - .github/workflows/linux-reinstall.yml
+permissions:
+  contents: read
+concurrency:
+  group: linux-reinstall-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  pacote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nome: anterior
+            ref: 627cffda570c66d9385b70c796d7b962cea66854
+          - nome: atual
+            ref: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+      - run: npm ci
+      - run: npm run web:build
+      - run: npm run desktop:package:linux
+        env:
+          CALANGO_ALLOW_DEV_PACKAGE: "1"
+      - name: Registrar procedência e checksum
+        working-directory: apps/desktop/release
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          deb=(Calango-*-linux-amd64.deb)
+          (( ${#deb[@]} == 1 ))
+          git rev-parse HEAD > SOURCE_SHA
+          sha256sum -- "${deb[0]}" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacote-${{ matrix.nome }}
+          path: |
+            apps/desktop/release/*.deb
+            apps/desktop/release/SHA256SUMS
+            apps/desktop/release/SOURCE_SHA
+          retention-days: 2
+          if-no-files-found: error
+  reinstalacao:
+    needs: pacote
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pacote-*
+          path: pacotes
+      - name: Verificar procedência e testar as duas builds no Ubuntu
+        env:
+          IMAGES: ubuntu:24.04
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for nome in anterior atual; do
+            ( cd "pacotes/pacote-$nome"; cat SOURCE_SHA; sha256sum --check SHA256SUMS )
+          done
+          test "$(cat pacotes/pacote-anterior/SOURCE_SHA)" = 627cffda570c66d9385b70c796d7b962cea66854
+          test "$(cat pacotes/pacote-atual/SOURCE_SHA)" = "$GITHUB_SHA"
+          anterior=(pacotes/pacote-anterior/*.deb)
+          atual=(pacotes/pacote-atual/*.deb)
+          (( ${#anterior[@]} == 1 && ${#atual[@]} == 1 ))
+          opcoes=()
+          if dpkg --compare-versions "$(dpkg-deb -f "${anterior[0]}" Version)" eq "$(dpkg-deb -f "${atual[0]}" Version)"; then
+            opcoes=(--same-version-distinct-builds)
+          fi
+          bash scripts/test-linux-package.sh "${atual[0]}" "${anterior[0]}" "${opcoes[@]}"

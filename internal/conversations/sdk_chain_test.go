@@ -20,6 +20,9 @@ func TestSDKChainSafety(t *testing.T) {
 		want    bool
 	}{
 		{"signed out before dispatch", harness.ErrSignedOut, false, true, true},
+		{"auth after dispatch with possible effects", harness.ErrAuthAfterDispatch, false, true, false},
+		{"auth after dispatch without output", harness.ErrAuthAfterDispatch, false, false, false},
+		{"auth after dispatch with output", harness.ErrAuthAfterDispatch, true, true, false},
 		{"missing CLI before dispatch", harness.ErrNotInstalled, false, true, true},
 		{"direct text unavailable", gateway.ErrUnavailable, false, false, true},
 		{"ambiguous tool execution", gateway.ErrUnavailable, false, true, false},
