@@ -12,6 +12,7 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 | [Pareamento de dispositivos](pareamento.md) | códigos de pareamento, escopos e revogação |
 | [Calango no VPS](vps.md) | imagem Docker, chave do cofre, volume de dados e TLS |
 | [Orquestrador Maestro](maestro.md) | instalar, vincular a agentes e atualizar |
+| [Linha de comando](linha-de-comando.md) | usar o Calango por script e expor o controle por MCP |
 | [Privacidade](privacidade.md) | o que fica guardado, onde fica e o que sai da máquina |
 
 ## O que existe em cada fase
@@ -19,7 +20,9 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 | Recurso | Situação |
 |---|---|
 | App desktop (agentes, conversas, aprovações, rotinas, consumo, configurações, auditoria) | disponível, a partir do código |
-| Contas Codex (login do Codex CLI) e Anthropic (chave de API) | disponível |
+| Contas Codex (login do Codex CLI), Claude Code (login do CLI) e Anthropic (chave de API) | integradas; homologação com contas reais pendente (#53) |
+| Projetos com worktree por tarefa, alterações e editor | integrado; uso com agentes em paralelo ainda pendente (#90) |
+| Modelos portáteis de agentes e skills propostas | só pela API, sem tela |
 | Conectores MCP | Em **Configurações > Conectores MCP**, veja o nome e o transporte dos conectores já cadastrados. **Testar catálogo** consulta a contagem de ferramentas sem executá-las; com um conector local, o teste pode iniciar o processo configurado. Cadastro e permissões permanecem na API; esta tela não aprova ações de escrita. |
 | Cofre de segredos criptografado | disponível |
 | Pareamento de dispositivos por API e tela desktop com QR Code | integrado; cliente móvel pendente |
