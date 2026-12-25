@@ -151,3 +151,33 @@ func TestExportCountsALargeHistory(t *testing.T) {
 		t.Fatalf("messages: exported=%d counted=%d want=%d", total, export.Manifest.Counts.Messages, want)
 	}
 }
+
+func TestExportWarnsForMetadataOnly(t *testing.T) {
+	const marker = "texto sintético"
+	for _, tc := range []struct {
+		name string
+		repo fakeRepo
+	}{
+		{"provider", fakeRepo{accounts: []core.ProviderAccount{{Label: marker}}}},
+		{"device", fakeRepo{devices: []core.Device{{Name: marker}}}},
+		{"vault", fakeRepo{items: []vault.Item{{Name: marker}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, err := NewService(tc.repo, time.Now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc, err := svc.Export(context.Background(), "owner-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(raw), marker) || !doc.Manifest.UnreviewedFreeText {
+				t.Fatal("metadata-only export must preserve the text and warn before sharing")
+			}
+		})
+	}
+}

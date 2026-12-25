@@ -281,8 +281,8 @@ func (s *Service) Export(ctx context.Context, ownerID string) (Export, error) {
 		SchemaVersion: SchemaVersion,
 		OwnerID:       ownerID,
 		GeneratedAt:   s.now().UTC(),
-		// Routine prompts, agent instructions, memories, titles and messages are all free text.
-		UnreviewedFreeText: len(out.Agents)+len(out.Memories)+len(out.Conversations)+len(out.Routines)+len(out.Tasks) > 0,
+		// Every exported collection can contain verbatim text, including labels and names.
+		UnreviewedFreeText: len(out.Agents)+len(out.Memories)+len(out.Conversations)+len(out.Routines)+len(out.Tasks)+len(out.ProviderAccounts)+len(out.Devices)+len(out.VaultItems) > 0,
 		Consistency:        ConsistencyPerCollection,
 		Counts: Counts{
 			Agents:           len(out.Agents),
