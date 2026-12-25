@@ -154,3 +154,19 @@ func TestUnsupportedModelReportsItsOwnCode(t *testing.T) {
 		t.Fatalf("attempts = %v, want one model_not_supported attempt", got)
 	}
 }
+
+func TestAuthFailureAfterDispatchNeverFallsBack(t *testing.T) {
+	primary := &fakeProvider{failure: harness.ErrAuthAfterDispatch, effects: true}
+	backup := &fakeProvider{chunks: []string{"never"}}
+	set := providerSet{"fake/primary": primary, "fake/backup": backup}
+	chain := []chainEntry{{label: "primary", model: "m-1"}, {label: "backup", model: "m-2"}}
+	e := newEnvWith(t, set, chain, 1000000, 0)
+	run := sendAndWait(t, e, "k-auth-after-dispatch", core.RunFailed)
+	if len(primary.Prompts()) != 1 || len(backup.Prompts()) != 0 {
+		t.Fatal("auth failure after dispatch must not call the backup")
+	}
+	steps := attempts(t, e, run.ID)
+	if run.ErrorCode != core.ErrCodeHarnessSignedOut || len(steps) != 1 || steps[0]["error_code"] != core.ErrCodeHarnessSignedOut {
+		t.Fatalf("run code = %q, attempts = %v", run.ErrorCode, steps)
+	}
+}
