@@ -16,6 +16,9 @@ const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const COMMIT = 'a'.repeat(40);
 const DEB = 'Calango-0.1.0-linux-amd64.deb';
 const BUILD = `${'1'.repeat(32)}  opt/Calango/calango-desktop\n`;
+const OTHER_BUILD = `${'2'.repeat(32)}  opt/Calango/calango-desktop\n`;
+const CURRENT = { status: 'install ok installed 0.1.0', manifest: BUILD };
+const PREVIOUS = { status: 'install ok installed 0.1.0', manifest: OTHER_BUILD };
 const APPIMAGE = 'Calango-0.1.0-linux-x86_64.AppImage';
 
 // run monta o artefato, deixa change alterar os arquivos e devolve a saída do roteiro.
@@ -29,7 +32,10 @@ function run(
     noGitHub = false,
     noDirectories = false,
     input = '',
-    installed,
+    before,
+    after = before,
+    hasData = true,
+    candidateManifest = BUILD,
   } = {},
 ) {
   const base = mkdtempSync(path.join(tmpdir(), 'gate-beta-'));
@@ -41,7 +47,7 @@ function run(
     path.join(base, 'pkg', 'DEBIAN', 'control'),
     'Package: calango-desktop\nVersion: 0.1.0\nArchitecture: amd64\nMaintainer: teste <teste@example.com>\nDescription: teste\n',
   );
-  writeFileSync(path.join(base, 'pkg', 'DEBIAN', 'md5sums'), BUILD);
+  writeFileSync(path.join(base, 'pkg', 'DEBIAN', 'md5sums'), candidateManifest);
   execFileSync('dpkg-deb', ['--build', path.join(base, 'pkg'), path.join(release, DEB)], { stdio: 'ignore' });
   writeFileSync(path.join(release, APPIMAGE), 'appimage sintético');
   writeFileSync(path.join(release, 'ORIGEM.txt'), `commit ${COMMIT}\nrun 42\n`);
@@ -73,20 +79,64 @@ function run(
     path.join(bin, 'gh'),
     `#!/bin/sh\ncase "$2" in */artifacts) echo gh-digest >> "$EVENTS"; ${ghDigest} ;; *) echo gh-run >> "$EVENTS"; ${ghRun} ;; esac\n`,
   );
-  // installed é o md5sums do pacote que já está no computador; todas as builds são 0.1.0.
-  writeFileSync(path.join(base, 'instalado'), installed ?? '');
+  const states = path.join(base, 'states');
+  mkdirSync(states);
+  for (const [phase, state] of [
+    ['before', before],
+    ['after', after],
+  ]) {
+    const phaseDir = path.join(states, phase);
+    mkdirSync(phaseDir);
+    writeFileSync(path.join(phaseDir, 'status'), state?.status ?? '');
+    writeFileSync(path.join(phaseDir, 'status-code'), String(state?.statusCode ?? (state ? 0 : 1)));
+    writeFileSync(path.join(phaseDir, 'manifest'), state?.manifest ?? '');
+    writeFileSync(path.join(phaseDir, 'manifest-code'), String(state?.manifestCode ?? (state?.manifest ? 0 : 1)));
+    writeFileSync(path.join(phaseDir, 'verify-out'), state?.verifyOut ?? '');
+    writeFileSync(path.join(phaseDir, 'verify-err'), state?.verifyErr ?? '');
+    writeFileSync(path.join(phaseDir, 'verify-code'), String(state?.verifyCode ?? (state ? 0 : 1)));
+  }
+  // A primeira consulta -W registra o estado anterior; a próxima simula o
+  // estado de depois da pausa para instalação, sem executar apt/dpkg de verdade.
   writeFileSync(
     path.join(bin, 'dpkg-query'),
-    installed === undefined
-      ? '#!/bin/sh\nexit 1\n'
-      : `#!/bin/sh\ncase "$1" in --control-show) cat '${base}/instalado' ;; *) printf 'install ok installed 0.1.0' ;; esac\n`,
+    `#!/bin/sh
+case "$1" in
+  -W)
+    if [ -f "$STATES/phase" ]; then phase=after; else phase=before; fi
+    printf '%s' "$phase" > "$STATES/phase"
+    echo "status-$phase" >> "$EVENTS"
+    cat "$STATES/$phase/status"
+    exit "$(cat "$STATES/$phase/status-code")"
+    ;;
+  --control-show)
+    phase="$(cat "$STATES/phase")"
+    echo "manifest-$phase" >> "$EVENTS"
+    cat "$STATES/$phase/manifest"
+    exit "$(cat "$STATES/$phase/manifest-code")"
+    ;;
+  *) exit 99 ;;
+esac
+`,
   );
-  mkdirSync(path.join(base, '.config', 'calango'), { recursive: true });
-  writeFileSync(path.join(base, '.config', 'calango', 'calango.db'), '');
+  writeFileSync(
+    path.join(bin, 'dpkg'),
+    `#!/bin/sh
+[ "$#" = 2 ] && [ "$1" = --verify ] && [ "$2" = calango-desktop ] || exit 99
+phase="$(cat "$STATES/phase")"
+echo "verify-$phase" >> "$EVENTS"
+cat "$STATES/$phase/verify-out"
+cat "$STATES/$phase/verify-err" >&2
+exit "$(cat "$STATES/$phase/verify-code")"
+`,
+  );
+  if (hasData) {
+    mkdirSync(path.join(base, 'calango'), { recursive: true });
+    writeFileSync(path.join(base, 'calango', 'calango.db'), '');
+  }
   writeFileSync(path.join(bin, 'unzip'), '#!/bin/sh\necho unzip >> "$EVENTS"\nexec "$REAL_UNZIP" "$@"\n');
   // No fixture requests a living daemon or reads the actual package state.
   writeFileSync(path.join(bin, 'curl'), '#!/bin/sh\nexit 1\n');
-  for (const command of ['gh', 'unzip', 'curl', 'dpkg-query']) {
+  for (const command of ['gh', 'unzip', 'curl', 'dpkg-query', 'dpkg']) {
     chmodSync(path.join(bin, command), 0o755);
   }
   const report = path.join(base, 'relatorio.md');
@@ -99,6 +149,7 @@ function run(
       XDG_CONFIG_HOME: base,
       TMPDIR: base,
       EVENTS: events,
+      STATES: states,
       REAL_UNZIP: execFileSync('sh', ['-c', 'command -v unzip'], { encoding: 'utf8' }).trim(),
     },
   });
@@ -124,8 +175,8 @@ test('pacote conferido segue, e o que ninguém demonstrou fica pendente', { skip
   assert.match(outcome.report, /\| Origem do artefato \| PASSOU \| digest e commit conferidos no GitHub \|/);
   assert.match(outcome.report, /\| Bandeja \| PENDENTE \|/);
   assert.equal(outcome.status, 1);
-  assert.deepEqual(outcome.events, ['gh-run', 'gh-digest', 'unzip']);
-  assert.deepEqual(run(t, { noDirectories: true }).events, ['gh-run', 'gh-digest', 'unzip']);
+  assert.deepEqual(outcome.events.slice(0, 3), ['gh-run', 'gh-digest', 'unzip']);
+  assert.deepEqual(run(t, { noDirectories: true }).events.slice(0, 3), ['gh-run', 'gh-digest', 'unzip']);
 });
 
 test('conteúdo adulterado, faltando ou a mais interrompe antes da instalação', { skip }, (t) => {
@@ -194,16 +245,97 @@ test('origem divergente ou não confirmada interrompe antes de extrair ou instal
   assert.deepEqual(partial.events, ['gh-run', 'gh-digest']);
   const manual = run(t, { noGitHub: true, input: 's\n' });
   assert.match(manual.report, /verificação declarada pela pessoa na página da execução \(não automática\)/);
-  assert.deepEqual(manual.events, ['gh-run', 'gh-digest', 'unzip']);
+  assert.deepEqual(manual.events.slice(0, 3), ['gh-run', 'gh-digest', 'unzip']);
 });
 
-test('outra build com a mesma versão não conta como o pacote instalado', { skip }, (t) => {
-  const other = run(t, { installed: `${'2'.repeat(32)}  opt/Calango/calango-desktop\n` });
-  assert.match(other.report, /\| Pacote do artefato instalado \| FALHOU \|/);
-  const absent = run(t);
-  assert.match(absent.report, /\| Pacote do artefato instalado \| FALHOU \|/);
-  // Já instalado antes de começar: confere, mas não demonstra atualização.
-  const same = run(t, { installed: BUILD });
-  assert.match(same.report, /\| Pacote do artefato instalado \| PASSOU \|/);
-  assert.match(same.report, /\| Atualizar por cima sem perder dados \| PENDENTE \| não havia outra build/);
+test('candidato sem manifesto MD5 não sugere instalação', { skip }, (t) => {
+  const outcome = run(t, { candidateManifest: '' });
+  refused(outcome, /md5sums/);
+  assert.deepEqual(outcome.events, ['gh-run', 'gh-digest', 'unzip']);
+});
+
+const metadataPassed = /\| Estado, versão e manifesto do pacote instalado \| PASSOU \|/;
+const metadataFailed = /\| Estado, versão e manifesto do pacote instalado \| FALHOU \|/;
+const filesPassed = /\| Arquivos com MD5 registrado \(dpkg --verify\) \| PASSOU \|/;
+const filesPending = /\| Arquivos com MD5 registrado \(dpkg --verify\) \| PENDENTE \|/;
+const filesFailed = /\| Arquivos com MD5 registrado \(dpkg --verify\) \| FALHOU \|/;
+const upgradePassed = /\| Atualizar por cima sem perder dados \| PASSOU \|/;
+const upgradePending = /\| Atualizar por cima sem perder dados \| PENDENTE \|/;
+const approvalInput = '\ns\n';
+
+test('build anterior instalada com dados e manifesto distinto seguida do candidato verificado', { skip }, (t) => {
+  const outcome = run(t, { before: PREVIOUS, after: CURRENT, input: approvalInput });
+  assert.match(outcome.report, metadataPassed);
+  assert.match(outcome.report, filesPassed);
+  assert.match(outcome.report, upgradePassed);
+  assert.deepEqual(outcome.events, [
+    'gh-run',
+    'gh-digest',
+    'unzip',
+    'status-before',
+    'manifest-before',
+    'verify-before',
+    'status-after',
+    'manifest-after',
+    'verify-after',
+  ]);
+});
+
+test('estado anterior residual, ausente ou não demonstrado não habilita atualização', { skip }, (t) => {
+  const beforeCases = [
+    undefined,
+    { ...PREVIOUS, status: 'deinstall ok config-files 0.1.0' },
+    { ...PREVIOUS, statusCode: 1 },
+    { ...PREVIOUS, manifest: '' },
+    { ...PREVIOUS, manifestCode: 1 },
+    { ...PREVIOUS, verifyCode: 1 },
+    { ...PREVIOUS, verifyOut: 'missing /opt/Calango/calango-desktop\n' },
+    CURRENT,
+    { ...CURRENT, status: 'install ok installed 0.0.9' },
+  ];
+  for (const before of beforeCases) {
+    const outcome = run(t, { before, after: CURRENT, input: approvalInput });
+    assert.match(outcome.report, metadataPassed);
+    assert.match(outcome.report, filesPassed);
+    assert.match(outcome.report, upgradePending);
+    assert.doesNotMatch(outcome.report, upgradePassed);
+  }
+  const withoutData = run(t, { before: PREVIOUS, after: CURRENT, hasData: false, input: approvalInput });
+  assert.match(withoutData.report, upgradePending);
+  assert.doesNotMatch(withoutData.report, upgradePassed);
+});
+
+test('estado, versão e manifesto do candidato devem coincidir depois da pausa', { skip }, (t) => {
+  const afterCases = [
+    { ...CURRENT, status: 'deinstall ok config-files 0.1.0' },
+    { ...CURRENT, status: 'install ok installed 0.0.9' },
+    { ...CURRENT, statusCode: 1 },
+    { ...CURRENT, manifest: OTHER_BUILD },
+    { ...CURRENT, manifest: '' },
+    { ...CURRENT, manifestCode: 1 },
+  ];
+  for (const after of afterCases) {
+    const outcome = run(t, { before: PREVIOUS, after, input: approvalInput });
+    assert.match(outcome.report, metadataFailed);
+    assert.match(outcome.report, filesPending);
+    assert.match(outcome.report, upgradePending);
+    assert.equal(outcome.events.includes('verify-after'), false);
+  }
+});
+
+test('manifesto igual não basta quando dpkg verifica arquivos alterados, ausentes ou falha', { skip }, (t) => {
+  const afterCases = [
+    { ...CURRENT, verifyOut: '??5?????? /opt/Calango/calango-desktop\n' },
+    { ...CURRENT, verifyOut: 'missing /opt/Calango/calango-desktop\n' },
+    { ...CURRENT, verifyErr: 'diagnóstico inesperado\n' },
+    { ...CURRENT, verifyOut: '\n' },
+    { ...CURRENT, verifyCode: 1 },
+  ];
+  for (const after of afterCases) {
+    const outcome = run(t, { before: PREVIOUS, after, input: approvalInput });
+    assert.match(outcome.report, metadataPassed);
+    assert.match(outcome.report, filesFailed);
+    assert.match(outcome.report, upgradePending);
+    assert.equal(outcome.events.includes('verify-after'), true);
+  }
 });
