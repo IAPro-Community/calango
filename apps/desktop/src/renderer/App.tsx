@@ -17,6 +17,7 @@ import { SettingsScreen } from './screens/SettingsScreen';
 import { DevicesScreen } from './screens/DevicesScreen';
 import { SkillsScreen } from './screens/SkillsScreen';
 import { TasksScreen } from './screens/TasksScreen';
+import { ProjectsScreen } from './screens/ProjectsScreen';
 
 // xterm.js is large; load the terminal screen only when it is opened.
 const TerminalScreen = lazy(() => import('./screens/TerminalScreen').then((m) => ({ default: m.TerminalScreen })));
@@ -28,6 +29,7 @@ type Section =
   | 'routines'
   | 'tasks'
   | 'skills'
+  | 'projects'
   | 'terminal'
   | 'usage'
   | 'audit'
@@ -51,6 +53,7 @@ const NAV_GROUPS: { key: MessageKey; items: { id: Section; key: MessageKey }[] }
     items: [
       { id: 'agents', key: 'navAgents' },
       { id: 'skills', key: 'navSkills' },
+      { id: 'projects', key: 'navProjects' },
       { id: 'usage', key: 'navUsage' },
       { id: 'audit', key: 'navAudit' },
       { id: 'settings', key: 'navSettings' },
@@ -207,6 +210,8 @@ function SectionView({ section, client, t }: { section: Section; client: Calango
       return <BrowserScreen client={client} t={t} />;
     case 'skills':
       return <SkillsScreen client={client} t={t} />;
+    case 'projects':
+      return <ProjectsScreen client={client} t={t} />;
     case 'usage':
       return <UsageScreen client={client} t={t} />;
     case 'audit':
