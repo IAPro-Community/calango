@@ -55,6 +55,8 @@ func TestPrivacyExportCarriesTheOwnersRecords(t *testing.T) {
 	expectStatus(t, agent, http.StatusCreated)
 	mem := call(t, h, http.MethodPost, "/v1/memories", testToken, `{"scope":"account","kind":"fact","text":"gosta de chá"}`)
 	expectStatus(t, mem, http.StatusCreated)
+	skill := call(t, h, http.MethodPost, "/v1/skills", testToken, `{"scope":"account","name":"resumo","body_md":"Resuma em três linhas."}`)
+	expectStatus(t, skill, http.StatusCreated)
 
 	rec := call(t, h, http.MethodGet, "/v1/privacy/export", testToken, "")
 	expectStatus(t, rec, http.StatusOK)
@@ -64,6 +66,9 @@ func TestPrivacyExportCarriesTheOwnersRecords(t *testing.T) {
 	}
 	if doc.Manifest.Counts.Agents != 1 || doc.Manifest.Counts.Memories != 1 {
 		t.Fatalf("counts = %+v", doc.Manifest.Counts)
+	}
+	if len(doc.Skills) != 1 || doc.Skills[0].BodyMD != "Resuma em três linhas." {
+		t.Fatalf("skills missing: %+v", doc.Skills)
 	}
 	if doc.Agents[0].Name != "Ana" || doc.Memories[0].Text != "gosta de chá" {
 		t.Fatalf("records missing: %+v / %+v", doc.Agents, doc.Memories)

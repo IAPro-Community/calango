@@ -109,14 +109,3 @@ Calango uses the [Orquestrador Maestro](https://github.com/IAPro-Community/Orque
 ## Security
 
 See [SECURITY.md](SECURITY.md). Do not open a public issue for a vulnerability.
-
-### Envio pelo MCP de controle
-
-Por padrão, `calango mcp-control` permite apenas consultas. Para usar
-`send_message`, habilite `CALANGO_MCP_ALLOW_SEND=1` no processo MCP. Crie a
-conversa no aplicativo, se necessário, e selecione seu ID com
-`list_conversations`. Envie `conversation_id`, `text` e `idempotency_key`.
-Informar apenas o agente não basta: o envio nunca cria uma conversa.
-Se a resposta se perder, repita o mesmo texto com o mesmo ID de conversa
-e a mesma chave, inclusive após reiniciar o MCP. O envio não aprova ações
-e não habilita `stop_run`.

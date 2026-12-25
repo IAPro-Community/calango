@@ -17,7 +17,7 @@ O pareamento já existe na API do nó e o desktop tem uma tela de dispositivos: 
 |---|---|
 | `full` | tudo, inclusive gerar códigos e gerenciar dispositivos |
 | `approve_only` | listar e decidir aprovações |
-| `read` | consultar dados do nó, como agentes, memórias, conversas e rotinas, sem alterar nada; não vê aprovações nem dispositivos, mas exporta a auditoria, que registra pedidos e decisões |
+| `read` | consultar dados do nó, como agentes, memórias, conversas, rotinas e arquivos dos worktrees de projetos autorizados, sem alterar nada; não vê aprovações nem dispositivos, mas exporta a auditoria, que registra pedidos e decisões |
 
 ### Passo a passo (nó local, Linux)
 
