@@ -39,8 +39,20 @@ export function App() {
     <LocaleProvider>
       <ConnectionProvider>
         <Shell />
+        <LegalFooter />
       </ConnectionProvider>
     </LocaleProvider>
+  );
+}
+
+function LegalFooter() {
+  const { t } = useI18n();
+  return (
+    <footer className="px-md py-sm font-body text-sm text-ink-soft">
+      <a className="underline" href="/web/legal/notices.html">
+        {t('webLegalNotices')}
+      </a>
+    </footer>
   );
 }
 
