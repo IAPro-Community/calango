@@ -24,6 +24,7 @@ import (
 	"calango/internal/gateway"
 	"calango/internal/license"
 	"calango/internal/memory"
+	"calango/internal/privacy"
 	"calango/internal/providers"
 	"calango/internal/routines"
 	"calango/internal/store"
@@ -149,6 +150,14 @@ func newTestEnvWithStore(t *testing.T, database *store.Store, trusted []netip.Pr
 	if err != nil {
 		t.Fatalf("tasks service: %v", err)
 	}
+	privacySvc, err := privacy.NewService(database, now)
+	if err != nil {
+		t.Fatalf("privacy service: %v", err)
+	}
+	discoverySvc, err := privacy.NewDiscoveryService(database)
+	if err != nil {
+		t.Fatalf("discovery service: %v", err)
+	}
 	// Cleanups run last-in first-out: release blocked runs, then wait for them to end.
 	t.Cleanup(convSvc.Wait)
 	if releaseGateway != nil {
@@ -171,6 +180,8 @@ func newTestEnvWithStore(t *testing.T, database *store.Store, trusted []netip.Pr
 		Events:         hub,
 		Routines:       routinesSvc,
 		Tasks:          tasksSvc,
+		Privacy:        privacySvc,
+		Discovery:      discoverySvc,
 		Tools:          toolsSvc,
 		License:        licenseMgr,
 		Token:          localToken,

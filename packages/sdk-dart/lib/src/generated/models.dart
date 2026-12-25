@@ -2725,6 +2725,323 @@ final class CreateMessageResponse {
   }
 }
 
+final class ExportPrivacyResponse {
+  const ExportPrivacyResponse({
+    required this.manifest,
+    required this.agents,
+    required this.memories,
+    required this.conversations,
+    required this.providerAccounts,
+    required this.routines,
+    required this.tasks,
+    required this.devices,
+    required this.vaultItems,
+  });
+
+  factory ExportPrivacyResponse.fromJson(Map<String, Object?> json) {
+    return ExportPrivacyResponse(
+      manifest: ExportPrivacyResponseManifest.fromJson(json['manifest'] as Map<String, Object?>),
+      agents: (json['agents'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      memories: (json['memories'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      conversations: (json['conversations'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      providerAccounts: (json['provider_accounts'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      routines: (json['routines'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      tasks: (json['tasks'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      devices: (json['devices'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      vaultItems: (json['vault_items'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+    );
+  }
+
+  final ExportPrivacyResponseManifest manifest;
+
+  final List<Map<String, Object?>> agents;
+
+  final List<Map<String, Object?>> memories;
+
+  final List<Map<String, Object?>> conversations;
+
+  final List<Map<String, Object?>> providerAccounts;
+
+  final List<Map<String, Object?>> routines;
+
+  final List<Map<String, Object?>> tasks;
+
+  final List<Map<String, Object?>> devices;
+
+  final List<Map<String, Object?>> vaultItems;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'manifest': manifest.toJson(),
+      'agents': agents,
+      'memories': memories,
+      'conversations': conversations,
+      'provider_accounts': providerAccounts,
+      'routines': routines,
+      'tasks': tasks,
+      'devices': devices,
+      'vault_items': vaultItems,
+    };
+  }
+}
+
+final class ExportPrivacyResponseManifest {
+  const ExportPrivacyResponseManifest({
+    required this.schemaVersion,
+    required this.ownerId,
+    required this.generatedAt,
+    required this.unreviewedFreeText,
+    required this.consistency,
+    required this.counts,
+  });
+
+  factory ExportPrivacyResponseManifest.fromJson(Map<String, Object?> json) {
+    return ExportPrivacyResponseManifest(
+      schemaVersion: json['schema_version'] as int,
+      ownerId: json['owner_id'] as String,
+      generatedAt: DateTime.parse(json['generated_at'] as String),
+      unreviewedFreeText: json['unreviewed_free_text'] as bool,
+      consistency: ExportPrivacyResponseManifestConsistency.fromJson(json['consistency'] as String),
+      counts: ExportPrivacyResponseManifestCounts.fromJson(json['counts'] as Map<String, Object?>),
+    );
+  }
+
+  final int schemaVersion;
+
+  final String ownerId;
+
+  final DateTime generatedAt;
+
+  /// True when the document has free text exported verbatim. It may carry secrets the owner pasted; review it before sharing the file.
+  final bool unreviewedFreeText;
+
+  /// Each collection is read on its own; there is no snapshot across collections.
+  final ExportPrivacyResponseManifestConsistency consistency;
+
+  final ExportPrivacyResponseManifestCounts counts;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'schema_version': schemaVersion,
+      'owner_id': ownerId,
+      'generated_at': generatedAt.toUtc().toIso8601String(),
+      'unreviewed_free_text': unreviewedFreeText,
+      'consistency': consistency.toJson(),
+      'counts': counts.toJson(),
+    };
+  }
+}
+
+final class ExportPrivacyResponseManifestCounts {
+  const ExportPrivacyResponseManifestCounts({
+    required this.agents,
+    required this.memories,
+    required this.conversations,
+    required this.messages,
+    required this.providerAccounts,
+    required this.routines,
+    required this.tasks,
+    required this.devices,
+    required this.vaultItems,
+  });
+
+  factory ExportPrivacyResponseManifestCounts.fromJson(Map<String, Object?> json) {
+    return ExportPrivacyResponseManifestCounts(
+      agents: json['agents'] as int,
+      memories: json['memories'] as int,
+      conversations: json['conversations'] as int,
+      messages: json['messages'] as int,
+      providerAccounts: json['provider_accounts'] as int,
+      routines: json['routines'] as int,
+      tasks: json['tasks'] as int,
+      devices: json['devices'] as int,
+      vaultItems: json['vault_items'] as int,
+    );
+  }
+
+  final int agents;
+
+  final int memories;
+
+  final int conversations;
+
+  final int messages;
+
+  final int providerAccounts;
+
+  final int routines;
+
+  final int tasks;
+
+  final int devices;
+
+  final int vaultItems;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'agents': agents,
+      'memories': memories,
+      'conversations': conversations,
+      'messages': messages,
+      'provider_accounts': providerAccounts,
+      'routines': routines,
+      'tasks': tasks,
+      'devices': devices,
+      'vault_items': vaultItems,
+    };
+  }
+}
+
+final class GetDiscoveryResponse {
+  const GetDiscoveryResponse({
+    required this.node,
+    required this.providers,
+    required this.vault,
+    required this.connectors,
+    required this.agents,
+  });
+
+  factory GetDiscoveryResponse.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponse(
+      node: GetDiscoveryResponseNode.fromJson(json['node'] as Map<String, Object?>),
+      providers: GetDiscoveryResponseProviders.fromJson(json['providers'] as Map<String, Object?>),
+      vault: GetDiscoveryResponseVault.fromJson(json['vault'] as Map<String, Object?>),
+      connectors: GetDiscoveryResponseConnectors.fromJson(json['connectors'] as Map<String, Object?>),
+      agents: GetDiscoveryResponseAgents.fromJson(json['agents'] as Map<String, Object?>),
+    );
+  }
+
+  final GetDiscoveryResponseNode node;
+
+  final GetDiscoveryResponseProviders providers;
+
+  final GetDiscoveryResponseVault vault;
+
+  final GetDiscoveryResponseConnectors connectors;
+
+  final GetDiscoveryResponseAgents agents;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'node': node.toJson(),
+      'providers': providers.toJson(),
+      'vault': vault.toJson(),
+      'connectors': connectors.toJson(),
+      'agents': agents.toJson(),
+    };
+  }
+}
+
+final class GetDiscoveryResponseNode {
+  const GetDiscoveryResponseNode({
+    required this.up,
+  });
+
+  factory GetDiscoveryResponseNode.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponseNode(
+      up: json['up'] as bool,
+    );
+  }
+
+  final bool up;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'up': up,
+    };
+  }
+}
+
+final class GetDiscoveryResponseProviders {
+  const GetDiscoveryResponseProviders({
+    required this.accountCount,
+    required this.kinds,
+  });
+
+  factory GetDiscoveryResponseProviders.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponseProviders(
+      accountCount: json['account_count'] as int,
+      kinds: (json['kinds'] as List<Object?>).map((e) => e as String).toList(),
+    );
+  }
+
+  final int accountCount;
+
+  final List<String> kinds;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'account_count': accountCount,
+      'kinds': kinds,
+    };
+  }
+}
+
+final class GetDiscoveryResponseVault {
+  const GetDiscoveryResponseVault({
+    required this.itemCount,
+  });
+
+  factory GetDiscoveryResponseVault.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponseVault(
+      itemCount: json['item_count'] as int,
+    );
+  }
+
+  final int itemCount;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'item_count': itemCount,
+    };
+  }
+}
+
+final class GetDiscoveryResponseConnectors {
+  const GetDiscoveryResponseConnectors({
+    required this.count,
+    required this.transports,
+  });
+
+  factory GetDiscoveryResponseConnectors.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponseConnectors(
+      count: json['count'] as int,
+      transports: (json['transports'] as List<Object?>).map((e) => e as String).toList(),
+    );
+  }
+
+  final int count;
+
+  final List<String> transports;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'count': count,
+      'transports': transports,
+    };
+  }
+}
+
+final class GetDiscoveryResponseAgents {
+  const GetDiscoveryResponseAgents({
+    required this.count,
+  });
+
+  factory GetDiscoveryResponseAgents.fromJson(Map<String, Object?> json) {
+    return GetDiscoveryResponseAgents(
+      count: json['count'] as int,
+    );
+  }
+
+  final int count;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'count': count,
+    };
+  }
+}
+
 enum AgentApprovalLevel {
   always('always'),
   sensitive('sensitive'),
@@ -3050,6 +3367,25 @@ enum ExportAuditFormat {
       if (candidate.value == value) return candidate;
     }
     throw FormatException('Unknown ExportAuditFormat value', value);
+  }
+
+  String toJson() => value;
+}
+
+/// Each collection is read on its own; there is no snapshot across collections.
+enum ExportPrivacyResponseManifestConsistency {
+  perCollection('per_collection');
+
+  const ExportPrivacyResponseManifestConsistency(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ExportPrivacyResponseManifestConsistency fromJson(String value) {
+    for (final candidate in ExportPrivacyResponseManifestConsistency.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ExportPrivacyResponseManifestConsistency value', value);
   }
 
   String toJson() => value;

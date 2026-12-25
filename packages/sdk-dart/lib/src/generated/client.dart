@@ -789,6 +789,28 @@ final class CalangoClient {
     return response;
   }
 
+  /// Export the owner's data
+  ///
+  /// Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values). Stored credentials are left out, but messages, memories, instructions and prompts are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved.
+  Future<ExportPrivacyResponse> exportPrivacy() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/privacy/export',
+    );
+    return ExportPrivacyResponse.fromJson(response as Map<String, Object?>);
+  }
+
+  /// First-use availability report
+  ///
+  /// Reports what the node has (providers, vault items, connectors, agents) as availability and counts only; never secrets, prompts, results or raw paths. Requires read scope.
+  Future<GetDiscoveryResponse> getDiscovery() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/discovery',
+    );
+    return GetDiscoveryResponse.fromJson(response as Map<String, Object?>);
+  }
+
   /// Evaluated node license and effective plan
   ///
   /// Reads the license file and verifies its Ed25519 signature offline. plan is the effective plan: the licensed plan while state is active or grace (up to 7 days after expires_at), free otherwise. A missing, invalid or expired license only lowers the plan to free; the node keeps running and no data is removed. License fields are present whenever the signature verified, including after expiry.
