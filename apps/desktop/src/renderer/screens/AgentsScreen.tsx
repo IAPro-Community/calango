@@ -399,6 +399,12 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
   const requiresKey = selectedKind?.auth_kind === 'api_key';
   const [label, setLabel] = useState(DEFAULT_LABEL);
   const [secret, setSecret] = useState('');
+  // Keep only confirmed public account metadata in memory, never another copy of its key.
+  const [pending, setPending] = useState<{ client: ScreenProps['client']; account: ProviderAccount } | null>(null);
+  const retryAccount =
+    pending?.client === client && pending.account.kind === kind && pending.account.label === label
+      ? pending.account
+      : null;
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -409,6 +415,8 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
     setKinds([]);
     setKind('');
     setSecret('');
+    setPending(null);
+    setFormError(null);
     void client
       .listProviderKinds()
       .then((entries) => {
@@ -429,15 +437,42 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedKind) return;
+    if (busy || !selectedKind) return;
     setBusy(true);
     setFormError(null);
     try {
-      const created = await client.createProviderAccount({ kind: kind as ProviderAccountInput['kind'], label });
+      let account = retryAccount;
+      if (account) {
+        // A label may have been deleted/recreated since the first attempt.
+        const accounts = await client.listProviderAccounts();
+        const current = accounts.find((entry) => entry.id === account?.id);
+        if (
+          !current ||
+          current.kind !== kind ||
+          current.label !== label ||
+          current.secret_item !== account.secret_item
+        ) {
+          setPending(null);
+          setSecret('');
+          throw new Error(t('accountVaultDestinationMissing'));
+        }
+      } else {
+        account = await client.createProviderAccount({ kind: kind as ProviderAccountInput['kind'], label });
+      }
       if (requiresKey) {
-        if (!created.secret_item) throw new Error(t('accountVaultDestinationMissing'));
-        await client.setVaultSecret(created.secret_item, secret);
+        if (account.kind !== kind || account.label !== label || !account.secret_item) {
+          throw new Error(t('accountVaultDestinationMissing'));
+        }
+        setPending({ client, account });
+        try {
+          await client.setVaultSecret(account.secret_item, secret);
+        } catch {
+          // A vault/network diagnostic must never echo the submitted credential.
+          setFormError(t('webErrorGeneric'));
+          return;
+        }
         setSecret('');
+        setPending(null);
       }
       onCreated();
     } catch (err) {
@@ -452,9 +487,11 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
       <Field label={t('accountKind')}>
         <Select
           value={kind}
-          disabled={catalogLoading || kinds.length === 0}
+          disabled={busy || catalogLoading || kinds.length === 0}
           onChange={(event) => {
             setKind(event.target.value);
+            setPending(null);
+            setFormError(null);
             setSecret('');
           }}
         >
@@ -477,7 +514,13 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
       <Field label={t('accountLabel')}>
         <Input
           value={label}
-          onChange={(event) => setLabel(event.target.value)}
+          disabled={busy}
+          onChange={(event) => {
+            setLabel(event.target.value);
+            setPending(null);
+            setFormError(null);
+            setSecret('');
+          }}
           required
           pattern="[a-z0-9][a-z0-9-]{0,31}"
         />
@@ -490,6 +533,7 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
             onChange={(event) => setSecret(event.target.value)}
             required
             autoComplete="off"
+            disabled={busy}
           />
         </Field>
       ) : selectedKind ? (
@@ -502,7 +546,7 @@ function AccountForm({ client, t, onCreated }: ScreenProps & { onCreated: () => 
         </p>
       )}
       <Button type="submit" disabled={busy || !selectedKind}>
-        {t('accountCreate')}
+        {retryAccount ? t('commonRetry') : t('accountCreate')}
       </Button>
     </form>
   );

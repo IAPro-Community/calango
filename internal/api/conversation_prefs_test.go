@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -157,5 +159,38 @@ func TestReadMarkerNeverMovesBackwards(t *testing.T) {
 	}
 	if got := views[0].LastReadAt; got == nil || !got.Equal(newer) || !views[0].Pinned {
 		t.Fatalf("last_read_at = %v pinned=%v, want %v and pinned", got, views[0].Pinned, newer)
+	}
+}
+
+// lower() e LIKE do SQLite só dobram ASCII: a busca precisa achar título e nome acentuados,
+// e tratar % e _ como texto.
+func TestConversationSearchFoldsAccentedLetters(t *testing.T) {
+	h, _, _ := newTestEnvWithApproval(t, nil)
+	created := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		expectStatus(t, rec, http.StatusCreated)
+		var v struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.ID
+	}
+	agent := created(call(t, h, http.MethodPost, "/v1/agents", testToken, `{"name":"Órion","token_limit_month":1000,`+testChain+`}`))
+	other := created(call(t, h, http.MethodPost, "/v1/agents", testToken, `{"name":"Bia","token_limit_month":1000,`+testChain+`}`))
+	water := created(call(t, h, http.MethodPost, "/v1/conversations", testToken, `{"agent_id":"`+agent+`","title":"CONTA DE ÁGUA"}`))
+	percent := created(call(t, h, http.MethodPost, "/v1/conversations", testToken, `{"agent_id":"`+other+`","title":"100% pronto"}`))
+
+	for query, want := range map[string]string{"água": water, "ÓRION": water, "órion": water, "100%": percent, "_": "", "gelo": ""} {
+		rec := call(t, h, http.MethodGet, "/v1/conversations?q="+url.QueryEscape(query), testToken, "")
+		expectStatus(t, rec, http.StatusOK)
+		var views []conversationResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &views); err != nil {
+			t.Fatal(err)
+		}
+		if want == "" && len(views) != 0 || want != "" && (len(views) != 1 || views[0].ID != want) {
+			t.Errorf("q=%q returned %+v, want %q", query, views, want)
+		}
 	}
 }

@@ -39,6 +39,10 @@ type Config struct {
 	CodexBin string
 	// CodexWorkDir is the working root of every Codex run. It must exist.
 	CodexWorkDir string
+	// ClaudeBin is the Claude Code CLI binary; empty means "claude".
+	ClaudeBin string
+	// ClaudeWorkDir is the working root of every Claude run; empty uses CodexWorkDir.
+	ClaudeWorkDir string
 	// AccountsDir holds one CODEX_HOME per non-default Codex account.
 	AccountsDir string
 	// AnthropicBaseURL is empty for the production API.
@@ -76,6 +80,9 @@ func NewService(cfg Config) (*Service, error) {
 	}
 	s := &Service{cfg: cfg, manager: sdk.NewAccountManager[providerFactory]()}
 	if err := s.manager.Register(core.ProviderKindCodex, s.resolveCodex); err != nil {
+		return nil, err
+	}
+	if err := s.manager.Register(core.ProviderKindClaude, s.resolveClaude); err != nil {
 		return nil, err
 	}
 	if err := s.manager.Register(core.ProviderKindAnthropic, s.resolveAnthropic); err != nil {
@@ -137,9 +144,9 @@ func (s *Service) createAccountRecord(ctx context.Context, req sdk.ProfileRegist
 		return View{}, fmt.Errorf("generate provider account id: %w", err)
 	}
 	a.ID = id
-	if home := s.codexHome(a); home != "" {
+	if home := s.isolatedHome(a); home != "" {
 		if err := os.MkdirAll(home, 0o700); err != nil {
-			return View{}, fmt.Errorf("create codex home for %s: %w", a.Name(), err)
+			return View{}, fmt.Errorf("create provider home for %s: %w", a.Name(), err)
 		}
 	}
 	if err := s.cfg.Repo.InsertProviderAccount(ctx, a); err != nil {
@@ -193,9 +200,9 @@ func (s *Service) Delete(ctx context.Context, ownerID, id string) error {
 	if s.capacity != nil {
 		s.capacity.forget(*target)
 	}
-	if home := s.codexHome(*target); home != "" {
+	if home := s.isolatedHome(*target); home != "" {
 		if err := os.RemoveAll(home); err != nil {
-			return fmt.Errorf("remove codex home of %s: %w", target.Name(), err)
+			return fmt.Errorf("remove provider home of %s: %w", target.Name(), err)
 		}
 	}
 	return nil
@@ -234,6 +241,14 @@ func (s *Service) resolveCodex(_ context.Context, a core.ProviderAccount) (gatew
 	return p, nil
 }
 
+func (s *Service) resolveClaude(_ context.Context, a core.ProviderAccount) (gateway.Provider, error) {
+	workDir := s.cfg.ClaudeWorkDir
+	if workDir == "" {
+		workDir = s.cfg.CodexWorkDir
+	}
+	return harness.NewClaude(s.cfg.ClaudeBin, workDir, s.claudeHome(a))
+}
+
 func (s *Service) resolveAnthropic(_ context.Context, a core.ProviderAccount) (gateway.Provider, error) {
 	return anthropic.NewAccount(s.cfg.Secrets, keyItem(a), s.cfg.AnthropicBaseURL)
 }
@@ -245,6 +260,24 @@ func (s *Service) codexHome(a core.ProviderAccount) string {
 		return ""
 	}
 	return filepath.Join(s.cfg.AccountsDir, core.ProviderKindCodex, a.Label)
+}
+
+// isolatedHome returns the account's isolated home directory, or "" for the
+// shared default and for API-key providers.
+func (s *Service) isolatedHome(a core.ProviderAccount) string {
+	if home := s.codexHome(a); home != "" {
+		return home
+	}
+	return s.claudeHome(a)
+}
+
+// claudeHome returns the isolated HOME of a Claude account, or "" for the
+// default home that the Claude CLI already uses.
+func (s *Service) claudeHome(a core.ProviderAccount) string {
+	if a.Kind != core.ProviderKindClaude || a.Label == core.DefaultAccountLabel {
+		return ""
+	}
+	return filepath.Join(s.cfg.AccountsDir, core.ProviderKindClaude, a.Label)
 }
 
 // keyItem returns the vault item that holds an Anthropic account's key. The
@@ -294,6 +327,14 @@ func (s *Service) setup(a core.ProviderAccount) string {
 		command := strings.Join(append([]string{"codex"}, spec.LoginCommand()...), " ")
 		if home := s.codexHome(a); home != "" {
 			return "CODEX_HOME=" + home + " " + command
+		}
+		return command
+	}
+	if a.Kind == core.ProviderKindClaude {
+		spec := sdkspec.MustGet(core.ProviderKindClaude)
+		command := strings.Join(append([]string{"claude"}, spec.LoginCommand()...), " ")
+		if home := s.claudeHome(a); home != "" {
+			return "HOME=" + home + " CLAUDE_CONFIG_DIR=" + filepath.Join(home, ".claude") + " " + command
 		}
 		return command
 	}

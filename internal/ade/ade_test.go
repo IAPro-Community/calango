@@ -410,3 +410,83 @@ func TestResolveTaskDirRefusesAnotherOwnersWorktreePath(t *testing.T) {
 		t.Fatalf("discarded worktree still resolves: err=%v", err)
 	}
 }
+
+// Entre a prévia e o merge, outro processo pode mexer no checkout principal. O resultado
+// revisado não vale mais: recusa sem tocar em nada nem trocar a branch da pessoa.
+func TestMergeRefusesATargetChangedAfterThePreview(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, f adeFixture, w core.ADEWorktree){
+		"target moved":     func(t *testing.T, f adeFixture, _ core.ADEWorktree) { commitFile(t, f.repo, "externo.txt", "x\n") },
+		"branch switched":  func(t *testing.T, f adeFixture, _ core.ADEWorktree) { git(t, f.repo, "checkout", "-q", "-b", "outra") },
+		"worktree moved":   func(t *testing.T, _ adeFixture, w core.ADEWorktree) { commitFile(t, w.Path, "depois.txt", "x\n") },
+		"worktree changed": func(t *testing.T, _ adeFixture, w core.ADEWorktree) { writeFile(t, w.Path, "depois.txt") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newADEFixture(t)
+			w := f.worktree(t, "tarefa")
+			commitFile(t, w.Path, "novo.txt", "x\n")
+			var head, branch string
+			f.svc.beforeMerge = func() {
+				change(t, f, w)
+				head, branch = git(t, f.repo, "rev-parse", "HEAD"), git(t, f.repo, "symbolic-ref", "HEAD")
+			}
+			if _, err := f.svc.Merge(context.Background(), "owner", w.ID); !errors.Is(err, core.ErrConflict) {
+				t.Fatalf("err=%v, want conflict", err)
+			}
+			if git(t, f.repo, "rev-parse", "HEAD") != head || git(t, f.repo, "symbolic-ref", "HEAD") != branch {
+				t.Fatal("a refused merge changed the project checkout")
+			}
+			if f.state(t, w.ID) != core.WorktreeActive {
+				t.Fatal("a refused merge closed the worktree")
+			}
+		})
+	}
+}
+
+func writeFile(t *testing.T, dir, name string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("canário\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type insertAfter struct {
+	Repository
+	change func(core.ADEWorktree)
+}
+
+func (r insertAfter) InsertADEWorktree(_ context.Context, w core.ADEWorktree) error {
+	r.change(w)
+	return errors.New("disk full")
+}
+
+// Se o registro falha depois de alguém escrever no checkout, o trabalho fica e a auditoria
+// diz onde recuperar.
+func TestFailedWorktreeRecordKeepsWorkFoundInTheCheckout(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, w core.ADEWorktree){
+		"uncommitted": func(t *testing.T, w core.ADEWorktree) { writeFile(t, w.Path, "canario.txt") },
+		"committed":   func(t *testing.T, w core.ADEWorktree) { commitFile(t, w.Path, "canario.txt", "canário\n") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newADEFixture(t)
+			var left core.ADEWorktree
+			f.svc.cfg.Repo = insertAfter{f.st, func(w core.ADEWorktree) { left = w; change(t, w) }}
+			var actions []string
+			var facts map[string]any
+			f.svc.cfg.Audit = func(_ context.Context, _, action, _ string, got map[string]any) {
+				actions, facts = append(actions, action), got
+			}
+			if _, err := f.svc.CreateWorktree(context.Background(), "owner", f.p.ID, "", "tarefa", ""); err == nil {
+				t.Fatal("expected the insert failure")
+			}
+			if raw, err := os.ReadFile(filepath.Join(left.Path, "canario.txt")); err != nil || string(raw) != "canário\n" {
+				t.Fatalf("canary: %q err=%v", raw, err)
+			}
+			if git(t, f.repo, "branch", "--list", left.Branch) == "" {
+				t.Fatal("the branch of the kept checkout was deleted")
+			}
+			if len(actions) != 1 || actions[0] != "ade.worktree.orphaned" || facts["path"] != left.Path || facts["branch"] != left.Branch {
+				t.Fatalf("recovery not recorded: %v %v", actions, facts)
+			}
+		})
+	}
+}

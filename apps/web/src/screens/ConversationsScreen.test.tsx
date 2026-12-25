@@ -216,4 +216,51 @@ describe('ConversationsScreen', () => {
     expect(screen.getByRole('button', { name: `${t('conversationUnpin')}: Compras` })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: `${t('conversationRestore')}: Compras` })).toBeInTheDocument();
   }, 15000);
+
+  // Atualização: a versão anterior da Web guardava {pinned, archived} neste navegador.
+  it('leva a organização antiga do navegador para o daemon uma única vez', async () => {
+    const key = 'calango.web.conversationOrganization.v1';
+    const api = createFakeApi({
+      conversations: [
+        conversationFixture({ id: 'conv-1', title: 'Plano de hoje' }),
+        conversationFixture({ id: 'conv-2', title: 'Compras' }),
+        conversationFixture({ id: 'conv-3', title: 'Viagem' }),
+      ],
+    });
+    await primeSession(api);
+    window.localStorage.setItem(key, JSON.stringify({ pinned: ['conv-2', 'de-outra-conta'], archived: ['conv-1'] }));
+    const first = renderWithProviders(<ConversationsScreen />);
+
+    const unpin = await screen.findByRole('button', { name: `${t('conversationUnpin')}: Compras` });
+    const patches = () => api.calls.filter((call) => call.method === 'PATCH').map((call) => [call.path, call.body]);
+    expect(patches()).toEqual([
+      ['/v1/conversations/conv-1', { archived: true }],
+      ['/v1/conversations/conv-2', { pinned: true }],
+    ]);
+    // O que não é desta sessão não é enviado nem apagado.
+    expect(JSON.parse(window.localStorage.getItem(key) ?? '')).toEqual({ pinned: ['de-outra-conta'], archived: [] });
+
+    // Desfazer depois da migração continua valendo na próxima abertura.
+    await userEvent.click(unpin);
+    await screen.findByRole('button', { name: `${t('conversationPin')}: Compras` });
+    first.unmount();
+    renderWithProviders(<ConversationsScreen />);
+    await screen.findByRole('button', { name: `${t('conversationPin')}: Compras` });
+    expect(patches()).toHaveLength(3);
+  }, 15000);
+
+  it('mantém no navegador o que o daemon não conseguiu gravar', async () => {
+    const key = 'calango.web.conversationOrganization.v1';
+    const api = createFakeApi({ conversations: [conversationFixture({ id: 'conv-1', title: 'Plano de hoje' })] });
+    await primeSession(api);
+    const stored = JSON.stringify({ pinned: ['conv-1'], archived: [] });
+    window.localStorage.setItem(key, stored);
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'PATCH' ? new Response('{}', { status: 500 }) : api.fetch(input, init),
+    );
+    renderWithProviders(<ConversationsScreen />);
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(window.localStorage.getItem(key)).toBe(stored);
+  });
 });

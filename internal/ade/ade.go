@@ -60,6 +60,9 @@ type Service struct {
 	// mu serializes worktree creation/removal so concurrent requests cannot
 	// race the same branch or path.
 	mu sync.Mutex
+	// beforeMerge runs between the merge preview and its effect. Tests set it to act as
+	// another process on the same checkout.
+	beforeMerge func()
 }
 
 // NewService validates cfg.
@@ -285,23 +288,42 @@ func (s *Service) CreateWorktree(ctx context.Context, ownerID, projectID, taskID
 	}
 	w := core.ADEWorktree{ID: id, OwnerID: ownerID, ProjectID: project.ID, TaskID: taskID, Branch: branch, Path: dest, BaseCommit: baseCommit, State: core.WorktreeActive, CreatedAt: now, UpdatedAt: now}
 	if err := s.cfg.Repo.InsertADEWorktree(ctx, w); err != nil {
-		return core.ADEWorktree{}, errors.Join(err, undoWorktree(ctx, client, project.RepoPath, dest, branch, baseCommit))
+		undoErr := undoWorktree(ctx, client, project.RepoPath, dest, branch, baseCommit)
+		if undoErr != nil {
+			s.audit(context.WithoutCancel(ctx), ownerID, "ade.worktree.orphaned", "worktree:"+w.ID, map[string]any{
+				"project_id": project.ID, "branch": branch, "path": dest,
+			})
+		}
+		return core.ADEWorktree{}, errors.Join(err, undoErr)
 	}
 	s.audit(ctx, ownerID, "ade.worktree.created", "worktree:"+w.ID, map[string]any{"project_id": project.ID, "branch": branch})
 	return w, nil
 }
 
 // undoWorktree removes a checkout and branch created moments ago that could not be
-// recorded. The branch is deleted only while it still points at its base commit. It runs
-// even if ctx was cancelled, since that may be why the record failed.
+// recorded. It never discards work: a checkout with any new file or commit stays, with its
+// branch, and the error says where. It runs even if ctx was cancelled, since that may be why
+// the record failed.
 func undoWorktree(ctx context.Context, client gitops.Client, repo, dest, branch, baseCommit string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	if _, err := runGit(ctx, client, repo, "worktree", "remove", "--force", "--", dest); err != nil {
-		return fmt.Errorf("undo worktree checkout: %w", err)
+	if err := errors.Join(unchanged(ctx, client, dest, branch, baseCommit), ensureClean(ctx, client, dest)); err != nil {
+		return fmt.Errorf("worktree kept at %s on branch %s: %w", dest, branch, err)
+	}
+	if _, err := runGit(ctx, client, repo, "worktree", "remove", "--", dest); err != nil {
+		return fmt.Errorf("worktree kept at %s on branch %s: %w", dest, branch, err)
 	}
 	if _, err := runGit(ctx, client, repo, "update-ref", "-d", "refs/heads/"+branch, baseCommit); err != nil {
-		return fmt.Errorf("undo worktree branch: %w", err)
+		return fmt.Errorf("undo worktree branch %s: %w", branch, err)
+	}
+	return nil
+}
+
+// unchanged refuses a checkout that is no longer on branch at commit.
+func unchanged(ctx context.Context, client gitops.Client, dir, branch, commit string) error {
+	head, err := client.Head(ctx, dir)
+	if err != nil || strings.TrimSpace(head) != commit || currentBranch(ctx, client, dir) != branch {
+		return fmt.Errorf("%w: %q changed during the operation", core.ErrConflict, branch)
 	}
 	return nil
 }
@@ -396,6 +418,20 @@ func (s *Service) Merge(ctx context.Context, ownerID, id string) (core.ADEWorktr
 	mergeArgs := []string{"merge", "--no-ff", "--no-edit", head}
 	if !hasGitIdentity(ctx, client, project.RepoPath) {
 		mergeArgs = append([]string{"-c", "user.name=Calango", "-c", "user.email=calango@localhost"}, mergeArgs...)
+	}
+	if s.beforeMerge != nil {
+		s.beforeMerge()
+	}
+	// Another process may have changed either checkout since the preview: check again right
+	// before the effect, so what is merged is what was previewed.
+	if err := unchanged(ctx, client, project.RepoPath, target, strings.TrimSpace(string(targetCommit))); err != nil {
+		return core.ADEWorktree{}, err
+	}
+	if err := unchanged(ctx, client, w.Path, w.Branch, strings.TrimSpace(head)); err != nil {
+		return core.ADEWorktree{}, err
+	}
+	if pending, err := client.Status(ctx, w.Path); err != nil || len(pending) != 0 {
+		return core.ADEWorktree{}, fmt.Errorf("%w: worktree changed during the merge", core.ErrConflict)
 	}
 	if out, err := runGitCombined(ctx, client, project.RepoPath, mergeArgs...); err != nil {
 		return core.ADEWorktree{}, fmt.Errorf("merge branch: %w %s", err, strings.TrimSpace(string(out)))
