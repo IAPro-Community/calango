@@ -24,6 +24,7 @@ describe('App', () => {
     renderWithProviders(<App />);
 
     expect(await screen.findByRole('heading', { name: t('webLoginHeading') })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: t('webLegalNotices') })).toHaveAttribute('href', '/web/legal/notices.html');
     expect(screen.queryByRole('navigation', { name: t('webNavLabel') })).not.toBeInTheDocument();
   });
 

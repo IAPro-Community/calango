@@ -6,11 +6,13 @@
 //   node scripts/third-party-licenses.mjs --write   copy the texts again
 //
 // Covered: the Go toolchain and every Go module linked into cmd/calango for linux,
-// windows and darwin, and the npm packages bundled into the desktop renderer. NOTICE is
-// written by hand; the script only reports what is missing there. Needs Go and the
-// modules in the module cache (`go mod download`).
+// windows and darwin, and every npm package in the production dependencies of the desktop
+// and Web clients, at any depth. NOTICE is written by hand; the script only reports what is
+// missing there. Needs Go, the modules in the module cache (`go mod download`) and
+// `npm ci`.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,12 +20,19 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outRoot = path.join(root, 'third_party');
 const write = process.argv.includes('--write');
 
-// Packages Vite bundles into dist/renderer. Minification drops their license comments,
-// so their texts must ship here. Update when the renderer imports a new runtime package.
-const rendererPackages = ['react', 'react-dom', 'scheduler'];
+// Clients Vite bundles. Minification drops license comments, so the texts must ship here.
+// Tailwind is a build tool, but its base styles are copied into the generated CSS.
+const clients = ['apps/desktop', 'apps/web'];
+const copiedByBuildTools = ['tailwindcss'];
+// Published to npm without a license file: the text under third_party/ was copied by hand
+// from the project's repository, and the check compares it with this file name and
+// SHA-256. The key has the version, so an upgrade fails until the text is checked again.
+const copiedByHand = {
+  'qrcode-generator 2.0.4': 'LICENSE 3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c',
+};
 // Modules whose texts already live in a hand-maintained third_party folder.
 const handled = { 'github.com/IAPro-Community/IAPro-SDK': 'iapro-sdk' };
-const licenseFile = /^(licen[cs]e|copying|copyright|notice|patents)([-_][a-z0-9-]+)?(\.(txt|md))?$/i;
+const licenseFile = /^(licen[cs]e|copying|copyright|notice|patents|thirdpartynotices)([-_][a-z0-9-]+)?(\.(txt|md))?$/i;
 
 function go(args, env = {}) {
   return execFileSync('go', args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
@@ -71,10 +80,30 @@ function goModules() {
   return [...modules.values()].sort((a, b) => a.modPath.localeCompare(b.modPath));
 }
 
-function npmPackage(name) {
-  const dir = path.join(root, 'node_modules', name);
-  const { version } = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
-  return { name, version, dir };
+// findPackage resolves name from dir the way Node does: the nearest node_modules wins.
+function findPackage(name, dir) {
+  for (let at = dir; ; at = path.dirname(at)) {
+    const found = path.join(at, 'node_modules', name);
+    if (existsSync(path.join(found, 'package.json'))) return realpathSync(found);
+    if (at === root) throw new Error(`${name} is not installed; run npm ci`);
+  }
+}
+
+// npmPackages walks the production dependencies of the clients. Workspace packages are
+// followed but not listed: they are Calango's own code.
+function npmPackages() {
+  const found = new Map();
+  const seen = new Set();
+  const visit = (dir) => {
+    if (seen.has(dir)) return;
+    seen.add(dir);
+    const { name, version, dependencies = {} } = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    if (dir.includes(`${path.sep}node_modules${path.sep}`)) found.set(`${name} ${version}`, { name, version, dir });
+    for (const dep of Object.keys(dependencies)) visit(findPackage(dep, dir));
+  };
+  for (const client of clients) visit(path.join(root, client));
+  for (const name of copiedByBuildTools) visit(findPackage(name, path.join(root, clients[0])));
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // Each target: the folder under third_party/, the texts it must hold, and the NOTICE line.
@@ -93,9 +122,16 @@ for (const m of goModules()) {
     partial: Boolean(handled[m.modPath]),
   });
 }
-for (const name of rendererPackages) {
-  const p = npmPackage(name);
-  targets.push({ folder: `npm/${p.name}`, texts: licenseTexts(p.dir), notice: `${p.name} ${p.version}` });
+const copiedNames = Object.keys(copiedByHand).map((key) => key.split(' ')[0]);
+for (const p of npmPackages()) {
+  const byHand = copiedNames.includes(p.name);
+  const texts = licenseTexts(byHand ? path.join(outRoot, 'npm', p.name) : p.dir);
+  if (texts.length === 0) throw new Error(`${p.name} ${p.version} has no license file in ${p.dir}`);
+  const copied = texts.map((t) => `${t.name} ${createHash('sha256').update(t.text).digest('hex')}`).join('\n');
+  if (byHand && copied !== copiedByHand[`${p.name} ${p.version}`]) {
+    throw new Error(`third_party/npm/${p.name} does not match the text checked for this version`);
+  }
+  targets.push({ folder: `npm/${p.name}`, texts, notice: `${p.name} ${p.version}`, partial: byHand });
 }
 
 const problems = [];

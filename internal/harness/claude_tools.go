@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
+	"github.com/IAPro-Community/IAPro-SDK/providers"
 	"github.com/IAPro-Community/IAPro-SDK/providers/process"
 )
 
@@ -22,10 +24,11 @@ const maxInitBytes = 1 << 20
 // restriction; managed policy or another CLI version could still change it.
 type toolGuard struct {
 	process.Decoder
-	mcp     bool // the turn offers the calango MCP server
-	pending []byte
-	checked bool
-	err     error
+	mcp       bool // the turn offers the calango MCP server
+	pending   []byte
+	lineStart int
+	checked   bool
+	err       error
 }
 
 func (g *toolGuard) Write(p []byte) (int, error) {
@@ -35,30 +38,63 @@ func (g *toolGuard) Write(p []byte) (int, error) {
 	if g.checked {
 		return g.Decoder.Write(p)
 	}
-	g.pending = append(g.pending, p...)
-	for rest := g.pending; !g.checked; {
-		line, after, complete := bytes.Cut(rest, []byte("\n"))
-		if !complete {
-			if len(g.pending) > maxInitBytes {
-				g.err = fmt.Errorf("%w: no init event", ErrUnexpectedTools)
-				return 0, g.err
+	n := len(p)
+	for len(p) > 0 {
+		// Only search fresh bytes that can still belong to the bounded prefix.
+		window := p[:min(len(p), maxInitBytes-len(g.pending))]
+		i := bytes.IndexByte(window, '\n')
+		if i < 0 {
+			if len(window) != len(p) {
+				g.err = fmt.Errorf("%w: no init event within byte limit", ErrUnexpectedTools)
+				g.pending = nil
+				return n - len(p), g.err
 			}
-			return len(p), nil
+			g.pending = append(g.pending, window...)
+			return n, nil
 		}
-		rest = after
-		if len(bytes.TrimSpace(line)) == 0 {
+		g.pending = append(g.pending, window[:i+1]...)
+		p = p[i+1:]
+		line := bytes.TrimSpace(g.pending[g.lineStart:])
+		g.lineStart = len(g.pending)
+		if len(line) == 0 {
 			continue
 		}
 		if g.checked, g.err = g.check(line); g.err != nil {
-			return 0, g.err
+			g.pending = nil
+			return n - len(p), g.err
 		}
+		if !g.checked {
+			continue
+		}
+		held := g.pending
+		g.pending = nil
+		written, err := g.Decoder.Write(held)
+		if err == nil && written != len(held) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
+			g.err = err
+			return n - len(p), err
+		}
+		if len(p) == 0 {
+			return n, nil
+		}
+		written, err = g.Decoder.Write(p)
+		return n - len(p) + written, err
 	}
-	held := g.pending
-	g.pending = nil
-	if _, err := g.Decoder.Write(held); err != nil {
-		return 0, err
+	return n, nil
+}
+
+// Finish rejects an incomplete declaration even if the wrapped decoder accepts empty output.
+func (g *toolGuard) Finish() (providers.RunResult, error) {
+	if g.err != nil {
+		return providers.RunResult{}, g.err
 	}
-	return len(p), nil
+	if !g.checked {
+		g.pending = nil
+		return providers.RunResult{}, fmt.Errorf("%w: missing complete init event", ErrUnexpectedTools)
+	}
+	return g.Decoder.Finish()
 }
 
 // check reports whether line is an acceptable init event. Startup events may come first;

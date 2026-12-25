@@ -94,7 +94,7 @@ node scripts/generate-i18n.mjs --check
 
 ## Idioma del proyecto
 
-El repositorio está en **inglés**. Issues, pull requests, mensajes de commit, comentarios de código y documentación deben escribirse en inglés. Consulta [CONTRIBUTING.md](CONTRIBUTING.md#language).
+El idioma operativo del equipo es el **portugués de Brasil**: issues, pull requests, revisiones, commits y documentación de trabajo. Los identificadores y contratos técnicos permanecen estables. Consulta [CONTRIBUTING.md](CONTRIBUTING.md#idioma).
 
 ## Licencia
 

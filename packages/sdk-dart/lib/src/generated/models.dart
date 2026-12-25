@@ -2398,7 +2398,7 @@ final class SkillPatch {
     this.description,
     this.bodyMd,
     this.action,
-    this.version,
+    required this.version,
   });
 
   factory SkillPatch.fromJson(Map<String, Object?> json) {
@@ -2407,7 +2407,7 @@ final class SkillPatch {
       description: json['description'] as String?,
       bodyMd: json['body_md'] as String?,
       action: json['action'] == null ? null : SkillAction.fromJson(json['action'] as String),
-      version: json['version'] as int?,
+      version: json['version'] as int,
     );
   }
 
@@ -2419,8 +2419,8 @@ final class SkillPatch {
 
   final SkillAction? action;
 
-  /// Version the person reviewed. Required to approve; an older version answers 409.
-  final int? version;
+  /// Version originally read by the client. Required for edits and status changes.
+  final int version;
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
@@ -2428,7 +2428,7 @@ final class SkillPatch {
       'description': ?description,
       'body_md': ?bodyMd,
       'action': ?action?.toJson(),
-      'version': ?version,
+      'version': version,
     };
   }
 }
@@ -2730,6 +2730,369 @@ final class TemplateRoutine {
       'quiet_end': ?quietEnd,
       'max_retries': ?maxRetries,
       'notify_on': ?notifyOn?.toJson(),
+    };
+  }
+}
+
+final class ADEProject {
+  const ADEProject({
+    required this.id,
+    required this.name,
+    required this.repoPath,
+    required this.defaultBase,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory ADEProject.fromJson(Map<String, Object?> json) {
+    return ADEProject(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      repoPath: json['repo_path'] as String,
+      defaultBase: json['default_base'] as String,
+      createdAt: DateTime.parse(json['created_at'] as String),
+      updatedAt: DateTime.parse(json['updated_at'] as String),
+    );
+  }
+
+  final String id;
+
+  final String name;
+
+  final String repoPath;
+
+  final String defaultBase;
+
+  final DateTime createdAt;
+
+  final DateTime updatedAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'name': name,
+      'repo_path': repoPath,
+      'default_base': defaultBase,
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
+    };
+  }
+}
+
+final class ADEProjectInput {
+  const ADEProjectInput({
+    required this.name,
+    required this.repoPath,
+    this.defaultBase,
+  });
+
+  factory ADEProjectInput.fromJson(Map<String, Object?> json) {
+    return ADEProjectInput(
+      name: json['name'] as String,
+      repoPath: json['repo_path'] as String,
+      defaultBase: json['default_base'] as String?,
+    );
+  }
+
+  final String name;
+
+  final String repoPath;
+
+  final String? defaultBase;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'repo_path': repoPath,
+      'default_base': ?defaultBase,
+    };
+  }
+}
+
+final class ADEWorktree {
+  const ADEWorktree({
+    required this.id,
+    required this.projectId,
+    required this.taskId,
+    required this.branch,
+    required this.path,
+    required this.baseCommit,
+    required this.state,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory ADEWorktree.fromJson(Map<String, Object?> json) {
+    return ADEWorktree(
+      id: json['id'] as String,
+      projectId: json['project_id'] as String,
+      taskId: json['task_id'] as String,
+      branch: json['branch'] as String,
+      path: json['path'] as String,
+      baseCommit: json['base_commit'] as String,
+      state: ADEWorktreeState.fromJson(json['state'] as String),
+      createdAt: DateTime.parse(json['created_at'] as String),
+      updatedAt: DateTime.parse(json['updated_at'] as String),
+    );
+  }
+
+  final String id;
+
+  final String projectId;
+
+  final String taskId;
+
+  final String branch;
+
+  final String path;
+
+  final String baseCommit;
+
+  final ADEWorktreeState state;
+
+  final DateTime createdAt;
+
+  final DateTime updatedAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'project_id': projectId,
+      'task_id': taskId,
+      'branch': branch,
+      'path': path,
+      'base_commit': baseCommit,
+      'state': state.toJson(),
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
+    };
+  }
+}
+
+final class ADEWorktreeInput {
+  const ADEWorktreeInput({
+    required this.projectId,
+    this.taskId,
+    required this.name,
+    this.baseValue,
+  });
+
+  factory ADEWorktreeInput.fromJson(Map<String, Object?> json) {
+    return ADEWorktreeInput(
+      projectId: json['project_id'] as String,
+      taskId: json['task_id'] as String?,
+      name: json['name'] as String,
+      baseValue: json['base'] as String?,
+    );
+  }
+
+  final String projectId;
+
+  final String? taskId;
+
+  final String name;
+
+  final String? baseValue;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'project_id': projectId,
+      'task_id': ?taskId,
+      'name': name,
+      'base': ?baseValue,
+    };
+  }
+}
+
+final class ADEWorktreeDiscardInput {
+  const ADEWorktreeDiscardInput({
+    required this.confirm,
+  });
+
+  factory ADEWorktreeDiscardInput.fromJson(Map<String, Object?> json) {
+    return ADEWorktreeDiscardInput(
+      confirm: json['confirm'] as bool,
+    );
+  }
+
+  final bool confirm;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'confirm': confirm,
+    };
+  }
+}
+
+final class ADETreeEntry {
+  const ADETreeEntry({
+    required this.path,
+    required this.dir,
+    this.size,
+  });
+
+  factory ADETreeEntry.fromJson(Map<String, Object?> json) {
+    return ADETreeEntry(
+      path: json['path'] as String,
+      dir: json['dir'] as bool,
+      size: json['size'] as int?,
+    );
+  }
+
+  final String path;
+
+  final bool dir;
+
+  final int? size;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'dir': dir,
+      'size': ?size,
+    };
+  }
+}
+
+final class ADEFile {
+  const ADEFile({
+    required this.path,
+    required this.content,
+  });
+
+  factory ADEFile.fromJson(Map<String, Object?> json) {
+    return ADEFile(
+      path: json['path'] as String,
+      content: json['content'] as String,
+    );
+  }
+
+  final String path;
+
+  /// base64
+  final String content;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'content': content,
+    };
+  }
+}
+
+final class ADEFileWrite {
+  const ADEFileWrite({
+    required this.path,
+    this.expected,
+    required this.content,
+  });
+
+  factory ADEFileWrite.fromJson(Map<String, Object?> json) {
+    return ADEFileWrite(
+      path: json['path'] as String,
+      expected: json['expected'] as String?,
+      content: json['content'] as String,
+    );
+  }
+
+  final String path;
+
+  /// base64 of the content the editor loaded, empty when the file was empty. Omit it only to create a file; an existing file then answers 409.
+  final String? expected;
+
+  /// base64
+  final String content;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'expected': ?expected,
+      'content': content,
+    };
+  }
+}
+
+final class ADEFileDiff {
+  const ADEFileDiff({
+    required this.path,
+    required this.diff,
+  });
+
+  factory ADEFileDiff.fromJson(Map<String, Object?> json) {
+    return ADEFileDiff(
+      path: json['path'] as String,
+      diff: json['diff'] as String,
+    );
+  }
+
+  final String path;
+
+  final String diff;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'diff': diff,
+    };
+  }
+}
+
+final class ADEChange {
+  const ADEChange({
+    required this.path,
+    this.index,
+    this.worktree,
+    this.originalPath,
+  });
+
+  factory ADEChange.fromJson(Map<String, Object?> json) {
+    return ADEChange(
+      path: json['path'] as String,
+      index: json['index'] as String?,
+      worktree: json['worktree'] as String?,
+      originalPath: json['original_path'] as String?,
+    );
+  }
+
+  final String path;
+
+  final String? index;
+
+  final String? worktree;
+
+  final String? originalPath;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'path': path,
+      'index': ?index,
+      'worktree': ?worktree,
+      'original_path': ?originalPath,
+    };
+  }
+}
+
+final class ADEWorktreeDiff {
+  const ADEWorktreeDiff({
+    required this.worktreeId,
+    required this.changes,
+  });
+
+  factory ADEWorktreeDiff.fromJson(Map<String, Object?> json) {
+    return ADEWorktreeDiff(
+      worktreeId: json['worktree_id'] as String,
+      changes: (json['changes'] as List<Object?>).map((e) => ADEChange.fromJson(e as Map<String, Object?>)).toList(),
+    );
+  }
+
+  final String worktreeId;
+
+  final List<ADEChange> changes;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'worktree_id': worktreeId,
+      'changes': changes.map((e) => e.toJson()).toList(),
     };
   }
 }
@@ -3389,6 +3752,9 @@ final class ExportPrivacyResponse {
     required this.tasks,
     required this.devices,
     required this.vaultItems,
+    required this.skills,
+    required this.projects,
+    required this.worktrees,
   });
 
   factory ExportPrivacyResponse.fromJson(Map<String, Object?> json) {
@@ -3402,6 +3768,9 @@ final class ExportPrivacyResponse {
       tasks: (json['tasks'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
       devices: (json['devices'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
       vaultItems: (json['vault_items'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      skills: (json['skills'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      projects: (json['projects'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
+      worktrees: (json['worktrees'] as List<Object?>).map((e) => e as Map<String, Object?>).toList(),
     );
   }
 
@@ -3423,6 +3792,12 @@ final class ExportPrivacyResponse {
 
   final List<Map<String, Object?>> vaultItems;
 
+  final List<Map<String, Object?>> skills;
+
+  final List<Map<String, Object?>> projects;
+
+  final List<Map<String, Object?>> worktrees;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'manifest': manifest.toJson(),
@@ -3434,6 +3809,9 @@ final class ExportPrivacyResponse {
       'tasks': tasks,
       'devices': devices,
       'vault_items': vaultItems,
+      'skills': skills,
+      'projects': projects,
+      'worktrees': worktrees,
     };
   }
 }
@@ -3496,6 +3874,9 @@ final class ExportPrivacyResponseManifestCounts {
     required this.tasks,
     required this.devices,
     required this.vaultItems,
+    required this.skills,
+    required this.projects,
+    required this.worktrees,
   });
 
   factory ExportPrivacyResponseManifestCounts.fromJson(Map<String, Object?> json) {
@@ -3509,6 +3890,9 @@ final class ExportPrivacyResponseManifestCounts {
       tasks: json['tasks'] as int,
       devices: json['devices'] as int,
       vaultItems: json['vault_items'] as int,
+      skills: json['skills'] as int,
+      projects: json['projects'] as int,
+      worktrees: json['worktrees'] as int,
     );
   }
 
@@ -3530,6 +3914,12 @@ final class ExportPrivacyResponseManifestCounts {
 
   final int vaultItems;
 
+  final int skills;
+
+  final int projects;
+
+  final int worktrees;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'agents': agents,
@@ -3541,6 +3931,9 @@ final class ExportPrivacyResponseManifestCounts {
       'tasks': tasks,
       'devices': devices,
       'vault_items': vaultItems,
+      'skills': skills,
+      'projects': projects,
+      'worktrees': worktrees,
     };
   }
 }
@@ -3693,6 +4086,25 @@ final class GetDiscoveryResponseAgents {
       'count': count,
     };
   }
+}
+
+enum ADEWorktreeState {
+  active('active'),
+  discarded('discarded');
+
+  const ADEWorktreeState(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static ADEWorktreeState fromJson(String value) {
+    for (final candidate in ADEWorktreeState.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown ADEWorktreeState value', value);
+  }
+
+  String toJson() => value;
 }
 
 enum AgentApprovalLevel {

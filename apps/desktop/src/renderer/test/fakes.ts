@@ -27,6 +27,7 @@ export function fakeClient(overrides: Partial<Methods<CalangoClient>> = {}) {
   const methods: (keyof CalangoClient)[] = [
     'listAgents',
     'createAgent',
+    'draftAgent',
     'updateAgent',
     'pauseAll',
     'resumeAll',
@@ -41,6 +42,7 @@ export function fakeClient(overrides: Partial<Methods<CalangoClient>> = {}) {
     'deleteVaultSecret',
     'listConversations',
     'createConversation',
+    'organizeConversation',
     'listMessages',
     'sendMessage',
     'getRun',
@@ -66,6 +68,19 @@ export function fakeClient(overrides: Partial<Methods<CalangoClient>> = {}) {
     'updateMaestro',
     'rollbackMaestro',
     'setMaestroAutoUpdate',
+    'listADEProjects',
+    'createADEProject',
+    'getADEProject',
+    'deleteADEProject',
+    'listADEWorktrees',
+    'createADEWorktree',
+    'diffADEWorktree',
+    'mergeADEWorktree',
+    'discardADEWorktree',
+    'listADEFiles',
+    'readADEFile',
+    'writeADEFile',
+    'diffADEFile',
   ];
   const client = {} as Record<keyof CalangoClient, ReturnType<typeof vi.fn>>;
   for (const name of methods) {
