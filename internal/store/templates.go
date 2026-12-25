@@ -5,14 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"calango/internal/core"
 )
 
 // InsertTemplate writes a whole template in one transaction: new agents (with
-// their provider chain), routines and skills. Routines already present with the
-// same owner/agent/name are skipped, as are skills whose content the account or the
-// same agent already has.
+// their provider chain), routines and skills. Only planned creations reach the
+// routine and skill loops. A newly visible match invalidates the confirmed plan.
 // Any failure rolls the whole import back.
 func (s *Store) InsertTemplate(ctx context.Context, ownerID string, agents []core.TemplateAgent, routines []core.Routine, skills []core.Skill) (core.InsertedTemplate, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -43,15 +43,12 @@ func (s *Store) InsertTemplate(ctx context.Context, ownerID string, agents []cor
 
 	var out core.InsertedTemplate
 	for _, r := range routines {
-		var existing int
-		err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM routines WHERE owner_id = ? AND agent_id = ? AND lower(name) = lower(?) AND ended_at IS NULL`,
-			ownerID, r.AgentID, r.Name).Scan(&existing)
+		exists, err := templateRoutineExists(ctx, tx, ownerID, r.AgentID, r.Name)
 		if err != nil {
 			return core.InsertedTemplate{}, fmt.Errorf("check routine %s: %w", r.Name, err)
 		}
-		if existing > 0 {
-			continue
+		if exists {
+			return core.InsertedTemplate{}, fmt.Errorf("%w: routine already present; preview the template again", core.ErrConflict)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO routines (`+routineColumns+`)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -71,7 +68,7 @@ func (s *Store) InsertTemplate(ctx context.Context, ownerID string, agents []cor
 				AND (scope = 'account' OR agent_id = ?) LIMIT 1`,
 			ownerID, sk.ContentHash, nullIfEmpty(sk.AgentID)).Scan(&existing)
 		if err == nil {
-			continue
+			return core.InsertedTemplate{}, fmt.Errorf("%w: skill already present; preview the template again", core.ErrConflict)
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return core.InsertedTemplate{}, fmt.Errorf("check skill %s: %w", sk.ID, err)
@@ -91,4 +88,24 @@ func (s *Store) InsertTemplate(ctx context.Context, ownerID string, agents []cor
 		return core.InsertedTemplate{}, fmt.Errorf("commit template import: %w", err)
 	}
 	return out, nil
+}
+
+// Use the same identity as the preview (including Unicode case folding).
+// SQLite lower() and NOCASE only fold ASCII.
+func templateRoutineExists(ctx context.Context, tx *sql.Tx, owner, agent, name string) (bool, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT name FROM routines WHERE owner_id = ? AND agent_id = ?", owner, agent)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var current string
+		if err := rows.Scan(&current); err != nil {
+			return false, err
+		}
+		if strings.EqualFold(current, name) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }

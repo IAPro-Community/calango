@@ -225,16 +225,16 @@ func (m Manifest) Validate() error {
 			return fmt.Errorf("%w: agents[%d] has too many routines", core.ErrInvalidInput, i)
 		}
 		totalRoutines += len(a.Routines)
-		seenRoutine := map[string]bool{}
+		var seenRoutine []string
 		for j, r := range a.Routines {
 			if strings.TrimSpace(r.Name) == "" || !validLabel(strings.TrimSpace(r.Name)) {
 				return fmt.Errorf("%w: agents[%d].routines[%d].name is invalid", core.ErrInvalidInput, i, j)
 			}
-			rkey := strings.ToLower(strings.TrimSpace(r.Name))
-			if seenRoutine[rkey] {
+			rkey := strings.TrimSpace(r.Name)
+			if slices.ContainsFunc(seenRoutine, func(n string) bool { return strings.EqualFold(n, rkey) }) {
 				return fmt.Errorf("%w: duplicate routine %q in agent %q", core.ErrInvalidInput, r.Name, a.Name)
 			}
-			seenRoutine[rkey] = true
+			seenRoutine = append(seenRoutine, rkey)
 			if strings.TrimSpace(r.Prompt) == "" || utf8.RuneCountInString(r.Prompt) > 10000 {
 				return fmt.Errorf("%w: agents[%d].routines[%d].prompt is invalid", core.ErrInvalidInput, i, j)
 			}
