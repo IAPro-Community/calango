@@ -246,7 +246,8 @@ jobs:
             node "$verifier" --resources squashfs-root/resources --daemon calango
           )
           cd "$release"
-          sha256sum -- "${deb[0]##*/}" "${appimage[0]##*/}" > SHA256SUMS
+          printf 'commit %s\nrun %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > ORIGEM.txt
+          sha256sum -- "${deb[0]##*/}" "${appimage[0]##*/}" ORIGEM.txt > SHA256SUMS
           sha256sum --check SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -255,6 +256,7 @@ jobs:
             apps/desktop/release/Calango-*-linux-amd64.deb
             apps/desktop/release/Calango-*-linux-x86_64.AppImage
             apps/desktop/release/SHA256SUMS
+            apps/desktop/release/ORIGEM.txt
             DEV/PACOTE_DESKTOP_LINUX_MACOS.md
           retention-days: 14
           if-no-files-found: error
