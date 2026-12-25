@@ -53,6 +53,9 @@ type Repository interface {
 	OldestQueuedRun(ctx context.Context, conversationID string) (core.Run, error)
 	ConversationsWithQueuedRuns(ctx context.Context) ([]string, error)
 	InterruptRunningRuns(ctx context.Context, at time.Time) (int64, error)
+	ListConversationViews(ctx context.Context, ownerID, query string) ([]core.ConversationView, error)
+	GetConversationView(ctx context.Context, ownerID, conversationID string) (core.ConversationView, error)
+	UpsertConversationPrefs(ctx context.Context, ownerID, conversationID string, pinned, archived *bool, lastReadAt *time.Time, at time.Time) error
 }
 
 // Gateway is the only way to call a model. *gateway.Gateway implements it.
@@ -174,6 +177,48 @@ func (s *Service) CreateDM(ctx context.Context, ownerID, agentID, title string) 
 // ListConversations returns the conversations of ownerID's agents, newest first.
 func (s *Service) ListConversations(ctx context.Context, ownerID string) ([]core.Conversation, error) {
 	return s.cfg.Repo.ListConversations(ctx, ownerID)
+}
+
+// MaxConversationQuery bounds the search text of the organization list.
+const MaxConversationQuery = 200
+
+// ListConversationViews returns the owner's conversations with pinned/archived
+// state, agent partner and unread agent messages (#220). query filters by title
+// or agent name. Archiving never cancels runs or deletes history.
+func (s *Service) ListConversationViews(ctx context.Context, ownerID, query string) ([]core.ConversationView, error) {
+	if len([]rune(query)) > MaxConversationQuery {
+		return nil, fmt.Errorf("%w: query exceeds %d characters", core.ErrInvalidInput, MaxConversationQuery)
+	}
+	return s.cfg.Repo.ListConversationViews(ctx, ownerID, query)
+}
+
+// OrganizationPatch updates the owner's organization state of a conversation.
+// Nil fields keep their value; Read marks the conversation as read now.
+type OrganizationPatch struct {
+	Pinned   *bool
+	Archived *bool
+	Read     *bool
+}
+
+// UpdateOrganization validates ownership and stores pinned/archived/read. It
+// returns the updated view. A conversation of another owner is not found.
+func (s *Service) UpdateOrganization(ctx context.Context, ownerID, conversationID string, p OrganizationPatch) (core.ConversationView, error) {
+	agentID, err := s.cfg.Repo.ConversationAgent(ctx, conversationID)
+	if err != nil {
+		return core.ConversationView{}, err
+	}
+	if _, err := s.cfg.Repo.GetAgent(ctx, ownerID, agentID); err != nil {
+		return core.ConversationView{}, err
+	}
+	now := s.cfg.Now()
+	var readAt *time.Time
+	if p.Read != nil && *p.Read {
+		readAt = &now
+	}
+	if err := s.cfg.Repo.UpsertConversationPrefs(ctx, ownerID, conversationID, p.Pinned, p.Archived, readAt, now); err != nil {
+		return core.ConversationView{}, err
+	}
+	return s.cfg.Repo.GetConversationView(ctx, ownerID, conversationID)
 }
 
 // SendMessage stores a message from ownerID and admits one run for the DM's

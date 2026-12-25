@@ -618,7 +618,9 @@ func webRouteAllowed(method, path string) bool {
 			strings.HasPrefix(path, "/v1/approvals/") ||
 			strings.HasPrefix(path, "/v1/routines/")
 	case http.MethodPatch:
-		return strings.HasPrefix(path, "/v1/routines/")
+		// A organização de conversas (#220) é escrita do proprietário e não
+		// pode tocar autorização, cofre, dispositivos ou outro recurso privilegiado.
+		return strings.HasPrefix(path, "/v1/routines/") || strings.HasPrefix(path, "/v1/conversations/")
 	}
 	return false
 }

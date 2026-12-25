@@ -37,6 +37,8 @@ tags:
     description: Discovery and import of Claude Code and Codex skills from authorized directories.
   - name: license
     description: Offline-verified node license and effective plan.
+  - name: ade
+    description: Authorized project directories (#82) and isolated task worktrees (#83).
 paths:
   /healthz:
     get:
@@ -356,17 +358,49 @@ paths:
       operationId: createAgent
       tags: [agents]
       summary: Create agent
+      description: "Creates an agent. An optional Idempotency-Key header (max 200 chars) makes creation idempotent per owner: repeating the key returns 200 with the existing agent instead of creating another."
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string, maxLength: 200 }
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/AgentInput" }
       responses:
+        "200":
+          description: Existing agent for the same Idempotency-Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Agent" }
         "201":
           description: Created
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Agent" }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/agents/draft:
+    post:
+      operationId: draftAgent
+      tags: [agents]
+      summary: Draft an agent from a description
+      description: "Turns a natural-language description into an editable structured draft (name, role, instructions, budget, suggested model, approval). Persists nothing and never derives tools, connectors or grants from the text; missing fields are listed in needs and complete is false."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [description]
+              properties:
+                description: { type: string, maxLength: 2000 }
+      responses:
+        "200":
+          description: Draft
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentDraft" }
         "400": { $ref: "#/components/responses/Error" }
   /v1/agents/{id}:
     parameters:
@@ -764,7 +798,12 @@ paths:
     get:
       operationId: listConversations
       tags: [conversations]
-      summary: List conversations
+      summary: List conversations with organization state
+      description: "Returns the owner's conversations with pinned/archived flags, the agent partner, unread agent message count and last_read_at. q filters by title or agent name (case-insensitive substring); archived conversations are included."
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 200 }
       responses:
         "200":
           description: OK
@@ -793,6 +832,27 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Conversation" }
+  /v1/conversations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      operationId: organizeConversation
+      tags: [conversations]
+      summary: Pin, archive or mark a conversation read
+      description: "Updates the owner's organization state. Nil fields keep their value. Archiving never cancels a run nor deletes history. read=true sets last_read_at to now, clearing the unread counter."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConversationOrganization" }
+      responses:
+        "200":
+          description: Updated conversation view
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversation" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/conversations/{id}/messages:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -1167,6 +1227,77 @@ paths:
       responses:
         "204": { description: Deleted }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/templates/export:
+    get:
+      operationId: exportTemplate
+      tags: [templates]
+      summary: Export agents as a portable template
+      description: "Builds a versioned JSON manifest from the owner's agents (all, or agent_id). Only allowlisted fields are exported: no credentials, history, memory, ids, paths, grants or tokens."
+      parameters:
+        - name: agent_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: The manifest.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TemplateManifest" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/templates/preview:
+    post:
+      operationId: previewTemplate
+      tags: [templates]
+      summary: Preview a template import without writing
+      description: "Reports what would be created or skipped. The detail of an agent names the provider account chosen when the owner has more than one of that kind, and any approval level that is not imported."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TemplateManifest" }
+      responses:
+        "200":
+          description: Import plan.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TemplatePlan" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/templates/import:
+    post:
+      operationId: importTemplate
+      tags: [templates]
+      summary: Import a template (requires confirm=true)
+      description: "Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true and the digest of the preview: if the plan or the chosen provider accounts changed since then, answers 409 and writes nothing. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts."
+      parameters:
+        - name: confirm
+          in: query
+          required: true
+          description: "Must be true or 1 to write; any other value is refused with 400."
+          schema: { type: string }
+        - name: plan
+          in: query
+          required: true
+          description: "The digest returned by the preview the person confirmed."
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TemplateManifest" }
+      responses:
+        "200":
+          description: Idempotent import (nothing new)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TemplateResult" }
+        "201":
+          description: Imported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TemplateResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/memories:
     get:
       operationId: listMemories
@@ -1323,7 +1454,7 @@ paths:
       operationId: exportPrivacy
       tags: [privacy]
       summary: Export the owner's data
-      description: "Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values). Stored credentials are left out, but messages, memories, instructions and prompts are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved."
+      description: "Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) vault item metadata (without envelopes or values), skills with their text, and authorized projects and worktrees (paths only, never their files). Stored credentials are left out, but messages, memories, instructions, prompts, task descriptions and skills are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved."
       responses:
         "200":
           description: The owner export document.
@@ -1331,7 +1462,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [manifest, agents, memories, conversations, provider_accounts, routines, tasks, devices, vault_items]
+                required: [manifest, agents, memories, conversations, provider_accounts, routines, tasks, devices, vault_items, skills, projects, worktrees]
                 properties:
                   manifest:
                     type: object
@@ -1344,7 +1475,7 @@ paths:
                       consistency: { type: string, enum: [per_collection], description: "Each collection is read on its own; there is no snapshot across collections." }
                       counts:
                         type: object
-                        required: [agents, memories, conversations, messages, provider_accounts, routines, tasks, devices, vault_items]
+                        required: [agents, memories, conversations, messages, provider_accounts, routines, tasks, devices, vault_items, skills, projects, worktrees]
                         properties:
                           agents: { type: integer }
                           memories: { type: integer }
@@ -1355,6 +1486,9 @@ paths:
                           tasks: { type: integer }
                           devices: { type: integer }
                           vault_items: { type: integer }
+                          skills: { type: integer }
+                          projects: { type: integer }
+                          worktrees: { type: integer }
                   agents: { type: array, items: { type: object } }
                   memories: { type: array, items: { type: object } }
                   conversations: { type: array, items: { type: object } }
@@ -1363,6 +1497,9 @@ paths:
                   tasks: { type: array, items: { type: object } }
                   devices: { type: array, items: { type: object } }
                   vault_items: { type: array, items: { type: object } }
+                  skills: { type: array, items: { type: object } }
+                  projects: { type: array, items: { type: object } }
+                  worktrees: { type: array, items: { type: object } }
         "401": { $ref: "#/components/responses/Error" }
   /v1/discovery:
     get:
@@ -1443,6 +1580,215 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/UsageRow" }
+  /v1/ade/projects:
+    get:
+      operationId: listADEProjects
+      tags: [ade]
+      summary: List authorized projects
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ADEProject" }
+    post:
+      operationId: createADEProject
+      tags: [ade]
+      summary: Authorize a repository directory as a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ADEProjectInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEProject" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/projects/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getADEProject
+      tags: [ade]
+      summary: Get one project
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEProject" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteADEProject
+      tags: [ade]
+      summary: Remove a project with no active worktrees
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees:
+    get:
+      operationId: listADEWorktrees
+      tags: [ade]
+      summary: List worktrees, optionally of one task
+      parameters:
+        - name: task_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ADEWorktree" }
+    post:
+      operationId: createADEWorktree
+      tags: [ade]
+      summary: Create an isolated branch and checkout for a task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ADEWorktreeInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEWorktree" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/diff:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: diffADEWorktree
+      tags: [ade]
+      summary: Working tree changes of a worktree
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEWorktreeDiff" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/merge:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: mergeADEWorktree
+      tags: [ade]
+      summary: Merge the worktree branch into the project default branch after a clean SDK merge preview
+      description: >-
+        Refuses with 409 when the project checkout is not on its default branch (it is never
+        switched), when the worktree has uncommitted changes or is on another branch, and on
+        conflicts. The checkout is removed after the merge and the worktree becomes discarded.
+        If files ignored by Git remain in it, nothing is deleted and the worktree stays active.
+      responses:
+        "200":
+          description: Merged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEWorktree" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/files:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listADEFiles
+      tags: [ade]
+      summary: List files of an active worktree, bounded
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ADETreeEntry" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/file:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: readADEFile
+      tags: [ade]
+      summary: Read one worktree file (base64), bounded to 1 MiB
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEFile" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: writeADEFile
+      tags: [ade]
+      summary: Write one worktree file; expected guards concurrent edits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ADEFileWrite" }
+      responses:
+        "204": { description: Written }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/file-diff:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: diffADEFile
+      tags: [ade]
+      summary: Unified diff of one worktree path versus HEAD
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ADEFileDiff" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/ade/worktrees/{id}/discard:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: discardADEWorktree
+      tags: [ade]
+      summary: Discard a clean worktree; requires confirm=true, keeps the branch
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ADEWorktreeDiscardInput" }
+      responses:
+        "204": { description: Discarded }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     device:
@@ -1827,6 +2173,18 @@ components:
         kind: { type: string, enum: [dm, channel] }
         title: { type: string }
         created_at: { type: string, format: date-time }
+        agent_id: { type: string }
+        agent_name: { type: string }
+        pinned: { type: boolean }
+        archived: { type: boolean }
+        unread: { type: integer }
+        last_read_at: { type: string, format: date-time }
+    ConversationOrganization:
+      type: object
+      properties:
+        pinned: { type: boolean }
+        archived: { type: boolean }
+        read: { type: boolean }
     Message:
       type: object
       required: [id, conversation_id, author_kind, author_id, body, created_at]
@@ -2006,6 +2364,197 @@ components:
         body_md: { type: string }
         action: { type: string, enum: [approve, reject, deactivate] }
         version: { type: integer, minimum: 1, description: Version originally read by the client. Required for edits and status changes. }
+    AgentDraft:
+      type: object
+      required: [name, role, instructions, token_limit_month, approval_level, run_on, complete]
+      properties:
+        name: { type: string }
+        role: { type: string }
+        instructions: { type: string }
+        token_limit_month: { type: integer }
+        approval_level: { type: string, enum: [always, sensitive] }
+        run_on: { type: string, enum: [pc, vps, auto] }
+        suggested_model: { type: string }
+        available_kinds: { type: array, items: { type: string } }
+        needs: { type: array, items: { type: string } }
+        notes: { type: array, items: { type: string } }
+        complete: { type: boolean }
+    TemplateManifest:
+      type: object
+      required: [schema_version, agents]
+      properties:
+        schema_version: { type: integer }
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        skills:
+          type: array
+          items: { $ref: "#/components/schemas/TemplateSkill" }
+        agents:
+          type: array
+          items: { $ref: "#/components/schemas/TemplateAgent" }
+    TemplateSkill:
+      type: object
+      required: [name, body_md]
+      properties:
+        ref: { type: string, description: "Identifies the skill inside the manifest when two share a name. Agents reference a skill by ref or, without one, by name." }
+        name: { type: string }
+        description: { type: string }
+        body_md: { type: string }
+    TemplateAgent:
+      type: object
+      required: [name, instructions, models, token_limit_month]
+      properties:
+        name: { type: string }
+        role: { type: string }
+        instructions: { type: string }
+        models:
+          type: array
+          items: { $ref: "#/components/schemas/TemplateModel" }
+        reasoning_effort: { type: string, enum: [low, medium, high, max] }
+        run_on: { type: string, enum: [pc, vps, auto] }
+        token_limit_month: { type: integer }
+        approval_level: { type: string, enum: [always, sensitive, trusted] }
+        skills: { type: array, items: { type: string } }
+        routines:
+          type: array
+          items: { $ref: "#/components/schemas/TemplateRoutine" }
+    TemplateModel:
+      type: object
+      required: [provider_kind, model]
+      properties:
+        provider_kind: { type: string }
+        model: { type: string }
+    TemplateRoutine:
+      type: object
+      required: [name, prompt, trigger_kind, schedule]
+      properties:
+        name: { type: string }
+        prompt: { type: string }
+        trigger_kind: { type: string, enum: [cron, interval] }
+        schedule: { type: string }
+        run_on: { type: string, enum: [pc, vps, auto] }
+        quiet_start: { type: integer }
+        quiet_end: { type: integer }
+        max_retries: { type: integer }
+        notify_on: { type: string, enum: [always, news, failure] }
+    ADEProject:
+      type: object
+      required: [id, name, repo_path, default_base, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        repo_path: { type: string }
+        default_base: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ADEProjectInput:
+      type: object
+      required: [name, repo_path]
+      properties:
+        name: { type: string }
+        repo_path: { type: string }
+        default_base: { type: string }
+    ADEWorktree:
+      type: object
+      required: [id, project_id, task_id, branch, path, base_commit, state, created_at, updated_at]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        task_id: { type: string }
+        branch: { type: string }
+        path: { type: string }
+        base_commit: { type: string }
+        state: { type: string, enum: [active, discarded] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ADEWorktreeInput:
+      type: object
+      required: [project_id, name]
+      properties:
+        project_id: { type: string }
+        task_id: { type: string }
+        name: { type: string }
+        base: { type: string }
+    ADEWorktreeDiscardInput:
+      type: object
+      required: [confirm]
+      properties:
+        confirm: { type: boolean }
+    ADETreeEntry:
+      type: object
+      required: [path, dir]
+      properties:
+        path: { type: string }
+        dir: { type: boolean }
+        size: { type: integer, format: int64 }
+    ADEFile:
+      type: object
+      required: [path, content]
+      properties:
+        path: { type: string }
+        content: { type: string, description: base64 }
+    ADEFileWrite:
+      type: object
+      required: [path, content]
+      properties:
+        path: { type: string }
+        expected:
+          type: string
+          description: >-
+            base64 of the content the editor loaded, empty when the file was empty. Omit it
+            only to create a file; an existing file then answers 409.
+        content: { type: string, description: base64 }
+    ADEFileDiff:
+      type: object
+      required: [path, diff]
+      properties:
+        path: { type: string }
+        diff: { type: string }
+    ADEChange:
+      type: object
+      required: [path]
+      properties:
+        path: { type: string }
+        index: { type: string }
+        worktree: { type: string }
+        original_path: { type: string }
+    ADEWorktreeDiff:
+      type: object
+      required: [worktree_id, changes]
+      properties:
+        worktree_id: { type: string }
+        changes:
+          type: array
+          items: { $ref: "#/components/schemas/ADEChange" }
+    TemplatePlanItem:
+      type: object
+      required: [name, action]
+      properties:
+        name: { type: string }
+        action: { type: string, enum: [create, skip] }
+        detail: { type: string }
+    TemplatePlan:
+      type: object
+      required: [digest, agents, routines, skills]
+      properties:
+        digest: { type: string, description: "Identifies the manifest, this plan and the provider accounts it binds. Send it as plan to import." }
+        manifest_id: { type: string }
+        agents: { type: array, items: { $ref: "#/components/schemas/TemplatePlanItem" } }
+        routines: { type: array, items: { $ref: "#/components/schemas/TemplatePlanItem" } }
+        skills: { type: array, items: { $ref: "#/components/schemas/TemplatePlanItem" } }
+    TemplateResult:
+      type: object
+      required: [created_agents, created_routines, created_skills, skipped_agents, skipped_routines, skipped_skills]
+      properties:
+        manifest_id: { type: string }
+        created_agents: { type: integer }
+        created_routines: { type: integer }
+        created_skills: { type: integer }
+        skipped_agents: { type: integer }
+        skipped_routines: { type: integer }
+        skipped_skills: { type: integer }
+        agent_ids: { type: array, items: { type: string } }
     Memory:
       type: object
       required: [id, scope, kind, text]

@@ -1,3 +1,4 @@
+import { webLegal } from './webLegal';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -7,7 +8,7 @@ import tailwindcss from '@tailwindcss/vite';
 // para o daemon local.
 export default defineConfig({
   base: '/web/',
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), webLegal()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,
