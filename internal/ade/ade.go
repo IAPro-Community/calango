@@ -110,15 +110,19 @@ func (s *Service) authorizeDir(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("ade: configured root: %w", err)
 	}
-	clean := filepath.Clean(path)
-	if !inside(s.cfg.Root, clean) && !inside(root, clean) {
+	// The person may write the root as configured or with its symlinks resolved.
+	rel, err := filepath.Rel(s.cfg.Root, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		rel, err = filepath.Rel(root, path)
+	}
+	if err != nil || !filepath.IsLocal(rel) {
 		return "", outside
 	}
-	real, err := filepath.EvalSymlinks(clean)
+	real, err := filepath.EvalSymlinks(filepath.Join(root, rel))
 	if err != nil {
 		return "", fmt.Errorf("%w: directory does not exist or cannot be read", core.ErrInvalidInput)
 	}
-	if !inside(root, real) {
+	if real != root && !within(root, real) {
 		return "", outside
 	}
 	info, err := os.Stat(real)
@@ -126,11 +130,6 @@ func (s *Service) authorizeDir(path string) (string, error) {
 		return "", fmt.Errorf("%w: not a directory", core.ErrInvalidInput)
 	}
 	return real, nil
-}
-
-// inside reports whether path is root or a descendant of it, by their text only.
-func inside(root, path string) bool {
-	return filepath.Clean(path) == filepath.Clean(root) || within(root, path)
 }
 
 // requireRepo checks that dir is the top level of a Git working tree.
