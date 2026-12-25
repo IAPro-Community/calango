@@ -30,6 +30,10 @@ type Repository interface {
 	ListTasks(ctx context.Context, ownerID string) ([]core.Task, error)
 	ListDevices(ctx context.Context, ownerID string) ([]core.Device, error)
 	ListItems(ctx context.Context, owner string) ([]vault.Item, error)
+	ListConversationViews(ctx context.Context, ownerID, query string) ([]core.ConversationView, error)
+	ListSkills(ctx context.Context, ownerID string, status core.SkillStatus, scope core.SkillScope) ([]core.Skill, error)
+	ListADEProjects(ctx context.Context, ownerID string) ([]core.ADEProject, error)
+	ListADEWorktrees(ctx context.Context, ownerID, taskID string) ([]core.ADEWorktree, error)
 }
 
 // Agent is one agent as exported. Instructions are the owner's own text.
@@ -56,6 +60,8 @@ type Message struct {
 type Conversation struct {
 	ID        string    `json:"id"`
 	Title     string    `json:"title"`
+	Pinned    bool      `json:"pinned"`
+	Archived  bool      `json:"archived"`
 	CreatedAt time.Time `json:"created_at"`
 	Messages  []Message `json:"messages"`
 }
@@ -91,11 +97,44 @@ type Routine struct {
 
 // Task is one task.
 type Task struct {
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description,omitempty"`
+	State       string    `json:"state"`
+	AgentID     string    `json:"agent_id,omitempty"`
+	Origin      string    `json:"origin"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// Skill is one skill of the owner's book, with its text, in any status.
+type Skill struct {
+	ID          string    `json:"id"`
+	Scope       string    `json:"scope"`
+	AgentID     string    `json:"agent_id,omitempty"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	BodyMD      string    `json:"body_md"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// Project is a repository folder the owner authorized. Its files are not exported.
+type Project struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	RepoPath    string    `json:"repo_path"`
+	DefaultBase string    `json:"default_base,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// Worktree is a task checkout: where it is and its state, never its files.
+type Worktree struct {
 	ID        string    `json:"id"`
-	Title     string    `json:"title"`
+	ProjectID string    `json:"project_id"`
+	TaskID    string    `json:"task_id,omitempty"`
+	Branch    string    `json:"branch"`
+	Path      string    `json:"path"`
 	State     string    `json:"state"`
-	AgentID   string    `json:"agent_id,omitempty"`
-	Origin    string    `json:"origin"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -144,6 +183,9 @@ type Counts struct {
 	Tasks            int `json:"tasks"`
 	Devices          int `json:"devices"`
 	VaultItems       int `json:"vault_items"`
+	Skills           int `json:"skills"`
+	Projects         int `json:"projects"`
+	Worktrees        int `json:"worktrees"`
 }
 
 // Export is the whole document.
@@ -157,6 +199,9 @@ type Export struct {
 	Tasks            []Task            `json:"tasks"`
 	Devices          []Device          `json:"devices"`
 	VaultItems       []VaultItem       `json:"vault_items"`
+	Skills           []Skill           `json:"skills"`
+	Projects         []Project         `json:"projects"`
+	Worktrees        []Worktree        `json:"worktrees"`
 }
 
 // Service builds exports for one owner.
@@ -187,6 +232,9 @@ func (s *Service) Export(ctx context.Context, ownerID string) (Export, error) {
 		Tasks:            []Task{},
 		Devices:          []Device{},
 		VaultItems:       []VaultItem{},
+		Skills:           []Skill{},
+		Projects:         []Project{},
+		Worktrees:        []Worktree{},
 	}
 
 	agents, err := s.repo.ListAgents(ctx, ownerID)
@@ -215,6 +263,14 @@ func (s *Service) Export(ctx context.Context, ownerID string) (Export, error) {
 	if err != nil {
 		return Export{}, err
 	}
+	views, err := s.repo.ListConversationViews(ctx, ownerID, "")
+	if err != nil {
+		return Export{}, err
+	}
+	organized := make(map[string]core.ConversationView, len(views))
+	for _, v := range views {
+		organized[v.ID] = v
+	}
 	for _, c := range conversations {
 		messages, err := s.repo.ListMessages(ctx, c.ID)
 		if err != nil {
@@ -225,7 +281,10 @@ func (s *Service) Export(ctx context.Context, ownerID string) (Export, error) {
 			items = append(items, Message{ID: m.ID, AuthorKind: string(m.AuthorKind), Body: m.Body, CreatedAt: m.CreatedAt})
 		}
 		out.Manifest.Counts.Messages += len(items)
-		out.Conversations = append(out.Conversations, Conversation{ID: c.ID, Title: c.Title, CreatedAt: c.CreatedAt, Messages: items})
+		out.Conversations = append(out.Conversations, Conversation{
+			ID: c.ID, Title: c.Title, Pinned: organized[c.ID].Pinned, Archived: organized[c.ID].Archived,
+			CreatedAt: c.CreatedAt, Messages: items,
+		})
 	}
 
 	accounts, err := s.repo.ListProviderAccounts(ctx, ownerID)
@@ -253,7 +312,7 @@ func (s *Service) Export(ctx context.Context, ownerID string) (Export, error) {
 	}
 	for _, t := range tasks {
 		out.Tasks = append(out.Tasks, Task{
-			ID: t.ID, Title: t.Title, State: string(t.State), AgentID: t.AgentID,
+			ID: t.ID, Title: t.Title, Description: t.Description, State: string(t.State), AgentID: t.AgentID,
 			Origin: string(t.Origin), CreatedAt: t.CreatedAt,
 		})
 	}
@@ -277,12 +336,40 @@ func (s *Service) Export(ctx context.Context, ownerID string) (Export, error) {
 		out.VaultItems = append(out.VaultItems, VaultItem{Name: it.Name, CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt})
 	}
 
+	skills, err := s.repo.ListSkills(ctx, ownerID, "", "")
+	if err != nil {
+		return Export{}, err
+	}
+	for _, sk := range skills {
+		out.Skills = append(out.Skills, Skill{
+			ID: sk.ID, Scope: string(sk.Scope), AgentID: sk.AgentID, Name: sk.Name,
+			Description: sk.Description, BodyMD: sk.BodyMD, Status: string(sk.Status), CreatedAt: sk.CreatedAt,
+		})
+	}
+
+	projects, err := s.repo.ListADEProjects(ctx, ownerID)
+	if err != nil {
+		return Export{}, err
+	}
+	for _, p := range projects {
+		out.Projects = append(out.Projects, Project{ID: p.ID, Name: p.Name, RepoPath: p.RepoPath, DefaultBase: p.DefaultBase, CreatedAt: p.CreatedAt})
+	}
+	worktrees, err := s.repo.ListADEWorktrees(ctx, ownerID, "")
+	if err != nil {
+		return Export{}, err
+	}
+	for _, w := range worktrees {
+		out.Worktrees = append(out.Worktrees, Worktree{
+			ID: w.ID, ProjectID: w.ProjectID, TaskID: w.TaskID, Branch: w.Branch, Path: w.Path, State: w.State, CreatedAt: w.CreatedAt,
+		})
+	}
+
 	out.Manifest = Manifest{
 		SchemaVersion: SchemaVersion,
 		OwnerID:       ownerID,
 		GeneratedAt:   s.now().UTC(),
 		// Every exported collection can contain verbatim text, including labels and names.
-		UnreviewedFreeText: len(out.Agents)+len(out.Memories)+len(out.Conversations)+len(out.Routines)+len(out.Tasks)+len(out.ProviderAccounts)+len(out.Devices)+len(out.VaultItems) > 0,
+		UnreviewedFreeText: len(out.Agents)+len(out.Memories)+len(out.Conversations)+len(out.Routines)+len(out.Tasks)+len(out.ProviderAccounts)+len(out.Devices)+len(out.VaultItems)+len(out.Skills)+len(out.Projects)+len(out.Worktrees) > 0,
 		Consistency:        ConsistencyPerCollection,
 		Counts: Counts{
 			Agents:           len(out.Agents),
@@ -294,6 +381,9 @@ func (s *Service) Export(ctx context.Context, ownerID string) (Export, error) {
 			Tasks:            len(out.Tasks),
 			Devices:          len(out.Devices),
 			VaultItems:       len(out.VaultItems),
+			Skills:           len(out.Skills),
+			Projects:         len(out.Projects),
+			Worktrees:        len(out.Worktrees),
 		},
 	}
 	return out, nil

@@ -6,7 +6,9 @@ type Schemas = components['schemas'];
 
 export type Agent = Schemas['Agent'];
 export type AgentInput = Schemas['AgentInput'];
+export type AgentDraft = Schemas['AgentDraft'];
 export type Conversation = Schemas['Conversation'];
+export type ConversationOrganization = Schemas['ConversationOrganization'];
 export type Message = Schemas['Message'];
 export type Run = Schemas['Run'];
 export type RunDetail = Schemas['RunDetail'];
@@ -33,6 +35,15 @@ export type MaestroStatus = Schemas['MaestroStatus'];
 export type MaestroUpdateResult = Schemas['MaestroUpdateResult'];
 export type PtySession = Schemas['PtySession'];
 export type PtySessionInput = Schemas['PtySessionInput'];
+export type ADEProject = Schemas['ADEProject'];
+export type ADEProjectInput = Schemas['ADEProjectInput'];
+export type ADEWorktree = Schemas['ADEWorktree'];
+export type ADEWorktreeInput = Schemas['ADEWorktreeInput'];
+export type ADEWorktreeDiff = Schemas['ADEWorktreeDiff'];
+export type ADETreeEntry = Schemas['ADETreeEntry'];
+export type ADEFile = Schemas['ADEFile'];
+export type ADEFileWrite = Schemas['ADEFileWrite'];
+export type ADEFileDiff = Schemas['ADEFileDiff'];
 export type SkillDiscovery = Schemas['SkillDiscovery'];
 export type DiscoveredSkill = Schemas['DiscoveredSkill'];
 export type SkippedSkill = Schemas['SkippedSkill'];
@@ -79,7 +90,9 @@ export interface UsageQuery {
 
 export interface CalangoClient {
   listAgents(): Promise<Agent[]>;
-  createAgent(input: AgentInput): Promise<Agent>;
+  createAgent(input: AgentInput, idempotencyKey?: string): Promise<Agent>;
+  /** Structured, editable draft from a description (#123); persists nothing. */
+  draftAgent(description: string): Promise<AgentDraft>;
   updateAgent(agentId: string, input: AgentInput): Promise<Agent>;
   pauseAll(): Promise<void>;
   resumeAll(): Promise<void>;
@@ -98,8 +111,9 @@ export interface CalangoClient {
   listVaultItems(): Promise<VaultItem[]>;
   /** Deletes a secret; the daemon protects its API-token item. */
   deleteVaultSecret(name: string): Promise<void>;
-  listConversations(): Promise<Conversation[]>;
+  listConversations(query?: string): Promise<Conversation[]>;
   createConversation(agentId: string, title?: string): Promise<Conversation>;
+  organizeConversation(conversationId: string, patch: ConversationOrganization): Promise<Conversation>;
   listMessages(conversationId: string): Promise<Message[]>;
   /** idempotencyKey makes a retried send return the same message and run. */
   sendMessage(conversationId: string, body: string, idempotencyKey: string): Promise<{ message: Message; run: Run }>;
@@ -149,6 +163,26 @@ export interface CalangoClient {
   listPtySessions(): Promise<PtySession[]>;
   /** Ends the session and kills its whole process tree. */
   deletePtySession(sessionId: string): Promise<void>;
+
+  /** Authorized project directories (#82). */
+  listADEProjects(): Promise<ADEProject[]>;
+  createADEProject(input: ADEProjectInput): Promise<ADEProject>;
+  getADEProject(projectId: string): Promise<ADEProject>;
+  deleteADEProject(projectId: string): Promise<void>;
+  /** Isolated task worktrees (#83). */
+  listADEWorktrees(taskId?: string): Promise<ADEWorktree[]>;
+  createADEWorktree(input: ADEWorktreeInput): Promise<ADEWorktree>;
+  diffADEWorktree(worktreeId: string): Promise<ADEWorktreeDiff>;
+  mergeADEWorktree(worktreeId: string): Promise<ADEWorktree>;
+  /** Discards a clean worktree; requires confirm=true and keeps the branch. */
+  discardADEWorktree(worktreeId: string, confirm: boolean): Promise<void>;
+  /** File tree of an active worktree, bounded and confined to it (#85). */
+  listADEFiles(worktreeId: string): Promise<ADETreeEntry[]>;
+  /** Content is base64; only regular files up to 1 MiB are returned. */
+  readADEFile(worktreeId: string, path: string): Promise<ADEFile>;
+  /** expected is the base64 content the editor loaded; a mismatch is a 409. */
+  writeADEFile(worktreeId: string, input: ADEFileWrite): Promise<void>;
+  diffADEFile(worktreeId: string, path: string): Promise<ADEFileDiff>;
   /** Read-only scan of the authorized skill directories. */
   discoverSkills(): Promise<SkillDiscovery>;
   listImportedSkills(): Promise<ImportedSkill[]>;
@@ -229,7 +263,9 @@ export function createClient(options: ClientOptions): CalangoClient {
 
   return {
     listAgents: () => request<Agent[]>('GET', '/v1/agents'),
-    createAgent: (input) => request<Agent>('POST', '/v1/agents', input),
+    createAgent: (input, idempotencyKey) =>
+      request<Agent>('POST', '/v1/agents', input, idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined),
+    draftAgent: (description) => request<AgentDraft>('POST', '/v1/agents/draft', { description }),
     updateAgent: (agentId, input) => request<Agent>('PUT', `/v1/agents/${encodeURIComponent(agentId)}`, input),
     pauseAll: () => request<void>('POST', '/v1/agents/pause-all'),
     resumeAll: () => request<void>('POST', '/v1/agents/resume-all'),
@@ -248,9 +284,12 @@ export function createClient(options: ClientOptions): CalangoClient {
     listVaultItems: () => request<VaultItem[]>('GET', '/v1/vault'),
     deleteVaultSecret: (name) => request<void>('DELETE', `/v1/vault/${encodeURIComponent(name)}`),
 
-    listConversations: () => request<Conversation[]>('GET', '/v1/conversations'),
+    listConversations: (query) =>
+      request<Conversation[]>('GET', `/v1/conversations${query ? `?q=${encodeURIComponent(query)}` : ''}`),
     createConversation: (agentId, title) =>
       request<Conversation>('POST', '/v1/conversations', { agent_id: agentId, title }),
+    organizeConversation: (conversationId, patch) =>
+      request<Conversation>('PATCH', `/v1/conversations/${encodeURIComponent(conversationId)}`, patch),
     listMessages: (conversationId) =>
       request<Message[]>('GET', `/v1/conversations/${encodeURIComponent(conversationId)}/messages`),
     sendMessage: (conversationId, body, idempotencyKey) =>
@@ -319,6 +358,33 @@ export function createClient(options: ClientOptions): CalangoClient {
     createPtySession: (input = {}) => request<PtySession>('POST', '/v1/pty', input),
     listPtySessions: () => request<PtySession[]>('GET', '/v1/pty'),
     deletePtySession: (sessionId) => request<void>('DELETE', `/v1/pty/${encodeURIComponent(sessionId)}`),
+    listADEProjects: () => request<ADEProject[]>('GET', '/v1/ade/projects'),
+    createADEProject: (input) => request<ADEProject>('POST', '/v1/ade/projects', input),
+    getADEProject: (projectId) => request<ADEProject>('GET', `/v1/ade/projects/${encodeURIComponent(projectId)}`),
+    deleteADEProject: (projectId) => request<void>('DELETE', `/v1/ade/projects/${encodeURIComponent(projectId)}`),
+    listADEWorktrees: (taskId) =>
+      request<ADEWorktree[]>('GET', `/v1/ade/worktrees${taskId ? `?task_id=${encodeURIComponent(taskId)}` : ''}`),
+    createADEWorktree: (input) => request<ADEWorktree>('POST', '/v1/ade/worktrees', input),
+    diffADEWorktree: (worktreeId) =>
+      request<ADEWorktreeDiff>('GET', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/diff`),
+    mergeADEWorktree: (worktreeId) =>
+      request<ADEWorktree>('POST', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/merge`),
+    discardADEWorktree: (worktreeId, confirm) =>
+      request<void>('POST', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/discard`, { confirm }),
+    listADEFiles: (worktreeId) =>
+      request<ADETreeEntry[]>('GET', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/files`),
+    readADEFile: (worktreeId, path) =>
+      request<ADEFile>(
+        'GET',
+        `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/file?path=${encodeURIComponent(path)}`,
+      ),
+    writeADEFile: (worktreeId, input) =>
+      request<void>('PUT', `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/file`, input),
+    diffADEFile: (worktreeId, path) =>
+      request<ADEFileDiff>(
+        'GET',
+        `/v1/ade/worktrees/${encodeURIComponent(worktreeId)}/file-diff?path=${encodeURIComponent(path)}`,
+      ),
 
     discoverSkills: () => request<SkillDiscovery>('GET', '/v1/skill-imports/discover'),
     listImportedSkills: () => request<ImportedSkill[]>('GET', '/v1/skill-imports'),

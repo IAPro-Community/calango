@@ -224,6 +224,7 @@ describe('AgentsScreen', () => {
         approval_level: 'always',
         maestro_enabled: false,
       }),
+      expect.any(String),
     );
     expect(await screen.findByText('Bia')).toBeInTheDocument();
     expect(screen.getByText(`revisão · ${t('agentStatusActive')}`)).toBeInTheDocument();
@@ -261,6 +262,7 @@ describe('AgentsScreen', () => {
     await user.click(create);
     expect(client.createAgent).toHaveBeenCalledWith(
       expect.objectContaining({ providers: [{ account_id: 'acc-2', model: 'chat' }] }),
+      expect.any(String),
     );
   });
 
@@ -322,5 +324,88 @@ describe('AgentsScreen', () => {
       />,
     );
     expect(await screen.findByText('offline')).toBeInTheDocument();
+  });
+});
+
+describe('AgentsScreen rascunho por descrição (#123)', () => {
+  it('gera prévia editável e só cria depois da confirmação com chave idempotente', async () => {
+    const user = userEvent.setup();
+    const client = fakeClient({
+      listAgents: async () => [],
+      listProviderAccounts: async () => [
+        anAccount({ id: 'acc-1', key: 'codex/default', kind: 'codex', label: 'default' }),
+      ],
+      listProviderModels: async () => [{ id: 'gpt-fake', label: 'GPT Fake' }],
+      draftAgent: async () => ({
+        name: 'Revisor',
+        role: 'revisão de código',
+        instructions: 'Revise os diffs.',
+        token_limit_month: 500000,
+        approval_level: 'sensitive',
+        run_on: 'pc',
+        suggested_model: 'gpt-fake',
+        needs: [],
+        complete: true,
+      }),
+      createAgent: async () => anAgent({ name: 'Revisor' }),
+    });
+    render(<AgentsScreen client={client} t={t} />);
+    const form = () => screen.getByLabelText(t('agentDescribeLabel')).closest('form') as HTMLFormElement;
+    await user.type(await screen.findByLabelText(t('agentDescribeLabel')), 'um revisor de código que pede aprovação');
+    await user.click(screen.getByRole('button', { name: t('agentDraftAction') }));
+    expect(client.draftAgent).toHaveBeenCalledWith('um revisor de código que pede aprovação');
+    expect(await screen.findByText(t('agentDraftPreview'))).toBeInTheDocument();
+    expect(screen.getByLabelText(t('agentName'))).toHaveValue('Revisor');
+    expect(screen.getByLabelText(t('agentRole'))).toHaveValue('revisão de código');
+    // Nada foi persistido só por gerar o rascunho.
+    expect(client.createAgent).not.toHaveBeenCalled();
+    // Edição manual da prévia é preservada e a criação envia a chave idempotente.
+    await user.clear(screen.getByLabelText(t('agentName')));
+    await user.type(screen.getByLabelText(t('agentName')), 'Revisor 2');
+    const create = within(form()).getByRole('button', { name: t('agentCreate') });
+    await waitFor(() => expect(create).toBeEnabled());
+    await user.click(create);
+    await waitFor(() => expect(client.createAgent).toHaveBeenCalledTimes(1));
+    expect(client.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Revisor 2', approval_level: 'sensitive' }),
+      expect.any(String),
+    );
+  });
+});
+
+describe('AgentsScreen chave de criação (#123)', () => {
+  it('mantém a chave ao repetir a mesma criação e usa outra na criação seguinte', async () => {
+    const user = userEvent.setup();
+    const keys: (string | undefined)[] = [];
+    const names: string[] = [];
+    const client = fakeClient({
+      listAgents: async () => [],
+      listProviderAccounts: async () => [anAccount()],
+      listProviderModels: async () => [{ id: 'gpt-fake', label: 'GPT Fake' }],
+      createAgent: async (input, key) => {
+        keys.push(key);
+        names.push(input.name);
+        // A primeira resposta se perde: o daemon pode ter gravado o agente.
+        if (keys.length === 1) throw new Error('offline');
+        return anAgent({ name: input.name });
+      },
+    });
+    render(<AgentsScreen client={client} t={t} />);
+    const name = await screen.findByLabelText(t('agentName'));
+    const create = screen.getByRole('button', { name: t('agentCreate') });
+    await user.type(name, 'Bia');
+    await waitFor(() => expect(create).toBeEnabled());
+    await user.click(create);
+    expect(await screen.findByText('offline')).toBeInTheDocument();
+    await user.click(create);
+    await waitFor(() => expect(name).toHaveValue(''));
+    await user.type(name, 'Caio');
+    await user.click(create);
+    await waitFor(() => expect(keys).toHaveLength(3));
+
+    expect(names).toEqual(['Bia', 'Bia', 'Caio']);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 });

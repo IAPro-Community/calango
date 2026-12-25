@@ -41,6 +41,9 @@ type Config struct {
 	CapacityRoutingAllowed bool
 	// SkillRoots are the only directories scanned for Claude Code and Codex skills.
 	SkillRoots []SkillRoot
+	// ProjectsRoot bounds the folders the owner can authorize as projects. It defaults to the
+	// home directory; empty means the home is unknown and no folder can be authorized.
+	ProjectsRoot string
 	// LicenseFile is the signed license token the node reads; missing means Free.
 	LicenseFile string
 	// LicensePublicKey verifies licenses in builds without an embedded key (base64 Ed25519).
@@ -112,12 +115,18 @@ func load(withDaemonConfig bool) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	projectsRoot := os.Getenv("CALANGO_PROJECTS_ROOT")
+	if projectsRoot == "" {
+		projectsRoot, _ = os.UserHomeDir()
+	} else if !filepath.IsAbs(projectsRoot) || strings.ContainsRune(projectsRoot, 0) {
+		return Config{}, fmt.Errorf("CALANGO_PROJECTS_ROOT: must be an absolute path")
+	}
 	licenseFile := os.Getenv("CALANGO_LICENSE_FILE")
 	if licenseFile == "" {
 		licenseFile = filepath.Join(dataDir, DefaultLicenseFileName)
 	}
 	cfg := Config{
-		Addr: addr, DataDir: dataDir, SkillRoots: skillRoots,
+		Addr: addr, DataDir: dataDir, SkillRoots: skillRoots, ProjectsRoot: projectsRoot,
 		VaultKey: vaultKey, VaultKeyFile: vaultKeyFile, VaultKeyVersion: vaultKeyVersion,
 		VaultKeyPrevious: os.Getenv("CALANGO_VAULT_KEY_PREVIOUS"), VaultKeyPreviousFile: os.Getenv("CALANGO_VAULT_KEY_PREVIOUS_FILE"),
 		TrustedProxies: trustedProxies,

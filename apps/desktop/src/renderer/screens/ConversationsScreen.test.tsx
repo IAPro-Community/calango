@@ -158,3 +158,33 @@ describe('ConversationsScreen', () => {
     expect(screen.getByRole('button', { name: t('actionSend') })).toBeDisabled();
   });
 });
+
+describe('ConversationsScreen organização durável (#220)', () => {
+  it('fixa, arquiva, busca e marca como lida pelo daemon', async () => {
+    const user = userEvent.setup();
+    const conversations = [
+      aConversation({ id: 'conv-1', title: 'Plano de hoje', unread: 2 }),
+      aConversation({ id: 'conv-2', title: 'Revisão' }),
+    ];
+    const client = setup({
+      listConversations: async () => conversations,
+      organizeConversation: async (id, patch) => {
+        const current = conversations.find((item) => item.id === id) ?? conversations[0];
+        if (!current) throw new Error('missing fixture');
+        return {
+          ...current,
+          ...(patch.pinned === undefined ? {} : { pinned: patch.pinned }),
+          ...(patch.archived === undefined ? {} : { archived: patch.archived }),
+          ...(patch.read === true ? { unread: 0 } : {}),
+        };
+      },
+    });
+    await screen.findByText('Plano de hoje');
+    await user.click(screen.getByRole('button', { name: `${t('conversationPin')}: Revisão` }));
+    await waitFor(() => expect(client.organizeConversation).toHaveBeenCalledWith('conv-2', { pinned: true }));
+    await user.click(screen.getByRole('button', { name: `${t('conversationArchive')}: Plano de hoje` }));
+    await waitFor(() => expect(client.organizeConversation).toHaveBeenCalledWith('conv-1', { archived: true }));
+    await user.type(screen.getByRole('searchbox', { name: t('conversationSearchLabel') }), 'zzz');
+    expect(screen.getByText(t('conversationNoResults'))).toBeInTheDocument();
+  });
+});
