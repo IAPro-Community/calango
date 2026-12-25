@@ -27,6 +27,7 @@ export function fakeClient(overrides: Partial<Methods<CalangoClient>> = {}) {
   const methods: (keyof CalangoClient)[] = [
     'listAgents',
     'createAgent',
+    'draftAgent',
     'updateAgent',
     'pauseAll',
     'resumeAll',
@@ -41,6 +42,7 @@ export function fakeClient(overrides: Partial<Methods<CalangoClient>> = {}) {
     'deleteVaultSecret',
     'listConversations',
     'createConversation',
+    'organizeConversation',
     'listMessages',
     'sendMessage',
     'getRun',

@@ -500,7 +500,14 @@
     "settingsLanguageSystem": "Seguir o sistema",
     "settingsLanguagePt": "Português (Brasil)",
     "settingsLanguageEn": "English",
-    "settingsLanguageEs": "Español"
+    "settingsLanguageEs": "Español",
+    "conversationUnreadBadge": "não lida(s)",
+    "agentDescribeLabel": "Descreva o agente em linguagem natural",
+    "agentDescribeHint": "O rascunho preenche o formulário para você revisar; nada é salvo até você confirmar.",
+    "agentDescribePlaceholder": "Ex.: um revisor de código que pede aprovação antes de editar arquivos",
+    "agentDraftAction": "Gerar rascunho",
+    "agentDraftPreview": "Prévia editável — revise os campos acima antes de criar.",
+    "agentDraftNeeds": "Campos a completar"
   },
   "en": {
     "settingsConnectorHintStdio": "Check that the executable is installed on the node and that its configured arguments are correct.",
@@ -1002,7 +1009,14 @@
     "settingsLanguageSystem": "Follow the system",
     "settingsLanguagePt": "Português (Brasil)",
     "settingsLanguageEn": "English",
-    "settingsLanguageEs": "Español"
+    "settingsLanguageEs": "Español",
+    "conversationUnreadBadge": "unread",
+    "agentDescribeLabel": "Describe the agent in natural language",
+    "agentDescribeHint": "The draft fills the form for you to review; nothing is saved until you confirm.",
+    "agentDescribePlaceholder": "E.g. a code reviewer that asks for approval before editing files",
+    "agentDraftAction": "Generate draft",
+    "agentDraftPreview": "Editable preview — review the fields above before creating.",
+    "agentDraftNeeds": "Fields to fill"
   },
   "es": {
     "settingsConnectorHintStdio": "Comprueba que el ejecutable esté instalado en el nodo y que los argumentos configurados sean correctos.",
@@ -1504,6 +1518,13 @@
     "settingsLanguageSystem": "Seguir el sistema",
     "settingsLanguagePt": "Português (Brasil)",
     "settingsLanguageEn": "English",
-    "settingsLanguageEs": "Español"
+    "settingsLanguageEs": "Español",
+    "conversationUnreadBadge": "sin leer",
+    "agentDescribeLabel": "Describe el agente en lenguaje natural",
+    "agentDescribeHint": "El borrador rellena el formulario para que lo revises; nada se guarda hasta que confirmes.",
+    "agentDescribePlaceholder": "Ej.: un revisor de código que pide aprobación antes de editar archivos",
+    "agentDraftAction": "Generar borrador",
+    "agentDraftPreview": "Vista previa editable: revisa los campos de arriba antes de crear.",
+    "agentDraftNeeds": "Campos por completar"
   }
 }

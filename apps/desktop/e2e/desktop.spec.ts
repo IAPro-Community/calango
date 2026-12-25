@@ -2,7 +2,7 @@
 // Codex CLI. Each test gets a fresh profile, database and port.
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, FAKE_REPLY, fixturesDir, onboard, send, startConversation, t, test } from './app';
+import { conversationButton, expect, FAKE_REPLY, fixturesDir, onboard, send, startConversation, t, test } from './app';
 
 test('onboarding cria conta, agente e mantém a fronteira IPC fechada', async ({ desktop }) => {
   const { page } = desktop;
@@ -335,7 +335,7 @@ test('app reinicia o daemon depois de uma queda sem perder dados', async ({ desk
 
   // Reabre a mesma conversa com o token novo, sem reenviar o pedido anterior.
   await page.getByRole('button', { name: t('navConversations'), exact: true }).click();
-  await page.getByRole('button', { name: title, exact: true }).click();
+  await conversationButton(page, title).click();
   const message = (text: string) => page.locator('.message').filter({ hasText: text });
   await expect(message(previous)).toHaveCount(1);
   await expect(reply).toHaveCount(1);

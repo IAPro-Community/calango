@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
 /**
  * useResource loads data and exposes explicit loading/error states (#187/#205). A stale
@@ -9,7 +9,7 @@ export interface Resource<T> {
   loading: boolean;
   error: unknown;
   refresh: () => void;
-  setData: (next: T) => void;
+  setData: Dispatch<SetStateAction<T | null>>;
 }
 
 export function useResource<T>(load: () => Promise<T>, deps: readonly unknown[], intervalMs?: number): Resource<T> {
