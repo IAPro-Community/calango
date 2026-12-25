@@ -2397,7 +2397,11 @@ components:
       required: [path, content]
       properties:
         path: { type: string }
-        expected: { type: string, description: base64 of the content the editor loaded }
+        expected:
+          type: string
+          description: >-
+            base64 of the content the editor loaded, empty when the file was empty. Omit it
+            only to create a file; an existing file then answers 409.
         content: { type: string, description: base64 }
     ADEFileDiff:
       type: object

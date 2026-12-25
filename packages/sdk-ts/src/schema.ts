@@ -2135,7 +2135,7 @@ export interface components {
         };
         ADEFileWrite: {
             path: string;
-            /** @description base64 of the content the editor loaded */
+            /** @description base64 of the content the editor loaded, empty when the file was empty. Omit it only to create a file; an existing file then answers 409. */
             expected?: string;
             /** @description base64 */
             content: string;

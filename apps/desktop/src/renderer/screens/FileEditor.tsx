@@ -116,19 +116,3 @@ export function FileEditor({ path, value, t, dirty, saving, onSave, onReload, on
     </div>
   );
 }
-
-/** base64ToText decodes a base64 payload as UTF-8 text without losing bytes. */
-export function base64ToText(base64: string): string {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return new TextDecoder().decode(bytes);
-}
-
-/** textToBase64 encodes UTF-8 text as base64. */
-export function textToBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}

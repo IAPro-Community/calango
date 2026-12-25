@@ -238,6 +238,31 @@ func TestADEFileRoutesConfinedAndGuarded(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &f); err != nil || f.Content != "eAo=" {
 		t.Fatalf("novo.txt = %+v %v", f, err)
 	}
+
+	// Without expected the caller declares a new file: an existing one is never replaced.
+	file := "/v1/ade/worktrees/" + w.ID + "/file"
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":"novo.txt","content":"eQo="}`)
+	expectStatus(t, rec, http.StatusConflict)
+	// An empty expected means the file was loaded empty.
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":"novo.txt","expected":"","content":"eQo="}`)
+	expectStatus(t, rec, http.StatusConflict)
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":"vazio.txt","expected":"","content":"eQo="}`)
+	expectStatus(t, rec, http.StatusConflict)
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":"vazio.txt","content":""}`)
+	expectStatus(t, rec, http.StatusNoContent)
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":"vazio.txt","expected":"","content":"eQo="}`)
+	expectStatus(t, rec, http.StatusNoContent)
+
+	// The diff is against HEAD, so staging a change does not hide it.
+	gitTest(t, w.Path, "add", "README.md")
+	rec = call(t, h, http.MethodGet, "/v1/ade/worktrees/"+w.ID+"/file-diff?path=README.md", testToken, "")
+	expectStatus(t, rec, http.StatusOK)
+	if err := json.Unmarshal(rec.Body.Bytes(), &fd); err != nil || !strings.Contains(fd.Diff, "+bye") {
+		t.Fatalf("staged diff = %q %v", fd.Diff, err)
+	}
+	// Git metadata is refused whatever the letter case, for case-insensitive disks.
+	rec = call(t, h, http.MethodPut, file, testToken, `{"path":".GIT","content":"eQo="}`)
+	expectStatus(t, rec, http.StatusBadRequest)
 }
 
 func jsonBody(t *testing.T, v any) string {

@@ -538,5 +538,7 @@
   "editorNoFile": "Nenhum arquivo selecionado.",
   "editorFileDiff": "Diff do arquivo",
   "editorFiles": "Arquivos",
-  "editorReloadConflict": "O arquivo mudou desde que foi carregado. Recarregue antes de salvar."
+  "editorReloadConflict": "O arquivo mudou desde que foi carregado. Recarregue antes de salvar.",
+  "editorNotText": "Este arquivo não pode ser editado aqui sem alterar outros bytes (não é texto UTF-8 simples ou mistura finais de linha). Use um editor externo.",
+  "editorDiscardConfirm": "Descartar as alterações não salvas deste arquivo?"
 }

@@ -538,5 +538,7 @@
   "editorNoFile": "No file selected.",
   "editorFileDiff": "File diff",
   "editorFiles": "Files",
-  "editorReloadConflict": "The file changed since it was loaded. Reload before saving."
+  "editorReloadConflict": "The file changed since it was loaded. Reload before saving.",
+  "editorNotText": "This file cannot be edited here without changing other bytes (it is not plain UTF-8 text or it mixes line endings). Use an external editor.",
+  "editorDiscardConfirm": "Discard the unsaved changes to this file?"
 }

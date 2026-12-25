@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ADEProject, ADETreeEntry, ADEWorktree, ADEWorktreeDiff } from '@calango/sdk-ts';
 import { usePoll } from '../usePoll';
 import type { ScreenProps } from './props';
 import { Button, Card, Field, Input, PageHeader, Select } from '@';
-import { base64ToText, FileEditor, textToBase64 } from './FileEditor';
+import { decodeEditableText, textToBase64 } from '../fileText';
+import { FileEditor } from './FileEditor';
 
 // Projects screen (#82) and task worktrees (#83). A project is a repository
 // directory explicitly authorized by the owner; worktrees are isolated branches
@@ -180,6 +181,8 @@ function WorktreePanel({ client, t, worktree }: ScreenProps & { worktree: ADEWor
   const [savedText, setSavedText] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const [fileDiff, setFileDiff] = useState<string | null>(null);
+  // Counts file selections: an answer for an earlier selection must not touch the open file.
+  const selection = useRef(0);
 
   const describe = useCallback(
     (err: unknown) => {
@@ -207,34 +210,42 @@ function WorktreePanel({ client, t, worktree }: ScreenProps & { worktree: ADEWor
   }, [client, worktree.id, describe]);
 
   async function openFile(nextPath: string) {
+    if (path !== null && text !== savedText && !window.confirm(t('editorDiscardConfirm'))) return;
+    selection.current += 1;
+    const current = selection.current;
     setPanelError(null);
     setFileDiff(null);
     try {
       const file = await client.readADEFile(worktree.id, nextPath);
-      const decoded = base64ToText(file.content);
+      if (selection.current !== current) return;
+      const decoded = decodeEditableText(file.content);
+      if (decoded === null) {
+        setPath(null);
+        setPanelError(`${nextPath}: ${t('editorNotText')}`);
+        return;
+      }
       setPath(nextPath);
       setLoadedBase(file.content);
       setText(decoded);
       setSavedText(decoded);
     } catch (err) {
-      setPanelError(describe(err));
+      if (selection.current === current) setPanelError(describe(err));
     }
   }
 
   async function saveFile() {
     if (path === null) return;
+    const current = selection.current;
+    const content = textToBase64(text);
     setPanelError(null);
     setSaving(true);
     try {
-      await client.writeADEFile(worktree.id, {
-        path,
-        expected: loadedBase,
-        content: textToBase64(text),
-      });
-      setLoadedBase(textToBase64(text));
+      await client.writeADEFile(worktree.id, { path, expected: loadedBase, content });
+      if (selection.current !== current) return;
+      setLoadedBase(content);
       setSavedText(text);
     } catch (err) {
-      setPanelError(describe(err));
+      setPanelError(`${path}: ${describe(err)}`);
     } finally {
       setSaving(false);
     }
@@ -242,12 +253,13 @@ function WorktreePanel({ client, t, worktree }: ScreenProps & { worktree: ADEWor
 
   async function showDiff() {
     if (path === null) return;
+    const current = selection.current;
     setPanelError(null);
     try {
       const result = await client.diffADEFile(worktree.id, path);
-      setFileDiff(result.diff || t('worktreeDiffEmpty'));
+      if (selection.current === current) setFileDiff(result.diff || t('worktreeDiffEmpty'));
     } catch (err) {
-      setPanelError(describe(err));
+      if (selection.current === current) setPanelError(describe(err));
     }
   }
 

@@ -1,14 +1,12 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeClient, tr } from '../test/fakes';
 
 // Monaco needs a layout engine jsdom does not provide. The editor component is
 // covered by its own contract in the packaged app; here a textarea stands in
 // with the same value/onChange/onSave props so the screen integration is real.
 vi.mock('./FileEditor', () => ({
-  base64ToText: (b: string) => Buffer.from(b, 'base64').toString('utf8'),
-  textToBase64: (text: string) => Buffer.from(text, 'utf8').toString('base64'),
   languageOf: () => 'plaintext',
   FileEditor: ({
     path,
@@ -71,6 +69,8 @@ const worktree = {
 };
 
 describe('ProjectsScreen', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('mostra vazio e cria worktree para um projeto autorizado', async () => {
     const user = userEvent.setup();
     let worktrees: (typeof worktree)[] = [];
@@ -140,7 +140,7 @@ describe('ProjectsScreen', () => {
     await user.clear(editor);
     await user.type(editor, 'outro');
     await user.click(screen.getByRole('button', { name: t('fileSave') }));
-    expect(await screen.findByText(t('editorReloadConflict'))).toBeInTheDocument();
+    expect(await screen.findByText(`README.md: ${t('editorReloadConflict')}`)).toBeInTheDocument();
     expect(client.writeADEFile).toHaveBeenCalledWith('wt-1', {
       path: 'README.md',
       expected: 'aGkK',
@@ -150,5 +150,70 @@ describe('ProjectsScreen', () => {
     const item = items.map((el) => el.closest('li')).find((el): el is HTMLLIElement => el !== null);
     if (item === undefined) throw new Error('worktree row missing');
     expect(within(item).getByText(worktree.branch)).toBeInTheDocument();
+  });
+
+  const files = [
+    { path: 'a.txt', dir: false, size: 1 },
+    { path: 'b.txt', dir: false, size: 1 },
+  ];
+
+  it('ignora a leitura atrasada de um arquivo quando outro já foi aberto', async () => {
+    const user = userEvent.setup();
+    let answerA: (file: { path: string; content: string }) => void = () => undefined;
+    const client = fakeClient({
+      listADEProjects: async () => [project],
+      listADEWorktrees: async () => [worktree],
+      listADEFiles: async () => files,
+      readADEFile: (_id, path) =>
+        path === 'a.txt'
+          ? new Promise((resolve) => {
+              answerA = resolve;
+            })
+          : Promise.resolve({ path, content: 'Qg==' }),
+    });
+    render(<ProjectsScreen client={client} t={t} />);
+    await user.click(await screen.findByRole('button', { name: t('editorFiles') }));
+    await user.click(await screen.findByRole('button', { name: 'a.txt' }));
+    await user.click(screen.getByRole('button', { name: 'b.txt' }));
+    expect(await screen.findByLabelText('editor')).toHaveValue('B');
+    await act(async () => answerA({ path: 'a.txt', content: 'QQ==' }));
+    expect(screen.getByLabelText('editor')).toHaveValue('B');
+    expect(screen.getByTestId('editor-path')).toHaveTextContent('b.txt');
+  });
+
+  it('não abre para edição um arquivo que perderia bytes', async () => {
+    const user = userEvent.setup();
+    const client = fakeClient({
+      listADEProjects: async () => [project],
+      listADEWorktrees: async () => [worktree],
+      listADEFiles: async () => files,
+      readADEFile: async (_id, path) => ({ path, content: Buffer.from([0x61, 0xff]).toString('base64') }),
+    });
+    render(<ProjectsScreen client={client} t={t} />);
+    await user.click(await screen.findByRole('button', { name: t('editorFiles') }));
+    await user.click(await screen.findByRole('button', { name: 'a.txt' }));
+    expect(await screen.findByText(`a.txt: ${t('editorNotText')}`)).toBeInTheDocument();
+    expect(screen.queryByLabelText('editor')).not.toBeInTheDocument();
+  });
+
+  it('pede confirmação antes de trocar de arquivo com alterações não salvas', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const client = fakeClient({
+      listADEProjects: async () => [project],
+      listADEWorktrees: async () => [worktree],
+      listADEFiles: async () => files,
+      readADEFile: async (_id, path) => ({ path, content: path === 'a.txt' ? 'QQ==' : 'Qg==' }),
+    });
+    render(<ProjectsScreen client={client} t={t} />);
+    await user.click(await screen.findByRole('button', { name: t('editorFiles') }));
+    await user.click(await screen.findByRole('button', { name: 'a.txt' }));
+    await user.type(await screen.findByLabelText('editor'), 'x');
+    await user.click(screen.getByRole('button', { name: 'b.txt' }));
+    expect(confirm).toHaveBeenCalledWith(t('editorDiscardConfirm'));
+    expect(screen.getByLabelText('editor')).toHaveValue('Ax');
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByRole('button', { name: 'b.txt' }));
+    await waitFor(() => expect(screen.getByLabelText('editor')).toHaveValue('B'));
   });
 });

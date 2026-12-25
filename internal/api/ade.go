@@ -79,9 +79,9 @@ type adeFileResponse struct {
 }
 
 type adeFileWriteRequest struct {
-	Path     string `json:"path"`
-	Expected string `json:"expected"`
-	Content  string `json:"content"`
+	Path     string  `json:"path"`
+	Expected *string `json:"expected"`
+	Content  string  `json:"content"`
 }
 
 type adeFileDiffResponse struct {
@@ -281,7 +281,7 @@ type adeService interface {
 	Discard(ctx context.Context, ownerID, id string, confirm bool) error
 	ListTree(ctx context.Context, ownerID, id string, limit int) ([]ade.TreeEntry, error)
 	ReadFile(ctx context.Context, ownerID, id, path string) ([]byte, error)
-	WriteFile(ctx context.Context, ownerID, id, path, expectedBase64, contentBase64 string) error
+	WriteFile(ctx context.Context, ownerID, id, path string, expectedBase64 *string, contentBase64 string) error
 	FileDiff(ctx context.Context, ownerID, id, path string) (string, error)
 }
 

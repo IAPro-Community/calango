@@ -626,7 +626,7 @@ func (s *Service) worktreeFile(ctx context.Context, ownerID, id, requested strin
 		return core.ADEWorktree{}, "", fmt.Errorf("%w: file path must be relative", core.ErrInvalidInput)
 	}
 	clean := filepath.Clean(filepath.FromSlash(requested))
-	if clean == "." || strings.HasPrefix(clean, "..") || strings.HasPrefix(clean, ".git"+string(filepath.Separator)) || clean == ".git" {
+	if clean == "." || strings.HasPrefix(clean, "..") || strings.EqualFold(strings.SplitN(clean, string(filepath.Separator), 2)[0], ".git") {
 		return core.ADEWorktree{}, "", fmt.Errorf("%w: file path escapes the worktree", core.ErrInvalidInput)
 	}
 	w, _, err := s.lookup(ctx, ownerID, id)
@@ -696,9 +696,14 @@ func (s *Service) ReadFile(ctx context.Context, ownerID, id, path string) ([]byt
 // WriteFile replaces one worktree file with confirmation of the expected
 // content it was edited from (base64 of the raw bytes the caller saw). An
 // unexpected base means someone else changed the file; the caller reloads.
+// A nil expected declares a new file and conflicts when the file exists; an
+// empty one means the file existed and was empty.
 // Directories are created as needed. Writing a file that adds or changes
 // content never runs git; commit stays explicit.
-func (s *Service) WriteFile(ctx context.Context, ownerID, id, path string, expectedBase64, contentBase64 string) error {
+func (s *Service) WriteFile(ctx context.Context, ownerID, id, path string, expectedBase64 *string, contentBase64 string) error {
+	// Serialized so that two writes from the same base cannot both pass the check.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	_, full, err := s.worktreeFile(ctx, ownerID, id, path)
 	if err != nil {
 		return err
@@ -716,11 +721,14 @@ func (s *Service) WriteFile(ctx context.Context, ownerID, id, path string, expec
 	current, readErr := os.ReadFile(full)
 	switch {
 	case readErr == nil:
-		if expectedBase64 != "" && expectedBase64 != base64.StdEncoding.EncodeToString(current) {
+		if expectedBase64 == nil {
+			return fmt.Errorf("%w: file already exists; load it before writing", core.ErrConflict)
+		}
+		if *expectedBase64 != base64.StdEncoding.EncodeToString(current) {
 			return fmt.Errorf("%w: file changed since it was loaded", core.ErrConflict)
 		}
 	case errors.Is(readErr, fs.ErrNotExist):
-		if expectedBase64 != "" {
+		if expectedBase64 != nil {
 			return fmt.Errorf("%w: file changed since it was loaded", core.ErrConflict)
 		}
 	default:
@@ -751,7 +759,7 @@ func (s *Service) FileDiff(ctx context.Context, ownerID, id, path string) (strin
 	if err != nil {
 		return "", fmt.Errorf("%w: invalid file path", core.ErrInvalidInput)
 	}
-	out, err := runGitCombined(ctx, client, root, "diff", "--", filepath.ToSlash(rel))
+	out, err := runGitCombined(ctx, client, root, "diff", "HEAD", "--", filepath.ToSlash(rel))
 	if err != nil {
 		return "", fmt.Errorf("diff file: %w %s", err, strings.TrimSpace(string(out)))
 	}

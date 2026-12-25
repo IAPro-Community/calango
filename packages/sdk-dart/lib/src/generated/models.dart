@@ -2991,7 +2991,7 @@ final class ADEFileWrite {
 
   final String path;
 
-  /// base64 of the content the editor loaded
+  /// base64 of the content the editor loaded, empty when the file was empty. Omit it only to create a file; an existing file then answers 409.
   final String? expected;
 
   /// base64
