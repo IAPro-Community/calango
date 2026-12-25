@@ -11,6 +11,7 @@
 // missing there. Needs Go, the modules in the module cache (`go mod download`) and
 // `npm ci`.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,8 +25,11 @@ const write = process.argv.includes('--write');
 const clients = ['apps/desktop', 'apps/web'];
 const copiedByBuildTools = ['tailwindcss'];
 // Published to npm without a license file: the text under third_party/ was copied by hand
-// from the project's repository, and the check only requires it to exist.
-const copiedByHand = ['qrcode-generator'];
+// from the project's repository, and the check compares it with this file name and
+// SHA-256. The key has the version, so an upgrade fails until the text is checked again.
+const copiedByHand = {
+  'qrcode-generator 2.0.4': 'LICENSE 3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c',
+};
 // Modules whose texts already live in a hand-maintained third_party folder.
 const handled = { 'github.com/IAPro-Community/IAPro-SDK': 'iapro-sdk' };
 const licenseFile = /^(licen[cs]e|copying|copyright|notice|patents|thirdpartynotices)([-_][a-z0-9-]+)?(\.(txt|md))?$/i;
@@ -118,10 +122,15 @@ for (const m of goModules()) {
     partial: Boolean(handled[m.modPath]),
   });
 }
+const copiedNames = Object.keys(copiedByHand).map((key) => key.split(' ')[0]);
 for (const p of npmPackages()) {
-  const byHand = copiedByHand.includes(p.name);
+  const byHand = copiedNames.includes(p.name);
   const texts = licenseTexts(byHand ? path.join(outRoot, 'npm', p.name) : p.dir);
   if (texts.length === 0) throw new Error(`${p.name} ${p.version} has no license file in ${p.dir}`);
+  const copied = texts.map((t) => `${t.name} ${createHash('sha256').update(t.text).digest('hex')}`).join('\n');
+  if (byHand && copied !== copiedByHand[`${p.name} ${p.version}`]) {
+    throw new Error(`third_party/npm/${p.name} does not match the text checked for this version`);
+  }
   targets.push({ folder: `npm/${p.name}`, texts, notice: `${p.name} ${p.version}`, partial: byHand });
 }
 
