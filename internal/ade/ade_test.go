@@ -570,3 +570,94 @@ func TestEditorNeverFollowsALinkOutOfTheWorktree(t *testing.T) {
 		t.Fatalf("write in a new folder: %v", err)
 	}
 }
+
+func TestEditorFailedSavePreservesOriginal(t *testing.T) {
+	for _, stage := range []string{"write", "close"} {
+		t.Run(stage, func(t *testing.T) {
+			dir := t.TempDir()
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			const name = "original"
+			const before = "conteúdo completo"
+			if err := root.WriteFile(name, []byte(before), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			old, err := root.Stat(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			injected := errors.New("falha simulada")
+			err = replaceEditorFile(root, name, old.Mode(), func(f *os.File) error {
+				if _, err := f.WriteString("parcial"); err != nil {
+					return err
+				}
+				if stage == "write" {
+					return injected
+				}
+				return nil
+			}, func(f *os.File) error {
+				if err := f.Close(); err != nil {
+					return err
+				}
+				if stage == "close" {
+					return injected
+				}
+				return nil
+			})
+			if !errors.Is(err, injected) {
+				t.Fatalf("erro: %v", err)
+			}
+			got, err := root.ReadFile(name)
+			if err != nil || string(got) != before {
+				t.Fatalf("original: %q, %v", got, err)
+			}
+			after, err := root.Stat(name)
+			if err != nil || after.Mode() != old.Mode() {
+				t.Fatalf("modo alterado: %v %v", after, err)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil || len(entries) != 1 || entries[0].Name() != name {
+				t.Fatalf("temporário não removido: %v %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestEditorSuccessfulSavePermissions(t *testing.T) {
+	f := newADEFixture(t)
+	w := f.worktree(t, "tarefa")
+	ctx := context.Background()
+	full := filepath.Join(w.Path, "vazio")
+	if err := os.WriteFile(full, nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := ""
+	for _, tc := range []struct {
+		name string
+		base *string
+		mode os.FileMode
+	}{{"vazio", &empty, before.Mode().Perm()}, {"novo", nil, 0o600}} {
+		if err := f.svc.WriteFile(ctx, "owner", w.ID, tc.name, tc.base, "eA=="); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(w.Path, tc.name)
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != "x" {
+			t.Fatalf("conteúdo %q, %v", got, err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runtime.GOOS != "windows" && info.Mode().Perm() != tc.mode {
+			t.Fatalf("modo %o, esperado %o", info.Mode().Perm(), tc.mode)
+		}
+	}
+}
