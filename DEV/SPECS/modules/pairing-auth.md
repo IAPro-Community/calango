@@ -41,7 +41,8 @@ Rules:
 - Every route requires `Authorization: Bearer <token>`, except `/healthz` and `/v1/pair`.
 - `/v1/pair` has an attempt limit (5 per minute per origin).
 - Token scopes: `full`, `approve_only` (for a watch, for example), `read`.
-- On the first start of the VPS node, an administrator password is required; no default credential.
+- Ten consecutive wrong codes, from any origin, revoke every pending code (ADR 0029).
+- The VPS node has no administrator password and no default credential: the first access is a code issued on the server with `calango pairing-code` (ADR 0029).
 
 ## Acceptance
 - A code used twice fails the second time.
@@ -51,5 +52,6 @@ Rules:
 
 - Implemented (V1 local): local bearer token (`internal/auth`), stored as the vault item `api-token` (ADR 0012). A legacy file `DataDir/api-token` (mode 0600, refused when readable by others or empty) is imported into the vault and deleted on start. The desktop uses it with full scope. `POST /v1/auth/rotate-token` (full scope) replaces it: the old token gets 401 on the next call and the new token is returned once. Every `/v1` route requires a bearer token except `/healthz` and `/v1/pair`.
 - Implemented: device pairing (migration `0007_devices.sql`). `POST /v1/pairing-codes` (write scope) issues an 8-character code valid 5 min for one scope; `POST /v1/pair` redeems it once and returns a 256-bit device token. Only SHA-256 digests of codes and tokens are stored. `GET /v1/devices` lists devices with last access; `DELETE /v1/devices/{id}` revokes at once. Scopes: `full`, `approve_only` (approvals only), `read` (reads only); agent, memory and device mutations need `full`. `/v1/pair` allows 5 attempts per minute per origin, then 429. The origin is the TCP peer, or the `X-Forwarded-For` client when the peer is listed in `CALANGO_TRUSTED_PROXIES` (`config.md`).
+- Implemented: `calango pairing-code --scope full|approve_only|read` issues a code on the node through the running daemon, and `core.PairingMaxFailures` consecutive wrong codes revoke the pending ones, audited as `pairing_code.revoked` (ADR 0029, #72).
 - Implemented (F2 foundation, #64, ahead of the phase gate): desktop "Devices" screen. It lists devices (name, platform, scope, pairing date, last use, status), revokes with an inline confirmation, and pairs a new device: choose the scope, generate a code, show the QR (payload above) and the code as text, a 5-minute countdown, announcements at one minute left, on expiry and when a new device appears, and a button to generate another code. The API was already sufficient; no route, schema or migration changed. `packages/sdk-ts` gained `createPairingCode`, `listDevices` and `revokeDevice`.
-- Not implemented: phone-side QR reading and keychain storage (mobile app #67), remote transport and the `addr`/`fp` fields (#43/#65), administrator password on the VPS node, a route that revokes the local `api-token` without replacing it, owner accounts (single `owner`).
+- Not implemented: phone-side QR reading and keychain storage (mobile app #67), remote transport and the `addr`/`fp` fields (#43/#65), a route that revokes the local `api-token` without replacing it, owner accounts (single `owner`).

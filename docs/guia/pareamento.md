@@ -11,6 +11,7 @@ O pareamento já existe na API do nó e o desktop tem uma tela de dispositivos: 
 - Um dispositivo com escopo `full` gera um **código de pareamento**: 8 caracteres, uso único, vale 5 minutos.
 - O novo dispositivo troca o código por um **token de dispositivo** em `POST /v1/pair`. O token aparece só nessa resposta; o nó guarda apenas o hash.
 - A rota de pareamento aceita no máximo 5 tentativas por minuto por origem.
+- Dez códigos errados em sequência, de qualquer origem, anulam os códigos pendentes. Gere outro no nó.
 - Escopos:
 
 | Escopo | Pode |
@@ -21,19 +22,10 @@ O pareamento já existe na API do nó e o desktop tem uma tela de dispositivos: 
 
 ### Passo a passo (nó local, Linux)
 
-Com o app aberto (ou o processo `calango` rodando), pegue o token local. O comando só imprime o token, sem registrar em log:
+Com o app aberto (ou o processo `calango` rodando), gere um código com o escopo que o dispositivo vai ter. O escopo é obrigatório:
 
 ```bash
-TOKEN=$(./bin/calango print-token)
-```
-
-Gere um código com o escopo que o dispositivo vai ter:
-
-```bash
-curl -s -X POST http://127.0.0.1:7317/v1/pairing-codes \
-  -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"scope":"approve_only"}'
+./bin/calango pairing-code --scope approve_only
 ```
 
 No dispositivo novo, troque o código pelo token:
@@ -46,9 +38,10 @@ curl -s -X POST http://127.0.0.1:7317/v1/pair \
 
 `platform` aceita `desktop`, `ios`, `android` ou `web`. Guarde o `token` da resposta num lugar seguro: ele não aparece de novo.
 
-Liste e revogue dispositivos com o token local (ou de um dispositivo `full`):
+Liste e revogue dispositivos com o token local (ou de um dispositivo `full`). O primeiro comando só lê o token, sem registrar em log:
 
 ```bash
+TOKEN=$(./bin/calango print-token)
 curl -s http://127.0.0.1:7317/v1/devices -H "Authorization: Bearer $TOKEN"
 curl -s -X DELETE http://127.0.0.1:7317/v1/devices/<device_id> -H "Authorization: Bearer $TOKEN"
 ```
@@ -66,7 +59,6 @@ Depois de revogado, o dispositivo recebe `401` na próxima chamada. Um código j
 
 - Consumo do QR Code e app de celular para iOS e Android (fase 2).
 - Transporte remoto entre dispositivos sem abrir porta pública (fase 2; decisão de transporte pendente).
-- Senha de administrador no primeiro acesso ao nó do VPS (fases 2 e 3).
 
 ## Veja também
 

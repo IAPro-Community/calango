@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"calango/internal/auth"
@@ -18,6 +19,7 @@ import (
 // Repository is the persistence the service needs. *store.Store implements it.
 type Repository interface {
 	InsertPairingCode(ctx context.Context, digest string, pc core.PairingCode, ev core.AuditEvent) error
+	RevokePendingPairingCodes(ctx context.Context, ev core.AuditEvent) (int64, error)
 	PairDevice(ctx context.Context, digest string, at time.Time, d core.Device, ev core.AuditEvent) (core.Device, error)
 	DeviceByDigest(ctx context.Context, digest string) (core.Device, error)
 	TouchDevice(ctx context.Context, id string, at time.Time) error
@@ -30,6 +32,11 @@ type Service struct {
 	repo  Repository
 	now   func() time.Time
 	newID func(time.Time) (string, error)
+
+	// pairMu serializes issuing and redeeming codes, so parallel guesses cannot pass the
+	// failure limit. pairFailures lives in memory: a restart of the daemon clears it.
+	pairMu       sync.Mutex
+	pairFailures int
 }
 
 // NewService builds the service. now and newID are injected so time and ids are testable.
@@ -60,7 +67,13 @@ func (s *Service) CreatePairingCode(ctx context.Context, ownerID, actorID string
 	if err != nil {
 		return IssuedCode{}, err
 	}
+	// A revocation still owed must not take the code issued now with it.
+	s.pairMu.Lock()
+	defer s.pairMu.Unlock()
 	at := s.now()
+	if err := s.settleRevocation(ctx, at); err != nil {
+		return IssuedCode{}, err
+	}
 	pc := core.PairingCode{OwnerID: ownerID, Scope: scope, ExpiresAt: at.Add(core.PairingCodeTTL)}
 	ev, err := s.audit(at, actorID, "pairing_code.created", "pairing_code", map[string]any{"scope": string(scope)})
 	if err != nil {
@@ -81,6 +94,11 @@ type Paired struct {
 
 // Pair exchanges a pairing code for a device token. Input is checked before the code
 // is consumed, so a mistyped name or platform does not burn the code.
+//
+// core.PairingMaxFailures consecutive wrong codes, from any origin, revoke every pending
+// code: the per-origin limit alone does not stop guesses spread over many addresses. The
+// person issues a new code on the node. The rule comes from IAPro Nexus v1.0.1
+// (AuthManager.ExchangeAccessCode); see ADR 0029.
 func (s *Service) Pair(ctx context.Context, code, name, platform string) (Paired, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > core.MaxDeviceNameLength {
@@ -98,7 +116,13 @@ func (s *Service) Pair(ctx context.Context, code, name, platform string) (Paired
 	if err != nil {
 		return Paired{}, err
 	}
+	s.pairMu.Lock()
+	defer s.pairMu.Unlock()
+	// Read under the lock: a code that expires while this call waits must not be accepted.
 	at := s.now()
+	if err := s.settleRevocation(ctx, at); err != nil {
+		return Paired{}, err
+	}
 	id, err := s.newID(at)
 	if err != nil {
 		return Paired{}, fmt.Errorf("devices: device id: %w", err)
@@ -115,10 +139,37 @@ func (s *Service) Pair(ctx context.Context, code, name, platform string) (Paired
 		CreatedAt:   at,
 	}
 	stored, err := s.repo.PairDevice(ctx, auth.Digest(normalized), at, d, ev)
+	if errors.Is(err, core.ErrUnauthorized) {
+		s.pairFailures++
+		if guardErr := s.settleRevocation(ctx, at); guardErr != nil {
+			return Paired{}, guardErr
+		}
+	}
 	if err != nil {
 		return Paired{}, fmt.Errorf("pair device: %w", err)
 	}
+	s.pairFailures = 0
 	return Paired{DeviceID: stored.ID, Token: token, Scope: stored.Scope}, nil
+}
+
+// settleRevocation revokes the pending codes once the failure limit is reached. The caller
+// holds pairMu. The count restarts only after the revocation and its audit event are stored
+// together; until then no code is issued or redeemed, so a failed write cannot keep a
+// pending code alive.
+func (s *Service) settleRevocation(ctx context.Context, at time.Time) error {
+	if s.pairFailures < core.PairingMaxFailures {
+		return nil
+	}
+	ev, err := s.audit(at, "", "pairing_code.revoked", "pairing_code", map[string]any{"reason": "too_many_failures"})
+	if err != nil {
+		return err
+	}
+	ev.ActorKind = "system"
+	if _, err := s.repo.RevokePendingPairingCodes(ctx, ev); err != nil {
+		return fmt.Errorf("devices: %w", err)
+	}
+	s.pairFailures = 0
+	return nil
 }
 
 // Authenticate returns the active device that owns token and records the access. An

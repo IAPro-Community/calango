@@ -43,7 +43,7 @@ COPY --from=build /out/calango /usr/local/bin/calango
 COPY --from=build /src/LICENSE /usr/share/licenses/calango/LICENSE
 COPY --from=build /src/NOTICE /usr/share/licenses/calango/NOTICE
 COPY --from=build /src/third_party/ /usr/share/licenses/calango/third_party/
-LABEL calango.variant=maestro
+LABEL calango.variant=maestro calango.pairing-code=1
 ENV CALANGO_ADDR=0.0.0.0:7317 \
 	NPM_CONFIG_UPDATE_NOTIFIER=false
 EXPOSE 7317
@@ -54,7 +54,7 @@ ENTRYPOINT ["/usr/local/bin/calango"]
 # Variante mínima (padrão, último estágio): só o binário estático, sem shell nem Node.js.
 # O Maestro não instala aqui; a atualização automática registra uma falha por dia no log.
 FROM gcr.io/distroless/static-debian12:nonroot AS minimal
-LABEL calango.variant=minimal
+LABEL calango.variant=minimal calango.pairing-code=1
 COPY --from=build /out/calango /usr/local/bin/calango
 COPY --from=build /src/LICENSE /usr/share/licenses/calango/LICENSE
 COPY --from=build /src/NOTICE /usr/share/licenses/calango/NOTICE

@@ -15,7 +15,7 @@ Antes de homologar com provider real:
 |---|---|---|
 | Conector | connector.created, connector.grant_set, connector.grant_revoked, connector.deleted | IDs internos, transport/access, cascade; mesma transação |
 | Aprovação | approval.requested, approval.auto_approved, approval.decided, approval.executed, approval.expired, approval.blocked, approval.reconciled | IDs internos, tipo, digest, decisão/resultado; não incluir alvo, argumentos, conteúdo de retorno; transição/recibo atômicos quando aplicável |
-| Dispositivo | pairing_code.created, device.paired, device.revoked | escopo, plataforma, IDs internos; sem código/token |
+| Dispositivo | pairing_code.created, pairing_code.revoked, device.paired, device.revoked | escopo, plataforma, IDs internos; sem código/token |
 | Cofre | vault.set, vault.reveal, vault.delete, vault.rewrap | nome do item (não conteúdo); auditoria antes da operação, não prova sucesso da operação |
 | Resultado de aprovação | `approval_result.rotation_skipped` | ator `system`, ID interno da aprovação e motivo fixo `envelope_unreadable`. O daemon tenta registrar ao pular um envelope ilegível na inicialização; uma falha de auditoria é logada. Não inclui envelope nem chave. |
 | Maestro | `maestro.version_switch` | ator `system`, alvo `maestro`, versões `from`/`to`, `auto` e `result` (`success`, `verify_failed` ou `rollback`). Falha de auditoria na troca/rollback desencadeia tentativa de restaurar os ponteiros; não garante registrar toda falha anterior da instalação. |

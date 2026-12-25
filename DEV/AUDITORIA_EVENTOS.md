@@ -19,6 +19,7 @@ entram** (o cofre audita `vault.set`/`vault.delete`/`vault.reveal`/`vault.rewrap
 | | `connector.grant_set` / `connector.grant_revoked` | dono | agente, conector, acesso | `internal/store` |
 | Cofre | `vault.set` / `vault.delete` / `vault.reveal` / `vault.rewrap` | dono | nome (nunca o valor) | `internal/vault` |
 | Dispositivos | `pairing_code.created` | dispositivo/dono | escopo | `internal/devices` |
+| | `pairing_code.revoked` | sistema | motivo (códigos errados em sequência) | `internal/devices` |
 | | `device.paired` / `device.revoked` | dispositivo | dispositivo, plataforma | `internal/devices` |
 | Tarefas | `task.created` / `task.updated` / `task.deleted` / `task.run_admitted` | dono/agente | revisão, estado, agente, origem, run | `internal/tasks` |
 | Skills | `skill.import` / `skill.replace` / `skill.remove` | dono | id, origem | `internal/skills` |
