@@ -1,11 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"calango/internal/core"
 	"calango/internal/privacy"
 )
 
@@ -64,5 +67,25 @@ func TestPrivacyExportCarriesTheOwnersRecords(t *testing.T) {
 	}
 	if doc.Agents[0].Name != "Ana" || doc.Memories[0].Text != "gosta de chá" {
 		t.Fatalf("records missing: %+v / %+v", doc.Agents, doc.Memories)
+	}
+}
+
+func TestPrivacyExportMetadataOnlyWarnsAndIsOwnerScoped(t *testing.T) {
+	h, db := newTestEnv(t)
+	now := time.Now().UTC()
+	if err := db.InsertProviderAccount(context.Background(), core.ProviderAccount{ID: "00000000000000000000000123", OwnerID: "other-owner", Kind: "anthropic", Label: "foreign-marker", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	rec := call(t, h, http.MethodGet, "/v1/privacy/export", testToken, "")
+	expectStatus(t, rec, http.StatusOK)
+	var doc privacy.Export
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.ProviderAccounts) != 1 || doc.ProviderAccounts[0].ID != testAccountID || doc.ProviderAccounts[0].Label != "default" || strings.Contains(rec.Body.String(), "foreign-marker") {
+		t.Fatal("export must contain only the local provider account")
+	}
+	if !doc.Manifest.UnreviewedFreeText {
+		t.Fatal("expected warning for metadata-only export")
 	}
 }
