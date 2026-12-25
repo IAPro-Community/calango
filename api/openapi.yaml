@@ -453,7 +453,7 @@ paths:
       operationId: createProviderAccount
       tags: [provider-accounts]
       summary: Create provider account
-      description: The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
+      description: The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. The claude default label uses the shared ~/.claude login; other claude labels get an isolated HOME with CLAUDE_CONFIG_DIR. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
       requestBody:
         required: true
         content:
@@ -1318,6 +1318,95 @@ paths:
             text/csv:
               schema: { type: string }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/privacy/export:
+    get:
+      operationId: exportPrivacy
+      tags: [privacy]
+      summary: Export the owner's data
+      description: "Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values). Stored credentials are left out, but messages, memories, instructions and prompts are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved."
+      responses:
+        "200":
+          description: The owner export document.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [manifest, agents, memories, conversations, provider_accounts, routines, tasks, devices, vault_items]
+                properties:
+                  manifest:
+                    type: object
+                    required: [schema_version, owner_id, generated_at, unreviewed_free_text, consistency, counts]
+                    properties:
+                      schema_version: { type: integer }
+                      owner_id: { type: string }
+                      generated_at: { type: string, format: date-time }
+                      unreviewed_free_text: { type: boolean, description: "True when the document has free text exported verbatim. It may carry secrets the owner pasted; review it before sharing the file." }
+                      consistency: { type: string, enum: [per_collection], description: "Each collection is read on its own; there is no snapshot across collections." }
+                      counts:
+                        type: object
+                        required: [agents, memories, conversations, messages, provider_accounts, routines, tasks, devices, vault_items]
+                        properties:
+                          agents: { type: integer }
+                          memories: { type: integer }
+                          conversations: { type: integer }
+                          messages: { type: integer }
+                          provider_accounts: { type: integer }
+                          routines: { type: integer }
+                          tasks: { type: integer }
+                          devices: { type: integer }
+                          vault_items: { type: integer }
+                  agents: { type: array, items: { type: object } }
+                  memories: { type: array, items: { type: object } }
+                  conversations: { type: array, items: { type: object } }
+                  provider_accounts: { type: array, items: { type: object } }
+                  routines: { type: array, items: { type: object } }
+                  tasks: { type: array, items: { type: object } }
+                  devices: { type: array, items: { type: object } }
+                  vault_items: { type: array, items: { type: object } }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/discovery:
+    get:
+      operationId: getDiscovery
+      tags: [privacy]
+      summary: First-use availability report
+      description: "Reports what the node has (providers, vault items, connectors, agents) as availability and counts only; never secrets, prompts, results or raw paths. Requires read scope."
+      responses:
+        "200":
+          description: Availability and counts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [node, providers, vault, connectors, agents]
+                properties:
+                  node:
+                    type: object
+                    required: [up]
+                    properties:
+                      up: { type: boolean }
+                  providers:
+                    type: object
+                    required: [account_count, kinds]
+                    properties:
+                      account_count: { type: integer }
+                      kinds: { type: array, items: { type: string } }
+                  vault:
+                    type: object
+                    required: [item_count]
+                    properties:
+                      item_count: { type: integer }
+                  connectors:
+                    type: object
+                    required: [count, transports]
+                    properties:
+                      count: { type: integer }
+                      transports: { type: array, items: { type: string } }
+                  agents:
+                    type: object
+                    required: [count]
+                    properties:
+                      count: { type: integer }
+        "401": { $ref: "#/components/responses/Error" }
   /v1/license:
     get:
       operationId: getLicense
@@ -1463,7 +1552,7 @@ components:
       type: object
       required: [kind, label]
       properties:
-        kind: { type: string, enum: [codex, anthropic] }
+        kind: { type: string, enum: [codex, claude, anthropic] }
         label: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,31}$", description: "The default label is the account that migrated agents use." }
     ProviderKindDescriptor:
       type: object
@@ -1477,7 +1566,7 @@ components:
       required: [id, kind, label, key, setup, created_at, updated_at]
       properties:
         id: { type: string }
-        kind: { type: string, enum: [codex, anthropic] }
+        kind: { type: string, enum: [codex, claude, anthropic] }
         label: { type: string }
         key: { type: string, description: "kind/label. The gateway name for usage and the value of a chain entry's account in responses." }
         setup: { type: string, description: "The step that finishes sign-in for this account. Never a secret." }
