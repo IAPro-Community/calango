@@ -34,7 +34,7 @@ func TestSkillsProposalLifecycle(t *testing.T) {
 	expectStatus(t, call(t, h, http.MethodPost, "/v1/skills", testToken, secret), http.StatusBadRequest)
 
 	// Edit bumps the version, approve activates, deactivate moves to inactive.
-	edit := call(t, h, http.MethodPatch, "/v1/skills/"+created.ID, testToken, `{"body_md":"Rode os testes unitários antes de revisar o diff."}`)
+	edit := call(t, h, http.MethodPatch, "/v1/skills/"+created.ID, testToken, `{"version":1,"body_md":"Rode os testes unitários antes de revisar o diff."}`)
 	expectStatus(t, edit, http.StatusOK)
 	if err := json.Unmarshal(edit.Body.Bytes(), &got); err != nil || got.Version != 2 || got.Status != "proposed" {
 		t.Fatalf("after edit: %v %+v", err, got)
@@ -45,13 +45,39 @@ func TestSkillsProposalLifecycle(t *testing.T) {
 	} {
 		expectStatus(t, call(t, h, http.MethodPatch, "/v1/skills/"+created.ID, testToken, body), want)
 	}
+	// Duas telas leram v1. Depois da edição, nenhuma escrita inválida ou
+	// baseada na tela antiga pode alterar o documento persistido.
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"body_md":"Outro texto de teste."}`, 400},
+		{`{"action":"reject"}`, 400},
+		{`{"name":"X","version":0}`, 400},
+		{`{"name":"X","version":-1}`, 400},
+		{`{"name":"X","version":null}`, 400},
+		{`{"name":"X","version":1.5}`, 400},
+		{`{"name":"X","version":"2"}`, 400},
+		{`{"body_md":"Outro texto de teste.","version":1}`, 409},
+		{`{"action":"reject","version":1}`, 409},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			path := "/v1/skills/" + created.ID
+			expectStatus(t, call(t, h, http.MethodPatch, path, testToken, tc.body), tc.want)
+			read := call(t, h, http.MethodGet, path, testToken, "")
+			expectStatus(t, read, http.StatusOK)
+			if read.Body.String() != edit.Body.String() {
+				t.Fatal("rejected patch changed persisted skill")
+			}
+		})
+	}
 	approve := call(t, h, http.MethodPatch, "/v1/skills/"+created.ID, testToken, `{"action":"approve","version":2}`)
 	expectStatus(t, approve, http.StatusOK)
 	if err := json.Unmarshal(approve.Body.Bytes(), &got); err != nil || got.Status != "active" || got.ApprovedAt == nil {
 		t.Fatalf("after approve: %v %+v", err, got)
 	}
-	expectStatus(t, call(t, h, http.MethodPatch, "/v1/skills/"+created.ID, testToken, `{"action":"deactivate"}`), http.StatusOK)
-	expectStatus(t, call(t, h, http.MethodPatch, "/v1/skills/"+created.ID, testToken, `{"action":"deactivate"}`), http.StatusConflict)
+	expectStatus(t, call(t, h, http.MethodPatch, "/v1/skills/"+created.ID, testToken, `{"version":3,"action":"deactivate"}`), http.StatusOK)
+	expectStatus(t, call(t, h, http.MethodPatch, "/v1/skills/"+created.ID, testToken, `{"version":4,"action":"deactivate"}`), http.StatusConflict)
 
 	// Filter by status; then delete removes it from reads.
 	active := call(t, h, http.MethodGet, "/v1/skills?status=active", testToken, "")

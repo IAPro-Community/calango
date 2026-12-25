@@ -132,7 +132,7 @@ func TestProposalExpiresWithoutApproval(t *testing.T) {
 		// Approving an expired proposal is a conflict; the skill must not become active.
 		t.Fatalf("approving expired skill unexpectedly succeeded")
 	}
-	if _, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{BodyMD: new("novo texto")}); !errors.Is(err, core.ErrConflict) {
+	if _, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Version: f.version(sk.ID), BodyMD: new("novo texto")}); !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("editing expired skill: err=%v, want conflict", err)
 	}
 }
@@ -168,7 +168,7 @@ func TestReviewApprovesRejectsEditsDeactivatesAndDeletes(t *testing.T) {
 	sk := f.propose("owner", "Revisar PR", "Rode os testes antes de revisar o diff.")
 
 	// Editing a proposal bumps the version and keeps it proposed.
-	edited, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{
+	edited, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Version: f.version(sk.ID),
 		BodyMD: new("Rode os testes unitários antes de revisar o diff."),
 	})
 	if err != nil {
@@ -179,7 +179,7 @@ func TestReviewApprovesRejectsEditsDeactivatesAndDeletes(t *testing.T) {
 	}
 	// Editing into a duplicate is refused.
 	other := f.propose("owner", "Outra skill", "Faça outra coisa completamente diferente.")
-	if _, err := f.svc.Review(ctx, "owner", other.ID, skills.ReviewInput{Name: new(edited.Name), BodyMD: new(edited.BodyMD)}); !errors.Is(err, core.ErrConflict) {
+	if _, err := f.svc.Review(ctx, "owner", other.ID, skills.ReviewInput{Version: f.version(other.ID), Name: new(edited.Name), BodyMD: new(edited.BodyMD)}); !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("edit into duplicate: err=%v, want conflict", err)
 	}
 
@@ -191,25 +191,25 @@ func TestReviewApprovesRejectsEditsDeactivatesAndDeletes(t *testing.T) {
 		t.Fatalf("after approve: status=%s approved=%v expires=%v", active.Status, active.ApprovedAt, active.ExpiresAt)
 	}
 
-	inactive, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Action: "deactivate"})
+	inactive, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Version: f.version(sk.ID), Action: "deactivate"})
 	if err != nil {
 		t.Fatalf("deactivate: %v", err)
 	}
 	if inactive.Status != core.SkillInactive {
 		t.Fatalf("after deactivate: status=%s", inactive.Status)
 	}
-	if _, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Action: "deactivate"}); !errors.Is(err, core.ErrConflict) {
+	if _, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Version: f.version(sk.ID), Action: "deactivate"}); !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("deactivate twice: err=%v, want conflict", err)
 	}
 
-	rejected, err := f.svc.Review(ctx, "owner", other.ID, skills.ReviewInput{Action: "reject"})
+	rejected, err := f.svc.Review(ctx, "owner", other.ID, skills.ReviewInput{Version: f.version(other.ID), Action: "reject"})
 	if err != nil {
 		t.Fatalf("reject: %v", err)
 	}
 	if rejected.Status != core.SkillRejected {
 		t.Fatalf("after reject: status=%s", rejected.Status)
 	}
-	if _, err := f.svc.Review(ctx, "owner", other.ID, skills.ReviewInput{Name: new("Novo nome")}); !errors.Is(err, core.ErrConflict) {
+	if _, err := f.svc.Review(ctx, "owner", other.ID, skills.ReviewInput{Version: f.version(other.ID), Name: new("Novo nome")}); !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("edit rejected: err=%v, want conflict", err)
 	}
 
@@ -268,6 +268,7 @@ func TestEditingAnActiveSkillRequiresANewApproval(t *testing.T) {
 			if _, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Action: "approve", Version: f.version(sk.ID)}); err != nil {
 				t.Fatalf("approve: %v", err)
 			}
+			edit.Version = f.version(sk.ID)
 			if _, err := f.svc.Review(ctx, "owner", sk.ID, edit); err != nil {
 				t.Fatalf("edit: %v", err)
 			}
@@ -293,7 +294,7 @@ func TestResendingTheSameTextKeepsTheApproval(t *testing.T) {
 	if _, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Action: "approve", Version: f.version(sk.ID)}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{BodyMD: new("  Rode os testes antes de revisar o diff.\n")})
+	got, err := f.svc.Review(ctx, "owner", sk.ID, skills.ReviewInput{Version: f.version(sk.ID), BodyMD: new("  Rode os testes antes de revisar o diff.\n")})
 	if err != nil || got.Status != core.SkillActive || got.ApprovedAt == nil || got.Version != 2 {
 		t.Fatalf("same text: status=%s approved=%v version=%d err=%v", got.Status, got.ApprovedAt, got.Version, err)
 	}
@@ -308,7 +309,7 @@ func TestOverdueProposalCannotBeReviewedBeforeTheSweep(t *testing.T) {
 	f.clk.advance(skills.DefaultProposalTTL)
 	for name, in := range map[string]skills.ReviewInput{
 		"approve": {Action: "approve", Version: 1},
-		"edit":    {BodyMD: new("Outro texto válido para a skill.")},
+		"edit":    {Version: sk.Version, BodyMD: new("Outro texto válido para a skill.")},
 	} {
 		if _, err := f.svc.Review(ctx, "owner", sk.ID, in); !errors.Is(err, core.ErrConflict) {
 			t.Fatalf("%s overdue proposal: err=%v, want conflict", name, err)
@@ -331,6 +332,7 @@ func TestApprovalIsBoundToTheVersionThatWasRead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			seen := f.propose("owner", "Revisar PR", "Rode os testes antes de revisar o diff.")
+			edit.Version = seen.Version
 			edited, err := f.svc.Review(ctx, "owner", seen.ID, edit)
 			if err != nil || edited.Version <= seen.Version {
 				t.Fatalf("edit: version=%d err=%v", edited.Version, err)
@@ -377,7 +379,7 @@ func TestConcurrentReviewsDoNotOverwriteEachOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo.between = func() {
-		if _, err := f.svc.Review(ctx, "owner", seen.ID, skills.ReviewInput{Action: "reject"}); err != nil {
+		if _, err := f.svc.Review(ctx, "owner", seen.ID, skills.ReviewInput{Version: f.version(seen.ID), Action: "reject"}); err != nil {
 			t.Fatal(err)
 		}
 	}
