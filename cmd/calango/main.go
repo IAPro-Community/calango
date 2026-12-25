@@ -370,6 +370,7 @@ func main() {
 
 	adeSvc, err := ade.NewService(ade.Config{
 		Repo: database, Now: time.Now, NewID: core.NewID,
+		Root:         cfg.ProjectsRoot,
 		WorktreesDir: filepath.Join(cfg.DataDir, "worktrees"),
 		Audit: func(ctx context.Context, ownerID, action, target string, facts map[string]any) {
 			id, err := core.NewID(time.Now())

@@ -523,3 +523,20 @@ func TestWriteFileRefusesAFileThatGrewPastTheLimit(t *testing.T) {
 		t.Fatalf("read over the limit: %v", err)
 	}
 }
+
+// The limit comes before any access to the disk: a path outside the root gets the same
+// answer whether it exists or not, and without a root nothing is authorized.
+func TestAuthorizeDirChecksTheRootBeforeTheDisk(t *testing.T) {
+	base := t.TempDir()
+	svc, _ := newService(t, base)
+	outside := t.TempDir()
+	for _, path := range []string{outside, filepath.Join(outside, "nao-existe"), filepath.Join(base, "..", "nao-existe")} {
+		if _, err := svc.authorizeDir(path); err == nil || !strings.Contains(err.Error(), "outside") {
+			t.Errorf("authorizeDir(%q) = %v, want outside the root", path, err)
+		}
+	}
+	open, _ := newService(t, "")
+	if _, err := open.authorizeDir(outside); !errors.Is(err, core.ErrInvalidInput) {
+		t.Errorf("without a root: %v", err)
+	}
+}
