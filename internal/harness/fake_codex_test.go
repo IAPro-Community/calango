@@ -91,6 +91,11 @@ func fakeCodexMain(args []string) int {
 		if has("FAKE_HANG") {
 			time.Sleep(30 * time.Second)
 		}
+		if has("FAKE_AUTH_FAIL") {
+			fmt.Println(`{"type":"thread.started","thread_id":"synthetic"}`)
+			fmt.Println(`{"type":"turn.failed","error":{"message":"authentication required fixture-auth-secret"}}`)
+			return 4
+		}
 		if has("FAKE_EXEC_FAIL") {
 			fmt.Fprintln(os.Stderr, "boom with secret-prompt")
 			return 3
@@ -112,6 +117,10 @@ func fakeCodexMain(args []string) int {
 			fmt.Println(`{"type":"turn.completed"}`)
 		} else {
 			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":7,"output_tokens":3}}`)
+		}
+		if has("FAKE_AUTH_EXIT_FAIL") {
+			fmt.Fprintln(os.Stderr, "authentication required fixture-auth-secret")
+			return 4
 		}
 		return 0
 	case "app-server":

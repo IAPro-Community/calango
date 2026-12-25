@@ -1024,7 +1024,7 @@ func attemptErrorCode(err error) string {
 		return ""
 	case errors.Is(err, gateway.ErrLedger):
 		return core.ErrCodeStoreError
-	case errors.Is(err, harness.ErrSignedOut):
+	case errors.Is(err, harness.ErrSignedOut), errors.Is(err, harness.ErrAuthAfterDispatch):
 		return core.ErrCodeHarnessSignedOut
 	case errors.Is(err, harness.ErrModelNotSupported):
 		return core.ErrCodeModelNotSupported
