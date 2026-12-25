@@ -195,7 +195,12 @@ func callTool(t *testing.T, sess *mcp.ClientSession, name string, args map[strin
 
 func connectControl(t *testing.T, f *fakeDaemon, allowSend, allowControl bool) *mcp.ClientSession {
 	t.Helper()
-	srv := newControlServer(newTestClient(t, f), allowSend, allowControl)
+	return connectControlClient(t, newTestClient(t, f), allowSend, allowControl)
+}
+
+func connectControlClient(t *testing.T, api *apiClient, allowSend, allowControl bool) *mcp.ClientSession {
+	t.Helper()
+	srv := newControlServer(api, allowSend, allowControl)
 	t1, t2 := mcp.NewInMemoryTransports()
 	ctx := context.Background()
 	ss, err := srv.Connect(ctx, t1, nil)
@@ -236,7 +241,7 @@ func TestControlMCPReadOnlyByDefaultAndWaitReportsNeedsUser(t *testing.T) {
 		t.Fatalf("list_agents: isError=%v text=%s", isErr, text)
 	}
 	// Dispatch is opt-in: disabled by default.
-	text, isErr = callTool(t, sess, "send_message", map[string]any{"agent_id": "a1", "text": "oi", "idempotency_key": "k"})
+	text, isErr = callTool(t, sess, "send_message", map[string]any{"conversation_id": "c1", "text": "oi", "idempotency_key": "k"})
 	if !isErr || !strings.Contains(text, "CALANGO_MCP_ALLOW_SEND") {
 		t.Fatalf("send_message should be disabled: isError=%v text=%s", isErr, text)
 	}
@@ -258,25 +263,83 @@ func TestControlMCPReadOnlyByDefaultAndWaitReportsNeedsUser(t *testing.T) {
 func TestControlMCPOptInSendAndStop(t *testing.T) {
 	f := &fakeDaemon{runStatuses: []string{"done"}}
 	sess := connectControl(t, f, true, true)
-	text, isErr := callTool(t, sess, "send_message", map[string]any{"agent_id": "a1", "text": "oi", "idempotency_key": "k-mcp"})
+	text, isErr := callTool(t, sess, "send_message", map[string]any{"conversation_id": "c1", "text": "oi", "idempotency_key": "k-mcp"})
 	if isErr || !strings.Contains(text, `"run":{"id":"r1"`) {
 		t.Fatalf("send_message: isError=%v text=%s", isErr, text)
 	}
 	if f.lastKey != "k-mcp" {
 		t.Fatalf("idempotency key = %q", f.lastKey)
 	}
-	// Repeating the key reuses the conversation it opened instead of leaving an empty one.
-	if text, isErr = callTool(t, sess, "send_message", map[string]any{"agent_id": "a1", "text": "oi", "idempotency_key": "k-mcp"}); isErr || f.conversations != 1 {
-		t.Fatalf("repeated key: isError=%v text=%s conversations=%d", isErr, text, f.conversations)
-	}
 	// Missing idempotency key is refused before reaching the daemon.
-	text, isErr = callTool(t, sess, "send_message", map[string]any{"agent_id": "a1", "text": "oi"})
-	if !isErr || !strings.Contains(text, "idempotency_key") || f.messages != 2 {
+	text, isErr = callTool(t, sess, "send_message", map[string]any{"conversation_id": "c1", "text": "oi"})
+	if !isErr || !strings.Contains(text, "idempotency_key") || f.messages != 1 {
 		t.Fatalf("missing key: isError=%v text=%s messages=%d", isErr, text, f.messages)
 	}
 	text, isErr = callTool(t, sess, "stop_run", map[string]any{"run_id": "r1"})
 	if isErr || !f.stopped {
 		t.Fatalf("stop_run: isError=%v text=%s stopped=%v", isErr, text, f.stopped)
+	}
+}
+
+// The daemon fixture models its idempotency ledger, not provider execution.
+func TestControlMCPSendRequiresStableConversationAndReplaysAfterLostResponse(t *testing.T) {
+	var mu sync.Mutex
+	requests := 0
+	effects := map[string]string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		requests++
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/conversations/c1/messages" || r.Header.Get("Idempotency-Key") != "k1" {
+			http.Error(w, "unexpected route or key", http.StatusBadRequest)
+			return
+		}
+		var msg struct{ Body string }
+		if err := json.NewDecoder(r.Body).Decode(&msg); err != nil || msg.Body != "oi" {
+			http.Error(w, "unexpected message", http.StatusBadRequest)
+			return
+		}
+		key := r.URL.Path + ":" + r.Header.Get("Idempotency-Key")
+		if _, ok := effects[key]; !ok {
+			effects[key] = `{"message":{"id":"m1"},"run":{"id":"r1"}}`
+			panic(http.ErrAbortHandler) // Commit the effect but drop the HTTP response.
+		}
+		_, _ = w.Write([]byte(effects[key]))
+	}))
+	t.Cleanup(server.Close)
+	fresh := func() *mcp.ClientSession {
+		return connectControlClient(t, &apiClient{base: server.URL, token: "fixture", http: server.Client()}, true, false)
+	}
+	first := fresh()
+	for _, conv := range []string{"", "   "} {
+		args := map[string]any{"text": "oi", "agent_id": "a1", "idempotency_key": "k1"}
+		if conv != "" {
+			args["conversation_id"] = conv
+		}
+		if got, failed := callTool(t, first, "send_message", args); !failed || !strings.Contains(got, "conversation_id") {
+			t.Fatalf("missing conversation: %v %s", failed, got)
+		}
+	}
+	mu.Lock()
+	n := requests
+	mu.Unlock()
+	if n != 0 {
+		t.Fatalf("invalid input made %d daemon calls", n)
+	}
+	args := map[string]any{"text": "oi", "conversation_id": "c1", "idempotency_key": "k1"}
+	if got, failed := callTool(t, first, "send_message", args); !failed {
+		t.Fatalf("lost response returned success: %s", got)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, failed := callTool(t, fresh(), "send_message", args); failed || got != `{"message":{"id":"m1"},"run":{"id":"r1"}}` {
+		t.Fatalf("replay: %v %s", failed, got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if requests != 2 || len(effects) != 1 {
+		t.Fatalf("requests=%d effects=%d", requests, len(effects))
 	}
 }
 
