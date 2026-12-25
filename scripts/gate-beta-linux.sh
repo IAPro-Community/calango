@@ -50,12 +50,21 @@ ask() { # item, instrução
 }
 wait_for() { read -r -p "$1 Pressione Enter ao terminar. " _ || true; }
 installed() { dpkg-query -W -f='${Status} ${Version}' calango-desktop 2>/dev/null; }
-# Builds diferentes têm a mesma versão; o que identifica o pacote instalado é a lista de md5.
+installed_manifest() { dpkg-query --control-show calango-desktop md5sums 2>/dev/null; }
+
+# A mesma versão pode ter builds diferentes. O estado, a versão e o registro
+# de md5sums precisam coincidir; isso não comprova os arquivos no disco.
 same_build() {
-  local want
-  want="$(dpkg-deb -I "$deb" md5sums 2>/dev/null)" && [ -n "$want" ] &&
-    [[ "$(installed)" = "install ok installed "* ]] &&
-    [ "$(dpkg-query --control-show calango-desktop md5sums 2>/dev/null)" = "$want" ]
+  local status manifest
+  status="$(installed)" && [ "$status" = "install ok installed $version" ] &&
+    manifest="$(installed_manifest)" && [ "$manifest" = "$candidate_manifest" ]
+}
+
+# dpkg --verify só verifica arquivos com checksums registrados. Qualquer
+# saída (inclusive stderr) ou erro torna essa conferência não demonstrada.
+verify_recorded_files() {
+  local output="$work/dpkg-verify.txt"
+  dpkg --verify calango-desktop >"$output" 2>&1 && [ ! -s "$output" ]
 }
 
 stop() { # motivo
@@ -186,8 +195,12 @@ exact_contents || stop "o artefato não tem exatamente um .deb, um AppImage, ORI
 
 deb="$(find "$dir" -name 'Calango-*-linux-amd64.deb')"
 version="$(dpkg-deb -f "$deb" Version 2>/dev/null)" || stop "o .deb não pôde ser lido"
+[ -n "$version" ] || stop "o .deb não contém uma versão"
+candidate_manifest="$(dpkg-deb -I "$deb" md5sums 2>/dev/null)" || stop "o .deb não contém md5sums"
+[ -n "$candidate_manifest" ] || stop "o .deb contém md5sums vazio"
+before_status="$(installed)" || before_status=""
 line "- Pacote: $(basename "$deb"), versão $version"
-line "- Versão instalada antes: $(installed || echo nenhuma)"
+line "- Estado dpkg antes: ${before_status:-indisponível}"
 line "- Origem: commit $commit, execução $run, $digest"
 line ""
 line "| Item | Estado | Como |"
@@ -196,16 +209,46 @@ result "Conteúdo e checksums do artefato" PASSOU "conferido pelo script"
 result "Origem do artefato" "${origin%%|*}" "${origin#*|}"
 case "$os" in Pop!_OS*) result "Pop!_OS real" PASSOU "$os" ;; *) result "Pop!_OS real" PENDENTE "sistema atual: $os" ;; esac
 
-existed=no
-[ -f "$data" ] && [ -n "$(installed)" ] && ! same_build && existed=yes
+previous_build=no
+previous_reason="não havia outra build instalada e conferida com dados"
+if [ ! -f "$data" ]; then
+  previous_reason="não havia base de dados antes"
+elif ! [[ "$before_status" =~ ^install\ ok\ installed\ [^[:space:]]+$ ]]; then
+  previous_reason="o estado dpkg anterior não era install ok installed"
+elif ! before_manifest="$(installed_manifest)" || [ -z "$before_manifest" ]; then
+  previous_reason="o manifesto da versão anterior não pôde ser conferido"
+elif [ "$before_manifest" = "$candidate_manifest" ]; then
+  previous_reason="o manifesto anterior é igual ao do candidato; outra build não demonstrada"
+elif ! verify_recorded_files; then
+  previous_reason="a verificação local dos arquivos da build anterior falhou"
+else
+  previous_build=yes
+fi
+
 printf '\nInstale ou atualize em outro terminal:\n  sudo apt install "%s"\n' "$deb"
 wait_for ""
-auto "Pacote do artefato instalado" same_build
-auto "Entrada de menu instalada" test -f /usr/share/applications/calango-desktop.desktop
-if [ "$existed" = yes ]; then
-  ask "Atualizar por cima sem perder dados" "Abra o app: agentes, conversas e rotinas de antes continuam lá?"
+candidate_verified=no
+if same_build; then
+  result "Estado, versão e manifesto do pacote instalado" PASSOU "registro dpkg coincide com o candidato"
+  if verify_recorded_files; then
+    result "Arquivos com MD5 registrado (dpkg --verify)" PASSOU "sem diagnóstico; somente arquivos cobertos pelo dpkg"
+    candidate_verified=yes
+  else
+    result "Arquivos com MD5 registrado (dpkg --verify)" FALHOU "verificação falhou ou produziu diagnóstico"
+  fi
 else
-  result "Atualizar por cima sem perder dados" PENDENTE "não havia outra build instalada com dados; rode de novo com um pacote mais novo"
+  result "Estado, versão e manifesto do pacote instalado" FALHOU "estado, versão ou manifesto não coincidem com o candidato"
+  result "Arquivos com MD5 registrado (dpkg --verify)" PENDENTE "registro do candidato não confirmado"
+fi
+auto "Entrada de menu instalada" test -f /usr/share/applications/calango-desktop.desktop
+if [ "$previous_build" != yes ]; then
+  result "Atualizar por cima sem perder dados" PENDENTE "$previous_reason"
+elif [ "$candidate_verified" != yes ]; then
+  result "Atualizar por cima sem perder dados" PENDENTE "pacote candidato não confirmado no disco"
+elif [ ! -f "$data" ]; then
+  result "Atualizar por cima sem perder dados" FALHOU "base de dados anterior não encontrada após a instalação"
+else
+  ask "Atualizar por cima sem perder dados" "Abra o app: agentes, conversas e rotinas de antes continuam lá?"
 fi
 ask "Abrir pelo menu" "Abra Calango Desktop pelo menu de aplicativos."
 auto "Daemon responde em 127.0.0.1:7317" curl -fsS --max-time 5 http://127.0.0.1:7317/healthz
