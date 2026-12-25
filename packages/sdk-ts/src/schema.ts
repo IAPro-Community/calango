@@ -313,8 +313,31 @@ export interface paths {
         /** List agents */
         get: operations["listAgents"];
         put?: never;
-        /** Create agent */
+        /**
+         * Create agent
+         * @description Creates an agent. An optional Idempotency-Key header (max 200 chars) makes creation idempotent per owner: repeating the key returns 200 with the existing agent instead of creating another.
+         */
         post: operations["createAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft an agent from a description
+         * @description Turns a natural-language description into an editable structured draft (name, role, instructions, budget, suggested model, approval). Persists nothing and never derives tools, connectors or grants from the text; missing fields are listed in needs and complete is false.
+         */
+        post: operations["draftAgent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1866,6 +1889,21 @@ export interface components {
             /** @description Version the person reviewed. Required to approve; an older version answers 409. */
             version?: number;
         };
+        AgentDraft: {
+            name: string;
+            role: string;
+            instructions: string;
+            token_limit_month: number;
+            /** @enum {string} */
+            approval_level: "always" | "sensitive";
+            /** @enum {string} */
+            run_on: "pc" | "vps" | "auto";
+            suggested_model?: string;
+            available_kinds?: string[];
+            needs?: string[];
+            notes?: string[];
+            complete: boolean;
+        };
         TemplateManifest: {
             schema_version: number;
             id?: string;
@@ -2518,7 +2556,9 @@ export interface operations {
     createAgent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2528,6 +2568,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Existing agent for the same Idempotency-Key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agent"];
+                };
+            };
             /** @description Created */
             201: {
                 headers: {
@@ -2535,6 +2584,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Agent"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    draftAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    description: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Draft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDraft"];
                 };
             };
             400: components["responses"]["Error"];

@@ -215,13 +215,32 @@ final class CalangoClient {
   }
 
   /// Create agent
-  Future<Agent> createAgent(AgentInput body) async {
+  ///
+  /// Creates an agent. An optional Idempotency-Key header (max 200 chars) makes creation idempotent per owner: repeating the key returns 200 with the existing agent instead of creating another.
+  Future<Agent> createAgent(AgentInput body, {String? idempotencyKey}) async {
     final response = await _transport.sendJson(
       'POST',
       '/v1/agents',
+      headers: <String, String>{
+        'Idempotency-Key': ?idempotencyKey,
+      },
       body: body.toJson(),
     );
     return Agent.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Draft an agent from a description
+  ///
+  /// Turns a natural-language description into an editable structured draft (name, role, instructions, budget, suggested model, approval). Persists nothing and never derives tools, connectors or grants from the text; missing fields are listed in needs and complete is false.
+  Future<AgentDraft> draftAgent({required String description}) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/agents/draft',
+      body: <String, Object?>{
+        'description': description,
+      },
+    );
+    return AgentDraft.fromJson(response as Map<String, Object?>);
   }
 
   /// Agent details
