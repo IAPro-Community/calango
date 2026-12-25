@@ -92,6 +92,7 @@ jobs:
       - run: npm ci
       - name: Build the Web client for the embedded assets
         run: npm run web:build
+      - run: npm run web:legal:check
       - run: go vet ./...
       - run: go run honnef.co/go/tools/cmd/staticcheck@2025.1.1 ./...
       - name: Regressão repetida de steer e fila por agente
