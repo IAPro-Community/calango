@@ -3,7 +3,9 @@ package agents_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -333,5 +335,74 @@ func TestCreateReturnsStoredChainStepFromAccount(t *testing.T) {
 	}
 	if replaced.Providers[0].Key() != "codex/default" || replaced.Providers[0].Model != "m-2" {
 		t.Fatalf("replace did not reread the stored account: %+v", replaced.Agent)
+	}
+}
+
+// racingRepo holds the first lookups by creation key until every caller has missed, so
+// all of them reach the insert with the same key.
+type racingRepo struct {
+	*store.Store
+	mu      sync.Mutex
+	waiting int
+	missed  chan struct{}
+}
+
+func (r *racingRepo) GetAgentByCreationKey(ctx context.Context, ownerID, key string) (core.Agent, error) {
+	a, err := r.Store.GetAgentByCreationKey(ctx, ownerID, key)
+	r.mu.Lock()
+	hold := r.waiting > 0
+	if hold {
+		if r.waiting--; r.waiting == 0 {
+			close(r.missed)
+		}
+	}
+	r.mu.Unlock()
+	if hold {
+		<-r.missed
+	}
+	return a, err
+}
+
+func TestConcurrentCreationWithOneKeyReturnsTheSameAgent(t *testing.T) {
+	const callers = 4
+	ctx := context.Background()
+	// A file database: concurrent writers wait for each other as they do in the daemon.
+	database, err := store.Open(ctx, filepath.Join(t.TempDir(), "calango.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	seedAccounts(t, database, "owner")
+	repo := &racingRepo{Store: database, waiting: callers, missed: make(chan struct{})}
+	svc, err := agents.NewService(repo, func() time.Time { return fixedNow }, core.NewID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type outcome struct {
+		id      string
+		created bool
+		err     error
+	}
+	results := make(chan outcome, callers)
+	for range callers {
+		go func() {
+			v, created, err := svc.CreateIdempotent(ctx, "owner", validInput(), "same-key")
+			results <- outcome{v.ID, created, err}
+		}()
+	}
+	ids, created := map[string]bool{}, 0
+	for range callers {
+		r := <-results
+		if r.err != nil {
+			t.Fatalf("concurrent create: %v", r.err)
+		}
+		ids[r.id] = true
+		if r.created {
+			created++
+		}
+	}
+	list, err := database.ListAgents(ctx, "owner")
+	if err != nil || len(list) != 1 || len(ids) != 1 || created != 1 {
+		t.Fatalf("agents=%d ids=%d created=%d err=%v, want one of each", len(list), len(ids), created, err)
 	}
 }

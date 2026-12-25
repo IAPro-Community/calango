@@ -1059,7 +1059,7 @@ export interface paths {
         head?: never;
         /**
          * Edit or review a skill
-         * @description Edits bump the version and re-run the safety checks. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills cannot be approved.
+         * @description Edits bump the version and re-run the safety checks. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
          */
         patch: operations["reviewSkill"];
         trace?: never;
@@ -1093,7 +1093,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview a template import without writing */
+        /**
+         * Preview a template import without writing
+         * @description Reports what would be created or skipped. The detail of an agent names the provider account chosen when the owner has more than one of that kind, and any approval level that is not imported.
+         */
         post: operations["previewTemplate"];
         delete?: never;
         options?: never;
@@ -1112,7 +1115,7 @@ export interface paths {
         put?: never;
         /**
          * Import a template (requires confirm=true)
-         * @description Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true. Identical existing items are skipped; a differently configured agent with the same name conflicts.
+         * @description Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts.
          */
         post: operations["importTemplate"];
         delete?: never;
@@ -1868,6 +1871,8 @@ export interface components {
             agents: components["schemas"]["TemplateAgent"][];
         };
         TemplateSkill: {
+            /** @description Identifies the skill inside the manifest when two share a name. Agents reference a skill by ref or, without one, by name. */
+            ref?: string;
             name: string;
             description?: string;
             body_md: string;
