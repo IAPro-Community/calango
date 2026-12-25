@@ -465,14 +465,7 @@ desligue em Configurações > Maestro ou com PATCH /v1/maestro/settings {\"auto_
 		maestro_note="A imagem não declara a variante (LABEL calango.variant); confira se ela tem Node.js para o Maestro."
 	fi
 
-	# Imagens antigas não têm o subcomando pairing-code e subiriam um segundo daemon: só
-	# mostra a instrução se a imagem declara o comando (LABEL calango.pairing-code).
-	if [ "$(docker image inspect --format '{{index .Config.Labels "calango.pairing-code"}}' "$pinned" 2>/dev/null || true)" = 1 ]; then
-		pairing_note="Primeiro acesso de um dispositivo: gere um código de uso único, válido por 5 minutos (escopos: full, approve_only, read):
-  sudo docker compose -f $DIR/docker-compose.yml exec calango calango pairing-code --scope read"
-	else
-		pairing_note="Primeiro acesso de um dispositivo: esta imagem não tem o comando pairing-code; atualize para uma versão que o inclua."
-	fi
+	pairing_note=$(pairing_note "$pinned" "$DIR")
 
 	cat <<EOF
 
@@ -489,6 +482,21 @@ Faça backup da chave do cofre em local cifrado fora do VPS: $DIR/secrets/vault.
 Atualizar: rode este instalador de novo com --version nova (chave e dados são mantidos).
 Remover: sh install.sh --uninstall (preserva dados; --purge apaga tudo).
 EOF
+}
+
+# pairing_note IMAGEM DIR: como dar o primeiro acesso a um dispositivo. Imagens antigas não têm
+# o subcomando pairing-code e subiriam um segundo daemon: a instrução só sai se a imagem
+# declara o comando (LABEL calango.pairing-code). Sem conseguir ler, não a mostra.
+pairing_note() {
+	label=$(docker image inspect --format '{{index .Config.Labels "calango.pairing-code"}}' "$1" 2>/dev/null) || label=""
+	if [ "$label" = 1 ]; then
+		cat <<EOF
+Primeiro acesso de um dispositivo: gere um código de uso único, válido por 5 minutos (escopos: full, approve_only, read):
+  sudo docker compose -f $2/docker-compose.yml exec calango calango pairing-code --scope read
+EOF
+	else
+		say "Primeiro acesso de um dispositivo: esta imagem não declara o comando pairing-code; atualize para uma versão que o inclua."
+	fi
 }
 
 uninstall() {
