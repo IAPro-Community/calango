@@ -151,3 +151,36 @@ func TestExportCountsALargeHistory(t *testing.T) {
 		t.Fatalf("messages: exported=%d counted=%d want=%d", total, export.Manifest.Counts.Messages, want)
 	}
 }
+
+// Nomes e rótulos também são texto da pessoa: cada coleção sozinha já exige o aviso.
+func TestExportWarnsAboutFreeTextInEveryCollection(t *testing.T) {
+	const pasted = "segredo-colado"
+	for name, repo := range map[string]fakeRepo{
+		"agent":            {agents: []core.Agent{{ID: "1", Name: pasted}}},
+		"memory":           {memories: []core.Memory{{ID: "1", Text: pasted}}},
+		"conversation":     {convers: []core.Conversation{{ID: "1", Title: pasted}}},
+		"provider account": {accounts: []core.ProviderAccount{{ID: "1", Label: pasted}}},
+		"routine":          {routines: []core.Routine{{ID: "1", Name: pasted}}},
+		"task":             {tasks: []core.Task{{ID: "1", Title: pasted}}},
+		"device":           {devices: []core.Device{{ID: "1", Name: pasted}}},
+		"vault item":       {items: []vault.Item{{Name: pasted}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, err := NewService(repo, time.Now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			export, err := svc.Export(context.Background(), "owner-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(export)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(raw), pasted) || !export.Manifest.UnreviewedFreeText {
+				t.Fatalf("text exported without the warning: %s", raw)
+			}
+		})
+	}
+}

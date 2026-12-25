@@ -2,8 +2,8 @@
 // document with the owner's own records and metadata. It never includes bearer tokens, token
 // digests, vault envelopes, encrypted results or connector credentials: only names and
 // identifiers that the owner already sees in the interface. Free text (messages, memories,
-// instructions and prompts) is exported verbatim, so it carries any secret the owner pasted
-// there; the manifest says so. Deletion stays out of scope until
+// instructions, prompts, names and labels) is exported verbatim, so it carries any secret the owner pasted
+// there; the manifest says so. The document is built whole in memory. Deletion stays out of scope until
 // the product owner approves retention for the audit chain and backups (DEV/PRIVACY_ACCEPTANCE.md).
 package privacy
 
@@ -281,9 +281,11 @@ func (s *Service) Export(ctx context.Context, ownerID string) (Export, error) {
 		SchemaVersion: SchemaVersion,
 		OwnerID:       ownerID,
 		GeneratedAt:   s.now().UTC(),
-		// Routine prompts, agent instructions, memories, titles and messages are all free text.
-		UnreviewedFreeText: len(out.Agents)+len(out.Memories)+len(out.Conversations)+len(out.Routines)+len(out.Tasks) > 0,
-		Consistency:        ConsistencyPerCollection,
+		// Every collection has text the owner typed, names and labels included. Messages only
+		// exist inside a conversation.
+		UnreviewedFreeText: len(out.Agents)+len(out.Memories)+len(out.Conversations)+len(out.ProviderAccounts)+
+			len(out.Routines)+len(out.Tasks)+len(out.Devices)+len(out.VaultItems) > 0,
+		Consistency: ConsistencyPerCollection,
 		Counts: Counts{
 			Agents:           len(out.Agents),
 			Memories:         len(out.Memories),
