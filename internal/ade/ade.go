@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -719,7 +720,7 @@ func (s *Service) ReadFile(ctx context.Context, ownerID, id, path string) ([]byt
 	if info.Size() > MaxFileBytes {
 		return nil, fmt.Errorf("%w: file exceeds %d bytes", core.ErrInvalidInput, MaxFileBytes)
 	}
-	data, err := os.ReadFile(full)
+	data, err := readBounded(full)
 	if err != nil {
 		return nil, fmt.Errorf("read file: %w", err)
 	}
@@ -727,6 +728,17 @@ func (s *Service) ReadFile(ctx context.Context, ownerID, id, path string) ([]byt
 		return nil, fmt.Errorf("%w: file exceeds %d bytes", core.ErrInvalidInput, MaxFileBytes)
 	}
 	return data, nil
+}
+
+// readBounded reads at most one byte past MaxFileBytes, enough to tell that the file is
+// over the limit. Another process can grow it at any time, so its size is not trusted.
+func readBounded(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
 }
 
 // WriteFile replaces one worktree file with confirmation of the expected
@@ -754,13 +766,13 @@ func (s *Service) WriteFile(ctx context.Context, ownerID, id, path string, expec
 	if info, statErr := os.Lstat(full); statErr == nil && !info.Mode().IsRegular() {
 		return fmt.Errorf("%w: not a regular file", core.ErrInvalidInput)
 	}
-	current, readErr := os.ReadFile(full)
+	current, readErr := readBounded(full)
 	switch {
 	case readErr == nil:
 		if expectedBase64 == nil {
 			return fmt.Errorf("%w: file already exists; load it before writing", core.ErrConflict)
 		}
-		if *expectedBase64 != base64.StdEncoding.EncodeToString(current) {
+		if len(current) > MaxFileBytes || *expectedBase64 != base64.StdEncoding.EncodeToString(current) {
 			return fmt.Errorf("%w: file changed since it was loaded", core.ErrConflict)
 		}
 	case errors.Is(readErr, fs.ErrNotExist):

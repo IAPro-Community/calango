@@ -2,10 +2,12 @@ package ade
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -488,5 +490,36 @@ func TestFailedWorktreeRecordKeepsWorkFoundInTheCheckout(t *testing.T) {
 				t.Fatalf("recovery not recorded: %v %v", actions, facts)
 			}
 		})
+	}
+}
+
+// Another process can grow the file between the load and the save. The daemon must refuse
+// it without reading it whole into memory and without touching it.
+func TestWriteFileRefusesAFileThatGrewPastTheLimit(t *testing.T) {
+	f := newADEFixture(t)
+	svc, w := f.svc, f.worktree(t, "tarefa")
+	full := filepath.Join(w.Path, "README.md")
+	loaded := base64.StdEncoding.EncodeToString([]byte("hi\n"))
+	const size = 64 << 20
+	if err := os.Truncate(full, size); err != nil {
+		t.Fatal(err)
+	}
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err := svc.WriteFile(context.Background(), "owner", w.ID, "README.md", &loaded, base64.StdEncoding.EncodeToString([]byte("novo\n")))
+	runtime.ReadMemStats(&after)
+
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("write over a grown file: %v", err)
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > size/4 {
+		t.Errorf("write allocated %d bytes to compare a file over the limit", got)
+	}
+	if info, err := os.Stat(full); err != nil || info.Size() != size {
+		t.Fatalf("file was touched: %v %v", info, err)
+	}
+	if _, err := svc.ReadFile(context.Background(), "owner", w.ID, "README.md"); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("read over the limit: %v", err)
 	}
 }
