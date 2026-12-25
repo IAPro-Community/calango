@@ -1171,7 +1171,7 @@ paths:
       operationId: reviewSkill
       tags: [skills]
       summary: Edit or review a skill
-      description: "Edits bump the version and re-run the safety checks. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved."
+      description: "Every change of text or status bumps the version, and edits re-run the safety checks. approve requires the version that was reviewed; a review based on an older version answers 409 and changes nothing. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved."
       requestBody:
         required: true
         content:
@@ -1234,12 +1234,17 @@ paths:
       operationId: importTemplate
       tags: [templates]
       summary: Import a template (requires confirm=true)
-      description: "Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts."
+      description: "Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true and the digest of the preview: if the plan or the chosen provider accounts changed since then, answers 409 and writes nothing. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts."
       parameters:
         - name: confirm
           in: query
           required: true
           description: "Must be true or 1 to write; any other value is refused with 400."
+          schema: { type: string }
+        - name: plan
+          in: query
+          required: true
+          description: "The digest returned by the preview the person confirmed."
           schema: { type: string }
       requestBody:
         required: true
@@ -2019,6 +2024,7 @@ components:
         description: { type: string }
         body_md: { type: string }
         action: { type: string, enum: [approve, reject, deactivate] }
+        version: { type: integer, minimum: 1, description: Version the person reviewed. Required to approve; an older version answers 409. }
     TemplateManifest:
       type: object
       required: [schema_version, agents]
@@ -2087,8 +2093,9 @@ components:
         detail: { type: string }
     TemplatePlan:
       type: object
-      required: [agents, routines, skills]
+      required: [digest, agents, routines, skills]
       properties:
+        digest: { type: string, description: "Identifies the manifest, this plan and the provider accounts it binds. Send it as plan to import." }
         manifest_id: { type: string }
         agents: { type: array, items: { $ref: "#/components/schemas/TemplatePlanItem" } }
         routines: { type: array, items: { $ref: "#/components/schemas/TemplatePlanItem" } }

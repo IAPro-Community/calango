@@ -33,7 +33,20 @@ func TestTemplatesPreviewImportExportAndConfirm(t *testing.T) {
 		t.Fatalf("preview wrote an agent: %s", rec.Body.String())
 	}
 
-	imp := call(t, h, http.MethodPost, "/v1/templates/import?confirm=true", testToken, templateManifest)
+	expectStatus(t, call(t, h, http.MethodPost, "/v1/templates/import?confirm=true", testToken, templateManifest), http.StatusBadRequest)
+	expectStatus(t, call(t, h, http.MethodPost, "/v1/templates/import?confirm=true&plan=outro", testToken, templateManifest), http.StatusConflict)
+	digest := func() string {
+		rec := call(t, h, http.MethodPost, "/v1/templates/preview", testToken, templateManifest)
+		expectStatus(t, rec, http.StatusOK)
+		var plan struct {
+			Digest string `json:"digest"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil || plan.Digest == "" {
+			t.Fatalf("preview digest: %v %s", err, rec.Body.String())
+		}
+		return plan.Digest
+	}
+	imp := call(t, h, http.MethodPost, "/v1/templates/import?confirm=true&plan="+digest(), testToken, templateManifest)
 	expectStatus(t, imp, http.StatusCreated)
 	var res struct {
 		CreatedAgents   int `json:"created_agents"`
@@ -72,7 +85,7 @@ func TestTemplatesPreviewImportExportAndConfirm(t *testing.T) {
 	}
 
 	// Reimport is idempotent.
-	again := call(t, h, http.MethodPost, "/v1/templates/import?confirm=true", testToken, templateManifest)
+	again := call(t, h, http.MethodPost, "/v1/templates/import?confirm=true&plan="+digest(), testToken, templateManifest)
 	expectStatus(t, again, http.StatusOK)
 
 	// Security negatives: traversal/link/script/secret and malformed JSON are refused.
