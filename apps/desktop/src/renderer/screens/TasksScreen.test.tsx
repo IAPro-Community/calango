@@ -177,6 +177,63 @@ describe('TasksScreen', () => {
     expect(screen.queryByText('task.updated')).not.toBeInTheDocument();
   });
 
+  // held devolve um cliente com duas tarefas em que concluir e excluir a primeira só
+  // terminam quando o teste libera a resposta.
+  function held() {
+    let release = () => undefined as void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    let changed = false;
+    const client = fakeClient({
+      listTasks: async () => [aTask(), aTask({ id: 'task-2', title: 'Pagar conta' })] as never,
+      listAgents: async () => [],
+      listTaskRuns: async (id) =>
+        [{ id: `${id}-${changed && id === 'task-1' ? 'depois' : 'antes'}`, status: 'done' }] as never,
+      getTaskHistory: async () => [],
+      replaceTask: async () => {
+        await gate;
+        changed = true;
+        return aTask({ state: 'done', revision: '2' }) as never;
+      },
+      deleteTask: async () => gate,
+    });
+    return { client, release: () => release() };
+  }
+
+  it.each(['taskDone', 'taskDelete'] as const)(
+    'mantém aberta a tarefa escolhida enquanto outra mudança termina (%s)',
+    async (action) => {
+      const user = userEvent.setup();
+      const { client, release } = held();
+      render(<TasksScreen client={client} t={t} />);
+      const row = (await screen.findByText('Revisar contrato')).closest('li') as HTMLElement;
+      await user.click(screen.getByText('Revisar contrato'));
+      await screen.findByText('task-1-antes');
+      await user.click(within(row).getByRole('button', { name: t(action) }));
+      await user.click(screen.getByText('Pagar conta'));
+      await screen.findByText('task-2-antes');
+      release();
+      await waitFor(() => expect(client.listTasks).toHaveBeenCalledTimes(2));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.getByText('task-2-antes')).toBeInTheDocument();
+      expect(screen.queryByText(/^task-1-/)).not.toBeInTheDocument();
+    },
+  );
+
+  it('recarrega a tarefa aberta durante a própria mudança', async () => {
+    const user = userEvent.setup();
+    const { client, release } = held();
+    render(<TasksScreen client={client} t={t} />);
+    const row = (await screen.findByText('Revisar contrato')).closest('li') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: t('taskDone') }));
+    await user.click(screen.getByText('Revisar contrato'));
+    await screen.findByText('task-1-antes');
+    release();
+    expect(await screen.findByText('task-1-depois')).toBeInTheDocument();
+  });
+
   it('mostra o erro no lugar do carregamento quando os detalhes falham', async () => {
     const user = userEvent.setup();
     const client = fakeClient({

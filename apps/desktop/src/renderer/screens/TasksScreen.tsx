@@ -19,6 +19,8 @@ export function TasksScreen({ client, t }: ScreenProps) {
   const [details, setDetails] = useState<Details | null>(null);
   // Each load of the details has a number: a late answer never fills another task.
   const generation = useRef(0);
+  // The task on screen now, not the one of the render that started a request.
+  const selected = useRef<string | null>(null);
 
   const tasks = data?.tasks ?? [];
   const agents = data?.agents ?? [];
@@ -29,7 +31,7 @@ export function TasksScreen({ client, t }: ScreenProps) {
     setActionError(null);
     try {
       const changed = await action();
-      if (details?.task.id === task.id) {
+      if (selected.current === task.id) {
         if (changed) void openDetails(changed);
         else closeDetails();
       }
@@ -41,12 +43,14 @@ export function TasksScreen({ client, t }: ScreenProps) {
 
   function closeDetails() {
     generation.current += 1;
+    selected.current = null;
     setDetails(null);
   }
 
   async function openDetails(task: Task) {
     generation.current += 1;
     const current = generation.current;
+    selected.current = task.id;
     setDetails({ task, runs: null, history: null, error: null });
     try {
       const [runs, history] = await Promise.all([client.listTaskRuns(task.id), client.getTaskHistory(task.id)]);
