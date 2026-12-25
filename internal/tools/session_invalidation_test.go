@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"calango/internal/core"
+	"calango/internal/store"
 )
 
 // The SDK sending middleware holds two failures from session A independently.
@@ -104,9 +105,21 @@ func TestLateMCPErrorDoesNotInvalidateReplacement(t *testing.T) {
 				handler.ServeHTTP(w, r)
 			}))
 			t.Cleanup(remote.Close)
-			c := core.Connector{ID: "fixture", Name: "fixture", Transport: core.TransportHTTP, URL: remote.URL}
-			s := &Service{sessions: map[string]*mcp.ClientSession{c.ID: a}}
+			st, err := store.OpenMemory(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = st.Close() })
+			s, err := NewService(st, time.Now, core.NewID)
+			if err != nil {
+				t.Fatal(err)
+			}
 			t.Cleanup(s.Close)
+			c, err := s.Register(ctx, "fixture-owner", NewConnector{Name: "fixture", Transport: core.TransportHTTP, URL: remote.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.sessions[c.ID] = a
 
 			current := func() *mcp.ClientSession {
 				s.mu.Lock()
