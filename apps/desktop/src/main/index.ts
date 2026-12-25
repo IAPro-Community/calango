@@ -55,6 +55,8 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
+  // Monaco's file editor loads its worker from the bundled assets.
+  "worker-src 'self'",
   `connect-src 'self' http://${addr}`,
   "object-src 'none'",
   "base-uri 'none'",

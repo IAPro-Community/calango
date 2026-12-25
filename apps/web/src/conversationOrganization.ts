@@ -1,5 +1,5 @@
-// Organização pessoal da lista de conversas (#220, recorte 1).
-// Estado local ao navegador: fixar e arquivar não alteram runs, histórico ou o daemon.
+// Organização pessoal da lista de conversas (#220). O estado é do daemon, por owner; aqui
+// ficam a busca, a ordem e a migração do que versões antigas guardavam no navegador.
 
 export type ConversationPrefs = {
   pinned: string[];
@@ -24,6 +24,54 @@ export function parsePrefs(raw: string | null): ConversationPrefs {
     };
   } catch {
     return EMPTY_PREFS;
+  }
+}
+
+// Versões anteriores guardavam fixadas e arquivadas neste navegador. A migração só envia
+// conversas que o daemon listou para a sessão atual, então nada passa de uma conta para
+// outra, e cada conversa migrada sai do navegador para não ser aplicada de novo.
+export async function migrateLocalPrefs(
+  conversations: readonly { id: string; pinned?: boolean; archived?: boolean }[],
+  save: (id: string, patch: { pinned?: true; archived?: true }) => Promise<unknown>,
+): Promise<boolean> {
+  const prefs = parsePrefs(readRaw());
+  let saved = false;
+  for (const { id, pinned, archived } of conversations) {
+    const patch = {
+      ...(prefs.pinned.includes(id) && pinned !== true ? { pinned: true as const } : {}),
+      ...(prefs.archived.includes(id) && archived !== true ? { archived: true as const } : {}),
+    };
+    // A pessoa pode ter mudado esta conversa enquanto as anteriores eram enviadas.
+    const current = parsePrefs(readRaw());
+    if (!current.pinned.includes(id) && !current.archived.includes(id)) continue;
+    if (Object.keys(patch).length > 0) {
+      await save(id, patch);
+      saved = true;
+    }
+    forgetLocalPrefs(id);
+  }
+  return saved;
+}
+
+export function forgetLocalPrefs(id: string): void {
+  const raw = readRaw();
+  if (raw === null) return;
+  const prefs = parsePrefs(raw);
+  const pinned = prefs.pinned.filter((item) => item !== id);
+  const archived = prefs.archived.filter((item) => item !== id);
+  try {
+    if (pinned.length + archived.length === 0) window.localStorage.removeItem(CONVERSATION_PREFS_KEY);
+    else window.localStorage.setItem(CONVERSATION_PREFS_KEY, JSON.stringify({ pinned, archived }));
+  } catch {
+    // Sem armazenamento local não há o que migrar.
+  }
+}
+
+function readRaw(): string | null {
+  try {
+    return window.localStorage.getItem(CONVERSATION_PREFS_KEY);
+  } catch {
+    return null;
   }
 }
 

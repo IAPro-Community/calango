@@ -229,6 +229,23 @@ export function createFakeApi(overrides: Partial<FakeState> = {}): FakeApi {
 
     if (path === '/v1/agents' && method === 'GET') return json(200, state.agents);
     if (path === '/v1/conversations' && method === 'GET') return json(200, state.conversations);
+    const organizeMatch = /^\/v1\/conversations\/([^/]+)$/.exec(path);
+    if (organizeMatch && method === 'PATCH') {
+      const id = organizeMatch[1];
+      const index = state.conversations.findIndex((c) => c.id === id);
+      if (index === -1) return json(404, { error: { code: 'not_found', message: 'conversation not found' } });
+      const patch = (calls.at(-1)?.body ?? {}) as { pinned?: boolean; archived?: boolean; read?: boolean };
+      const current = state.conversations[index];
+      if (!current) return json(404, { error: { code: 'not_found', message: 'conversation not found' } });
+      const updated: Conversation = {
+        ...current,
+        ...(patch.pinned === undefined ? {} : { pinned: patch.pinned }),
+        ...(patch.archived === undefined ? {} : { archived: patch.archived }),
+        ...(patch.read === true ? { unread: 0, last_read_at: '2026-12-21T12:00:00Z' } : {}),
+      };
+      state.conversations = state.conversations.map((c, i) => (i === index ? updated : c));
+      return json(200, updated);
+    }
     if (path === '/v1/conversations' && method === 'POST') {
       const input = body as { agent_id?: string; title?: string } | undefined;
       const created = conversationFixture({

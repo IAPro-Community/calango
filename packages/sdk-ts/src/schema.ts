@@ -313,8 +313,31 @@ export interface paths {
         /** List agents */
         get: operations["listAgents"];
         put?: never;
-        /** Create agent */
+        /**
+         * Create agent
+         * @description Creates an agent. An optional Idempotency-Key header (max 200 chars) makes creation idempotent per owner: repeating the key returns 200 with the existing agent instead of creating another.
+         */
         post: operations["createAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft an agent from a description
+         * @description Turns a natural-language description into an editable structured draft (name, role, instructions, budget, suggested model, approval). Persists nothing and never derives tools, connectors or grants from the text; missing fields are listed in needs and complete is false.
+         */
+        post: operations["draftAgent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -728,7 +751,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List conversations */
+        /**
+         * List conversations with organization state
+         * @description Returns the owner's conversations with pinned/archived flags, the agent partner, unread agent message count and last_read_at. q filters by title or agent name (case-insensitive substring); archived conversations are included.
+         */
         get: operations["listConversations"];
         put?: never;
         /** Create a direct message with an agent */
@@ -737,6 +763,28 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Pin, archive or mark a conversation read
+         * @description Updates the owner's organization state. Nil fields keep their value. Archiving never cancels a run nor deletes history. read=true sets last_read_at to now, clearing the unread counter.
+         */
+        patch: operations["organizeConversation"];
         trace?: never;
     };
     "/v1/conversations/{id}/messages": {
@@ -1011,7 +1059,7 @@ export interface paths {
         head?: never;
         /**
          * Edit or review a skill
-         * @description Every change of text or status bumps the version, and edits re-run the safety checks. approve requires the version that was reviewed; a review based on an older version answers 409 and changes nothing. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
+         * @description Every change of text or status bumps the version, and edits re-run the safety checks. Every PATCH requires the positive integer version originally read by the client. A missing or invalid version answers 400; a different version answers 409 and changes nothing. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
          */
         patch: operations["reviewSkill"];
         trace?: never;
@@ -1212,7 +1260,7 @@ export interface paths {
         };
         /**
          * Export the owner's data
-         * @description Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values). Stored credentials are left out, but messages, memories, instructions and prompts are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved.
+         * @description Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) vault item metadata (without envelopes or values), skills with their text, and authorized projects and worktrees (paths only, never their files). Stored credentials are left out, but messages, memories, instructions, prompts, task descriptions and skills are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved.
          */
         get: operations["exportPrivacy"];
         put?: never;
@@ -1277,6 +1325,180 @@ export interface paths {
         get: operations["getUsage"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List authorized projects */
+        get: operations["listADEProjects"];
+        put?: never;
+        /** Authorize a repository directory as a project */
+        post: operations["createADEProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/projects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Get one project */
+        get: operations["getADEProject"];
+        put?: never;
+        post?: never;
+        /** Remove a project with no active worktrees */
+        delete: operations["deleteADEProject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List worktrees, optionally of one task */
+        get: operations["listADEWorktrees"];
+        put?: never;
+        /** Create an isolated branch and checkout for a task */
+        post: operations["createADEWorktree"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Working tree changes of a worktree */
+        get: operations["diffADEWorktree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge the worktree branch into the project default branch after a clean SDK merge preview
+         * @description Refuses with 409 when the project checkout is not on its default branch (it is never switched), when the worktree has uncommitted changes or is on another branch, and on conflicts. The checkout is removed after the merge and the worktree becomes discarded. If files ignored by Git remain in it, nothing is deleted and the worktree stays active.
+         */
+        post: operations["mergeADEWorktree"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** List files of an active worktree, bounded */
+        get: operations["listADEFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Read one worktree file (base64), bounded to 1 MiB */
+        get: operations["readADEFile"];
+        /** Write one worktree file; expected guards concurrent edits */
+        put: operations["writeADEFile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/file-diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Unified diff of one worktree path versus HEAD */
+        get: operations["diffADEFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ade/worktrees/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard a clean worktree; requires confirm=true, keeps the branch */
+        post: operations["discardADEWorktree"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1623,6 +1845,18 @@ export interface components {
             title: string;
             /** Format: date-time */
             created_at: string;
+            agent_id?: string;
+            agent_name?: string;
+            pinned?: boolean;
+            archived?: boolean;
+            unread?: number;
+            /** Format: date-time */
+            last_read_at?: string;
+        };
+        ConversationOrganization: {
+            pinned?: boolean;
+            archived?: boolean;
+            read?: boolean;
         };
         Message: {
             id: string;
@@ -1826,8 +2060,23 @@ export interface components {
             body_md?: string;
             /** @enum {string} */
             action?: "approve" | "reject" | "deactivate";
-            /** @description Version the person reviewed. Required to approve; an older version answers 409. */
-            version?: number;
+            /** @description Version originally read by the client. Required for edits and status changes. */
+            version: number;
+        };
+        AgentDraft: {
+            name: string;
+            role: string;
+            instructions: string;
+            token_limit_month: number;
+            /** @enum {string} */
+            approval_level: "always" | "sensitive";
+            /** @enum {string} */
+            run_on: "pc" | "vps" | "auto";
+            suggested_model?: string;
+            available_kinds?: string[];
+            needs?: string[];
+            notes?: string[];
+            complete: boolean;
         };
         TemplateManifest: {
             schema_version: number;
@@ -1876,6 +2125,76 @@ export interface components {
             max_retries?: number;
             /** @enum {string} */
             notify_on?: "always" | "news" | "failure";
+        };
+        ADEProject: {
+            id: string;
+            name: string;
+            repo_path: string;
+            default_base: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ADEProjectInput: {
+            name: string;
+            repo_path: string;
+            default_base?: string;
+        };
+        ADEWorktree: {
+            id: string;
+            project_id: string;
+            task_id: string;
+            branch: string;
+            path: string;
+            base_commit: string;
+            /** @enum {string} */
+            state: "active" | "discarded";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ADEWorktreeInput: {
+            project_id: string;
+            task_id?: string;
+            name: string;
+            base?: string;
+        };
+        ADEWorktreeDiscardInput: {
+            confirm: boolean;
+        };
+        ADETreeEntry: {
+            path: string;
+            dir: boolean;
+            /** Format: int64 */
+            size?: number;
+        };
+        ADEFile: {
+            path: string;
+            /** @description base64 */
+            content: string;
+        };
+        ADEFileWrite: {
+            path: string;
+            /** @description base64 of the content the editor loaded, empty when the file was empty. Omit it only to create a file; an existing file then answers 409. */
+            expected?: string;
+            /** @description base64 */
+            content: string;
+        };
+        ADEFileDiff: {
+            path: string;
+            diff: string;
+        };
+        ADEChange: {
+            path: string;
+            index?: string;
+            worktree?: string;
+            original_path?: string;
+        };
+        ADEWorktreeDiff: {
+            worktree_id: string;
+            changes: components["schemas"]["ADEChange"][];
         };
         TemplatePlanItem: {
             name: string;
@@ -2481,7 +2800,9 @@ export interface operations {
     createAgent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2491,6 +2812,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Existing agent for the same Idempotency-Key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agent"];
+                };
+            };
             /** @description Created */
             201: {
                 headers: {
@@ -2498,6 +2828,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Agent"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    draftAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    description: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Draft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDraft"];
                 };
             };
             400: components["responses"]["Error"];
@@ -3110,7 +3467,9 @@ export interface operations {
     };
     listConversations: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3153,6 +3512,34 @@ export interface operations {
                     "application/json": components["schemas"]["Conversation"];
                 };
             };
+        };
+    };
+    organizeConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationOrganization"];
+            };
+        };
+        responses: {
+            /** @description Updated conversation view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     listMessages: {
@@ -4041,6 +4428,9 @@ export interface operations {
                                 tasks: number;
                                 devices: number;
                                 vault_items: number;
+                                skills: number;
+                                projects: number;
+                                worktrees: number;
                             };
                         };
                         agents: Record<string, never>[];
@@ -4051,6 +4441,9 @@ export interface operations {
                         tasks: Record<string, never>[];
                         devices: Record<string, never>[];
                         vault_items: Record<string, never>[];
+                        skills: Record<string, never>[];
+                        projects: Record<string, never>[];
+                        worktrees: Record<string, never>[];
                     };
                 };
             };
@@ -4138,6 +4531,323 @@ export interface operations {
                     "application/json": components["schemas"]["UsageRow"][];
                 };
             };
+        };
+    };
+    listADEProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEProject"][];
+                };
+            };
+        };
+    };
+    createADEProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ADEProjectInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEProject"];
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getADEProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEProject"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteADEProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listADEWorktrees: {
+        parameters: {
+            query?: {
+                task_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEWorktree"][];
+                };
+            };
+        };
+    };
+    createADEWorktree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ADEWorktreeInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEWorktree"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    diffADEWorktree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEWorktreeDiff"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    mergeADEWorktree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Merged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEWorktree"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listADEFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADETreeEntry"][];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    readADEFile: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEFile"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    writeADEFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ADEFileWrite"];
+            };
+        };
+        responses: {
+            /** @description Written */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    diffADEFile: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ADEFileDiff"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    discardADEWorktree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ADEWorktreeDiscardInput"];
+            };
+        };
+        responses: {
+            /** @description Discarded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
 }
