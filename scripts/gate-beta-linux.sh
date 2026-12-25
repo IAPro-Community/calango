@@ -50,14 +50,23 @@ ask() { # item, instrução
 }
 wait_for() { read -r -p "$1 Pressione Enter ao terminar. " _ || true; }
 installed() { dpkg-query -W -f='${Status} ${Version}' calango-desktop 2>/dev/null; }
-installed_manifest() { dpkg-query --control-show calango-desktop md5sums 2>/dev/null; }
+# Compare complete records regardless of their order. Preserve lookup errors,
+# and never treat a missing/empty manifest as evidence.
+canonical_manifest() {
+  local manifest
+  manifest="$("$@")" || return 1
+  [ -n "$manifest" ] || return 1
+  printf '%s\n' "$manifest" | LC_ALL=C sort
+}
+
+installed_manifest() { canonical_manifest dpkg-query --control-show calango-desktop md5sums 2>/dev/null; }
 
 # A mesma versão pode ter builds diferentes. O estado, a versão e o registro
 # de md5sums precisam coincidir; isso não comprova os arquivos no disco.
 same_build() {
   local status manifest
   status="$(installed)" && [ "$status" = "install ok installed $version" ] &&
-    manifest="$(installed_manifest)" && [ "$manifest" = "$candidate_manifest" ]
+    manifest="$(installed_manifest)" && [ -n "$manifest" ] && [ "$manifest" = "$candidate_manifest" ]
 }
 
 # dpkg --verify só verifica arquivos com checksums registrados. Qualquer
@@ -196,8 +205,8 @@ exact_contents || stop "o artefato não tem exatamente um .deb, um AppImage, ORI
 deb="$(find "$dir" -name 'Calango-*-linux-amd64.deb')"
 version="$(dpkg-deb -f "$deb" Version 2>/dev/null)" || stop "o .deb não pôde ser lido"
 [ -n "$version" ] || stop "o .deb não contém uma versão"
-candidate_manifest="$(dpkg-deb -I "$deb" md5sums 2>/dev/null)" || stop "o .deb não contém md5sums"
-[ -n "$candidate_manifest" ] || stop "o .deb contém md5sums vazio"
+candidate_manifest="$(canonical_manifest dpkg-deb -I "$deb" md5sums 2>/dev/null)" ||
+  stop "md5sums do .deb ausente, ilegível ou vazio"
 before_status="$(installed)" || before_status=""
 line "- Pacote: $(basename "$deb"), versão $version"
 line "- Estado dpkg antes: ${before_status:-indisponível}"
