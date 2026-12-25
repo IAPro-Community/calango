@@ -227,6 +227,8 @@ func main() {
 		Secrets:          secrets,
 		CodexBin:         "codex",
 		CodexWorkDir:     workDir,
+		ClaudeBin:        "claude",
+		ClaudeWorkDir:    workDir,
 		AccountsDir:      filepath.Join(cfg.DataDir, "accounts"),
 		CapacityInterval: cfg.CapacityInterval,
 		CapacityOwner:    localOwnerID,
