@@ -121,3 +121,41 @@ func mustID26(t *testing.T, at time.Time) string {
 	}
 	return id
 }
+
+// Duas marcações de leitura gravadas fora de ordem não podem recuar o marcador, senão
+// mensagens já lidas voltam a contar como não lidas.
+func TestReadMarkerNeverMovesBackwards(t *testing.T) {
+	h, database, _ := newTestEnvWithApproval(t, nil)
+	ctx := context.Background()
+	agent := call(t, h, http.MethodPost, "/v1/agents", testToken, `{"name":"Calango","token_limit_month":1000,`+testChain+`}`)
+	expectStatus(t, agent, http.StatusCreated)
+	var a struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(agent.Body.Bytes(), &a)
+	dm := call(t, h, http.MethodPost, "/v1/conversations", testToken, `{"agent_id":"`+a.ID+`"}`)
+	expectStatus(t, dm, http.StatusCreated)
+	var conv struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(dm.Body.Bytes(), &conv)
+
+	older := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	newer := older.Add(time.Minute)
+	pinned := true
+	for _, step := range []struct {
+		pinned *bool
+		read   *time.Time
+	}{{nil, &newer}, {nil, &older}, {&pinned, nil}} {
+		if err := database.UpsertConversationPrefs(ctx, testOwner, conv.ID, step.pinned, nil, step.read, newer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	views, err := database.ListConversationViews(ctx, testOwner, "")
+	if err != nil || len(views) != 1 {
+		t.Fatalf("views = %+v err=%v", views, err)
+	}
+	if got := views[0].LastReadAt; got == nil || !got.Equal(newer) || !views[0].Pinned {
+		t.Fatalf("last_read_at = %v pinned=%v, want %v and pinned", got, views[0].Pinned, newer)
+	}
+}
