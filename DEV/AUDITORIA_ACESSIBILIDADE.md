@@ -42,7 +42,7 @@ O desktop rodou em Linux com Xvfb, daemon real e diretórios temporários (`HOME
 | D11 | Conversas | Sem título de nível 1 e com `aside` dentro de `main` | 1.3.1, boa prática | Média | Corrigido: `h1` visualmente oculto e `div` no lugar do `aside` |
 | D12 | Uso e custos | Opções de agrupamento com identificadores da API em inglês (`agent`, `routine`...) | 3.1.2 | Baixa | Corrigido: textos traduzidos |
 | D13 | Agentes | Lista de contas renderizada vazia (`<ul>` sem itens) | boa prática | Baixa | Corrigido: a lista só aparece com contas |
-| D14 | Várias | Botão de perigo (`clay-deep`) com 2,71:1 contra o card; o texto do botão tem 5,94:1 e identifica o controle | 1.4.11 | Baixa | Pendente, aceito por ora |
+| D14 | Várias | Medição original: botão de perigo (`clay-deep`) com 2,71:1 contra o card | 1.4.11 | Baixa | Não reproduzido em 06/12/2026: o texto sobre o fundo real do botão mediu 5,29:1 no escuro e 5,05:1 no claro (mínimo 4,5:1); a borda sobre o card mediu 3,92:1 no escuro e 5,86:1 no claro (mínimo 3:1). Sem mudança de cor. [Registro da reavaliação](https://github.com/IAPro-Community/calango/issues/48#issuecomment-7460097691). |
 | D15 | Uso e custos | Custos em micros sem unidade e tabela sem legenda | 1.3.1 | Baixa | Corrigido: custos em USD no idioma da interface e `caption` com a tela e o agrupamento |
 
 Verificado sem problema: foco visível (contorno `sand` de 3 px) em todos os controles; ordem de Tab segue a ordem visual; nenhum controle sem nome acessível; os únicos diálogos são o `window.confirm` nativo da exclusão de segredo e os `select` nativos, que fecham com Esc; texto principal, texto secundário, erros e botões passam de 4,5:1.
@@ -70,7 +70,7 @@ O desktop só tem tema escuro. No claro, `moss` (3,81:1) e `tangerine` (2,08:1) 
 
 - Teste com leitor de tela real: NVDA e Narrador no Windows, VoiceOver no macOS e Orca no Linux. A árvore do Chromium mostra nomes, papéis e regiões ao vivo, mas não garante a leitura de cada leitor.
 - Modo de alto contraste do Windows (`forced-colors`) e zoom de 200% no desktop.
-- D13, D14, D15, S3 e S4.
+- D13, D15, S3 e S4. (D14 não reproduzido; ver a tabela.)
 - Mobile, depois da F2-T04.
 
 ## Testes automáticos
