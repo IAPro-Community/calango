@@ -155,45 +155,35 @@ func TestRevocationAndAuditAreAtomic(t *testing.T) {
 	}
 }
 
-// O código que expira enquanto a chamada espera a vez não pode ser aceito.
-func TestCodeExpiringWhileWaitingIsRejected(t *testing.T) {
+// O relógio é lido com a trava na mão, ao emitir e ao resgatar. Lido antes, um código que
+// vence enquanto a chamada espera a vez seria aceito.
+func TestClockIsReadUnderThePairingLock(t *testing.T) {
 	database, err := store.OpenMemory(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	var mu sync.Mutex
 	clock := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
-	reads := make(chan struct{}, 8)
-	svc, err := NewService(database, func() time.Time {
-		mu.Lock()
-		defer mu.Unlock()
-		reads <- struct{}{}
+	var svc *Service
+	reads := 0
+	svc, err = NewService(database, func() time.Time {
+		reads++
+		if svc.pairMu.TryLock() {
+			svc.pairMu.Unlock()
+			t.Error("the clock was read without the pairing lock")
+		}
 		return clock
 	}, core.NewID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	code := issueCode(t, svc, core.ScopeRead)
-	<-reads
-
-	svc.pairMu.Lock() // outra tentativa está na frente
-	result := make(chan error, 1)
-	go func() {
-		_, err := svc.Pair(context.Background(), code, "Phone", "ios")
-		result <- err
-	}()
-	select {
-	case <-reads:
-		t.Error("the clock was read before the wait")
-	case <-time.After(200 * time.Millisecond):
-	}
-	mu.Lock()
 	clock = clock.Add(core.PairingCodeTTL)
-	mu.Unlock()
-	svc.pairMu.Unlock()
-	if err := <-result; !errors.Is(err, core.ErrUnauthorized) {
-		t.Fatalf("code expired while waiting: err = %v, want ErrUnauthorized", err)
+	if _, err := svc.Pair(context.Background(), code, "Phone", "ios"); !errors.Is(err, core.ErrUnauthorized) {
+		t.Fatalf("expired code: err = %v, want ErrUnauthorized", err)
+	}
+	if reads != 2 {
+		t.Fatalf("clock reads = %d, want 2", reads)
 	}
 }
 
