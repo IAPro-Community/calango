@@ -22,6 +22,23 @@ type fakeRepo struct {
 	tasks    []core.Task
 	devices  []core.Device
 	items    []vault.Item
+	views    []core.ConversationView
+	skills   []core.Skill
+	projects []core.ADEProject
+	trees    []core.ADEWorktree
+}
+
+func (f fakeRepo) ListConversationViews(context.Context, string, string) ([]core.ConversationView, error) {
+	return f.views, nil
+}
+func (f fakeRepo) ListSkills(context.Context, string, core.SkillStatus, core.SkillScope) ([]core.Skill, error) {
+	return f.skills, nil
+}
+func (f fakeRepo) ListADEProjects(context.Context, string) ([]core.ADEProject, error) {
+	return f.projects, nil
+}
+func (f fakeRepo) ListADEWorktrees(context.Context, string, string) ([]core.ADEWorktree, error) {
+	return f.trees, nil
 }
 
 func (f fakeRepo) ListAgents(context.Context, string) ([]core.Agent, error) { return f.agents, nil }
@@ -179,5 +196,36 @@ func TestExportWarnsForMetadataOnly(t *testing.T) {
 				t.Fatal("metadata-only export must preserve the text and warn before sharing")
 			}
 		})
+	}
+}
+
+// O que a pessoa escreveu ou autorizou nos recursos novos também é dela: texto da skill,
+// organização das conversas, descrição da tarefa e pastas autorizadas.
+func TestExportIncludesSkillsOrganizationAndProjects(t *testing.T) {
+	conversation := core.Conversation{ID: "c1", Title: "dia"}
+	svc, err := NewService(fakeRepo{
+		convers:  []core.Conversation{conversation, {ID: "c2", Title: "sem organização"}},
+		views:    []core.ConversationView{{Conversation: conversation, Pinned: true, Archived: true}},
+		tasks:    []core.Task{{ID: "t1", Title: "revisar", Description: "texto da tarefa"}},
+		skills:   []core.Skill{{ID: "s1", Name: "resumo", BodyMD: "texto da skill", Status: core.SkillProposed, Scope: core.SkillScopeAccount}},
+		projects: []core.ADEProject{{ID: "p1", Name: "site", RepoPath: "/trabalho/site"}},
+		trees:    []core.ADEWorktree{{ID: "w1", ProjectID: "p1", Branch: "calango/x", Path: "/dados/w1", State: core.WorktreeActive}},
+	}, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Export(context.Background(), "owner-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := got.Conversations; !c[0].Pinned || !c[0].Archived || c[1].Pinned || c[1].Archived {
+		t.Errorf("conversations = %+v", c)
+	}
+	if got.Tasks[0].Description != "texto da tarefa" || got.Skills[0].BodyMD != "texto da skill" ||
+		got.Projects[0].RepoPath != "/trabalho/site" || got.Worktrees[0].Branch != "calango/x" {
+		t.Errorf("export = %+v", got)
+	}
+	if c := got.Manifest.Counts; c.Skills != 1 || c.Projects != 1 || c.Worktrees != 1 {
+		t.Errorf("counts = %+v", c)
 	}
 }

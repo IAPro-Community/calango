@@ -188,6 +188,15 @@ suíte, sem exceção de plataforma.
 Fora do alcance automático, e por isso ainda manual: provider real e orçamento, proxy com
 TLS, acesso por duas pessoas distintas, leitor de tela e as capturas em 390/768/1440 px.
 
+### 5.3 Ensaio de TLS e isolamento (#204)
+
+`node scripts/gate-web-tls.mjs --binary <calango com o Web embutido>` sobe dois nós, um por
+participante, atrás de um Caddy real com CA interna. Confere o certificado, a recusa de login
+em HTTP, o cookie `Secure`, a CSP, o CSRF, o WebSocket, as rotas negadas, a revogação, o
+reinício do nó e que a sessão e o código de um participante não valem no nó do outro.
+Resultado local (24/12/2026): 26 de 26 verificações. O ensaio não substitui o nó de
+referência com certificado público, duas pessoas reais nem o aceite humano.
+
 ## 6. Bloqueios de homologação (não contornar no piloto)
 
 1. **TLS não existe no daemon**: exige proxy confiável. A aplicação recusa login remoto
