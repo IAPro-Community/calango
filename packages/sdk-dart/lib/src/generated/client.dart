@@ -724,7 +724,7 @@ final class CalangoClient {
 
   /// Edit or review a skill
   ///
-  /// Edits bump the version and re-run the safety checks. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills cannot be approved.
+  /// Edits bump the version and re-run the safety checks. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
   Future<Skill> reviewSkill(String id, SkillPatch body) async {
     final response = await _transport.sendJson(
       'PATCH',
