@@ -39,10 +39,14 @@ var (
 	nameLabel   = regexp.MustCompile(`(?i)(?:^|[,.;\n])\s*(?:nome|name)\s*[:=]\s*([\p{L}][\p{L}\p{N} ._-]{0,39})`)
 	nameStop    = regexp.MustCompile(`(?i)(?:\s+(?:que|que\s+é|whose|that|who|para|to|com|with|e)\b.*)$`)
 	rolePattern = regexp.MustCompile(`(?i)(?:(?:que|who|that)\s+(?:é|e|atua\s+como|serve\s+como|is)\s+|(?:papel|role)\s*[:=]\s*)([^.;,\n]{1,80})`)
-	budgetRe    = regexp.MustCompile(`(?i)(?:(?:or[çc]amento|limite|budget|limit)\s*(?:de|of|:|=)?\s*)?(\d[\d.,]*)\s*(k|mil|m)?\s*(?:tokens?|token)\b`)
-	modelRe     = regexp.MustCompile(`(?i)(?:modelo|model)\s*[:=]?\s*([\w.:/-]{1,60})`)
-	trustedRe   = regexp.MustCompile(`(?i)\b(trusted|confiar\s+totalmente|aprovar\s+automaticamente)\b`)
-	alwaysRe    = regexp.MustCompile(`(?i)\b(always\s+ask|pedir\s+aprova[çc][ãa]o\s+sempre)\b`)
+	budgetRe    = regexp.MustCompile(`(?i)(\S*\d\S*?)\s*(k|mil|m)?\s*tokens?\b`)
+	numberRe    = regexp.MustCompile(`^\d[\d.,]*$`)
+	// rangeRe matches a number that ends right before the amount, alone ("10 500") or
+	// joined by a range word ("100 mil a").
+	rangeRe   = regexp.MustCompile(`(?i)(?:^|\s)[\d.,]*\d(?:\s*(?:k|mil|m))?\s+(?:(?:a|à|e|até|ou|to|and|or|-|–|—)\s+)?$`)
+	modelRe   = regexp.MustCompile(`(?i)(?:modelo|model)\s*[:=]?\s*([\w.:/-]{1,60})`)
+	trustedRe = regexp.MustCompile(`(?i)\b(trusted|confiar\s+totalmente|aprovar\s+automaticamente)\b`)
+	alwaysRe  = regexp.MustCompile(`(?i)\b(always\s+ask|pedir\s+aprova[çc][ãa]o\s+sempre)\b`)
 )
 
 // Parse builds a Draft from description. kinds lists the provider kinds that
@@ -80,11 +84,7 @@ func Parse(description string, kinds []string) (Draft, error) {
 		d.Role = strings.TrimSpace(m[1])
 	}
 
-	if m := budgetRe.FindStringSubmatch(desc); m != nil {
-		if n, ok := parseAmount(m[1], strings.ToLower(m[2])); ok {
-			d.TokenLimitMonth = n
-		}
-	}
+	d.TokenLimitMonth = parseBudget(desc)
 	if d.TokenLimitMonth <= 0 {
 		d.Needs = append(d.Needs, "budget")
 	}
@@ -107,20 +107,69 @@ func Parse(description string, kinds []string) (Draft, error) {
 	return d, nil
 }
 
-// parseAmount reads a budget like "100 mil", "50k" or "50000" with optional
-// thousand separators (dot or comma) and multiplier (mil/k = 1000).
-func parseAmount(raw, multiplier string) (int64, bool) {
-	clean := strings.NewReplacer(",", "", ".", "", " ", "").Replace(raw)
-	n, err := strconv.ParseInt(clean, 10, 64)
-	if err != nil || n <= 0 {
-		return 0, false
+// parseBudget returns the monthly token limit written in desc, or 0 when there is none or
+// it is not certain: every amount before "tokens" must be a whole valid number, outside a
+// range, and all of them must agree. Reading only part of an expression such as "-2k" or
+// "1e3" would propose a budget the person did not write.
+func parseBudget(desc string) int64 {
+	var budget int64
+	for _, m := range budgetRe.FindAllStringSubmatchIndex(desc, -1) {
+		amount := desc[m[2]:m[3]]
+		amount = amount[strings.LastIndexAny(amount, ":=(\"")+1:]
+		multiplier := ""
+		if m[4] >= 0 {
+			multiplier = strings.ToLower(desc[m[4]:m[5]])
+		}
+		if !numberRe.MatchString(amount) || rangeRe.MatchString(desc[:m[0]]) {
+			return 0
+		}
+		n, ok := parseAmount(amount, multiplier)
+		if !ok || budget != 0 && n != budget {
+			return 0
+		}
+		budget = n
 	}
+	return budget
+}
+
+// groupedRe matches a number with thousand groups under one separator.
+var groupedRe = regexp.MustCompile(`^\d{1,3}(?:(?:\.\d{3})+|(?:,\d{3})+)$`)
+
+// parseAmount reads a budget like "100 mil", "1,5k", "2m", "50.000" or "50000". The
+// multipliers are k/mil (thousand) and m (million). Without one, a separator must form
+// thousand groups. With one, a single separator is a decimal mark, except before exactly
+// three digits, where it could be either. Anything ambiguous or fractional is refused, so
+// the person fills the budget instead of getting a guess.
+func parseAmount(raw, multiplier string) (int64, bool) {
+	raw = strings.TrimRight(raw, ".,")
+	factor := int64(1)
 	switch multiplier {
 	case "k", "mil":
-		n *= 1000
+		factor = 1_000
+	case "m":
+		factor = 1_000_000
 	}
-	if n <= 0 || n > 1_000_000_000 {
+	digits, divisor := raw, int64(1)
+	if i := strings.IndexAny(raw, ".,"); i >= 0 {
+		fraction := raw[i+1:]
+		switch {
+		case factor == 1 && groupedRe.MatchString(raw):
+			digits = strings.NewReplacer(",", "", ".", "").Replace(raw)
+		case factor > 1 && len(fraction) != 3 && len(fraction) <= 6 && !strings.ContainsAny(fraction, ".,"):
+			digits = raw[:i] + fraction
+			for range fraction {
+				divisor *= 10
+			}
+		default:
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || n <= 0 || n > maxBudget*divisor/factor || n*factor%divisor != 0 {
 		return 0, false
 	}
-	return n, true
+	return n * factor / divisor, true
 }
+
+// maxBudget is the largest monthly token limit read from text.
+const maxBudget = 1_000_000_000

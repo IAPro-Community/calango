@@ -310,7 +310,7 @@ final class CalangoClient {
 
   /// Create provider account
   ///
-  /// The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
+  /// The codex default label uses the shared ~/.codex login; other codex labels get an isolated CODEX_HOME. The claude default label uses the shared ~/.claude login; other claude labels get an isolated HOME with CLAUDE_CONFIG_DIR. Anthropic keys live in the vault as anthropic-<label>-api-key; default keeps anthropic-api-key.
   Future<ProviderAccount> createProviderAccount(ProviderAccountInput body) async {
     final response = await _transport.sendJson(
       'POST',
@@ -760,7 +760,7 @@ final class CalangoClient {
 
   /// Edit or review a skill
   ///
-  /// Edits bump the version and re-run the safety checks. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills cannot be approved.
+  /// Every change of text or status bumps the version, and edits re-run the safety checks. approve requires the version that was reviewed; a review based on an older version answers 409 and changes nothing. An approval covers only the reviewed text: changing an active skill without action approve sends it back to proposed. action approve moves a proposed/inactive skill to active (sets approved_at, clears expiry); reject moves it to rejected; deactivate moves an active skill to inactive. Expired or rejected skills, and proposals past expires_at, cannot be edited or approved.
   Future<Skill> reviewSkill(String id, SkillPatch body) async {
     final response = await _transport.sendJson(
       'PATCH',
@@ -793,6 +793,8 @@ final class CalangoClient {
   }
 
   /// Preview a template import without writing
+  ///
+  /// Reports what would be created or skipped. The detail of an agent names the provider account chosen when the owner has more than one of that kind, and any approval level that is not imported.
   Future<TemplatePlan> previewTemplate(TemplateManifest body) async {
     final response = await _transport.sendJson(
       'POST',
@@ -804,15 +806,18 @@ final class CalangoClient {
 
   /// Import a template (requires confirm=true)
   ///
-  /// Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true. Identical existing items are skipped; a differently configured agent with the same name conflicts.
+  /// Writes the whole manifest in one transaction with rollback. Routines arrive paused and skills inactive; nothing starts executing. Requires confirm=true and the digest of the preview: if the plan or the chosen provider accounts changed since then, answers 409 and writes nothing. A skill becomes scoped to each agent that references it, or to the account when none does. Approval level trusted is never granted by an import: the agent arrives as sensitive. Identical existing items are skipped; a differently configured agent with the same name conflicts.
   ///
   /// [confirm]: Must be true or 1 to write; any other value is refused with 400.
-  Future<TemplateResult> importTemplate(TemplateManifest body, {required String confirm}) async {
+  ///
+  /// [plan]: The digest returned by the preview the person confirmed.
+  Future<TemplateResult> importTemplate(TemplateManifest body, {required String confirm, required String plan}) async {
     final response = await _transport.sendJson(
       'POST',
       '/v1/templates/import',
       query: <String, String?>{
         'confirm': confirm,
+        'plan': plan,
       },
       body: body.toJson(),
     );
@@ -920,6 +925,28 @@ final class CalangoClient {
       },
     );
     return response;
+  }
+
+  /// Export the owner's data
+  ///
+  /// Returns a versioned JSON document with the owner's agents, memories, conversations and messages, provider account labels, routines, tasks, devices (without token digests) and vault item metadata (without envelopes or values). Stored credentials are left out, but messages, memories, instructions and prompts are exported verbatim and may carry secrets the owner pasted. The document is built in memory, without a size limit or a snapshot across collections. Requires read scope. Deletion stays out of scope until the retention policy is approved.
+  Future<ExportPrivacyResponse> exportPrivacy() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/privacy/export',
+    );
+    return ExportPrivacyResponse.fromJson(response as Map<String, Object?>);
+  }
+
+  /// First-use availability report
+  ///
+  /// Reports what the node has (providers, vault items, connectors, agents) as availability and counts only; never secrets, prompts, results or raw paths. Requires read scope.
+  Future<GetDiscoveryResponse> getDiscovery() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/discovery',
+    );
+    return GetDiscoveryResponse.fromJson(response as Map<String, Object?>);
   }
 
   /// Evaluated node license and effective plan

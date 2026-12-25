@@ -79,7 +79,6 @@ export function useLanguagePreference(): LanguagePreference {
 
 /** useTranslate devolve a função de tradução reativa à preferência de idioma. */
 export function useTranslate(): { locale: Locale; t: Translate } {
-  const current = useLanguagePreference();
-  const locale = resolveLocale(current);
+  const locale = useSyncExternalStore(subscribe, detectLocale);
   return { locale, t: translator(locale) };
 }

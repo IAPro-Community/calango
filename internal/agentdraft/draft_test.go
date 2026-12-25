@@ -94,3 +94,54 @@ func TestParseHonoursAlwaysAskAndRejectsBadInput(t *testing.T) {
 		t.Fatalf("long description: err=%v", err)
 	}
 }
+
+// Um orçamento lido errado muda custo: decimal e multiplicador são interpretados, e o
+// que for ambíguo volta para a pessoa preencher.
+func TestParseBudgetReadsMultipliersAndRefusesAmbiguity(t *testing.T) {
+	for text, want := range map[string]int64{
+		"5000 tokens":         5000,
+		"100 mil tokens":      100_000,
+		"50k tokens":          50_000,
+		"50K tokens":          50_000,
+		"2m tokens":           2_000_000,
+		"1,5k tokens":         1_500,
+		"1.5k tokens":         1_500,
+		"2,25 mil tokens":     2_250,
+		"0,5m tokens":         500_000,
+		"100.000 tokens":      100_000,
+		"1,000,000 tokens":    1_000_000,
+		"1.500k tokens":       0, // 1500k ou 1,5k?
+		"1,5 tokens":          0,
+		"1.2345k tokens":      0, // fração de token
+		"1.000,50 tokens":     0,
+		"10.00.000 tokens":    0,
+		"2000m tokens":        0, // acima do teto
+		"99999999999k tokens": 0,
+		// A expressão inteira precisa ser um valor válido; um pedaço dela não serve.
+		"-2k tokens":                          0,
+		"1e3 tokens":                          0,
+		"0x10 tokens":                         0,
+		"1000-2000 tokens":                    0,
+		"1000 a 2000 tokens":                  0,
+		"entre 100 mil e 200 mil tokens":      0,
+		"10 500 tokens":                       0,
+		"~5k tokens":                          0,
+		"500 tokens ou 2k tokens":             0,
+		"limite:50k tokens":                   50_000,
+		"(50k tokens)":                        50_000,
+		"modelo gpt-5, 100 mil tokens":        100_000,
+		"modelo gpt-5 e 100 mil tokens":       100_000,
+		"2k tokens. Repito: limite 2k tokens": 2_000,
+	} {
+		d, err := Parse("Agente chamado Ana, modelo x1, "+text, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		if d.TokenLimitMonth != want {
+			t.Errorf("%s: budget = %d, want %d", text, d.TokenLimitMonth, want)
+		}
+		if needs := strings.Contains(strings.Join(d.Needs, ","), "budget"); needs != (want == 0) {
+			t.Errorf("%s: needs = %v", text, d.Needs)
+		}
+	}
+}

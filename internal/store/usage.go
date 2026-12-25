@@ -116,11 +116,22 @@ func (s *Store) UsageTotals(ctx context.Context, ownerID string, q usage.Query) 
 	where := []string{"a.owner_id = ?"}
 	args := []any{ownerID}
 	if !q.From.IsZero() {
-		where = append(where, "u.at >= ?")
+		// Rows and bound arguments use fixed-width milliseconds. A stored
+		// row at the truncated lower bound precedes a fractional instant.
+		predicate := "u.at >= ?"
+		if q.From.Nanosecond()%int(time.Millisecond) != 0 {
+			predicate = "u.at > ?"
+		}
+		where = append(where, predicate)
 		args = append(args, q.From.UTC().Format(usageTimeLayout))
 	}
 	if !q.To.IsZero() {
-		where = append(where, "u.at < ?")
+		// The same row is before a fractional upper bound, so include it.
+		predicate := "u.at < ?"
+		if q.To.Nanosecond()%int(time.Millisecond) != 0 {
+			predicate = "u.at <= ?"
+		}
+		where = append(where, predicate)
 		args = append(args, q.To.UTC().Format(usageTimeLayout))
 	}
 	rows, err := s.db.QueryContext(ctx, `

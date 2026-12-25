@@ -128,6 +128,7 @@ func (h *handler) createAgent(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
+		h.auditAdmin(r, "agent.created", "agent:"+v.ID, map[string]any{"name": v.Name, "providers": len(v.Providers)})
 	}
 	writeJSON(w, status, agentResponseOf(v))
 }
@@ -152,6 +153,7 @@ func (h *handler) replaceAgent(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	h.auditAdmin(r, "agent.replaced", "agent:"+v.ID, map[string]any{"name": v.Name, "providers": len(v.Providers)})
 	writeJSON(w, http.StatusOK, agentResponseOf(v))
 }
 
@@ -160,6 +162,7 @@ func (h *handler) deleteAgent(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	h.auditAdmin(r, "agent.deleted", "agent:"+r.PathValue("id"), nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
