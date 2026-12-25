@@ -12,8 +12,12 @@ repo=IAPro-Community/calango
 artifact=calango-linux-interno-nao-assinado-x64
 zip="${1:-}"
 report="${2:-gate-beta-linux-$(date +%Y%m%d-%H%M).md}"
-if [ ! -f "$zip" ] || ! command -v unzip >/dev/null; then
-  echo "uso: $0 <artefato.zip> [relatorio.md] (requer unzip)" >&2
+if [ ! -f "$zip" ] || ! command -v unzip >/dev/null || ! command -v python3 >/dev/null; then
+  echo "uso: $0 <artefato.zip> [relatorio.md] (requer unzip e python3)" >&2
+  exit 2
+fi
+if [ -e "$report" ] && [ "$zip" -ef "$report" ]; then
+  echo "O relatório não pode sobrescrever o ZIP." >&2
   exit 2
 fi
 work="$(mktemp -d)" || exit 2
@@ -53,6 +57,68 @@ stop() { # motivo
   printf '\nINTERROMPIDO: %s\nNão instale este pacote. Relatório: %s\n' "$1" "$report" >&2
   exit 1
 }
+# Inspect only the archive index and the bounded ORIGEM.txt before trusting the ZIP.
+# Directory entries are optional, but every file must match this artifact's allowlist.
+zip_origin() {
+  python3 - "$1" <<'PY'
+import re
+import stat
+import sys
+import zipfile
+
+release = "apps/desktop/release/"
+origin = release + "ORIGEM.txt"
+fixed = {origin, release + "SHA256SUMS", "DEV/PACOTE_DESKTOP_LINUX_MACOS.md"}
+directories = {"apps/", "apps/desktop/", release, "DEV/"}
+deb = re.compile(re.escape(release) + r"Calango-[0-9A-Za-z.+~-]+-linux-amd64\.deb")
+appimage = re.compile(re.escape(release) + r"Calango-[0-9A-Za-z.+~-]+-linux-x86_64\.AppImage")
+limit = 1024
+
+try:
+    with zipfile.ZipFile(sys.argv[1]) as archive:
+        entries = archive.infolist()
+        if len(entries) < 5 or len(entries) > 9:
+            raise ValueError("unexpected entry count")
+        seen = set()
+        files = set()
+        for entry in entries:
+            name = entry.filename
+            if entry.orig_filename != name or name in seen or entry.flag_bits & 1:
+                raise ValueError("invalid, duplicate or encrypted entry")
+            seen.add(name)
+            if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                raise ValueError("unexpected compression method")
+            kind = stat.S_IFMT(entry.external_attr >> 16) if entry.create_system == 3 else 0
+            if entry.is_dir():
+                if name not in directories or kind not in (0, stat.S_IFDIR) or entry.file_size != 0:
+                    raise ValueError("unexpected directory")
+            else:
+                if kind not in (0, stat.S_IFREG):
+                    raise ValueError("non-regular entry")
+                files.add(name)
+        if len(files) != 5 or not fixed <= files:
+            raise ValueError("missing or unexpected file")
+        packages = files - fixed
+        if sum(deb.fullmatch(name) is not None for name in packages) != 1:
+            raise ValueError("unexpected deb")
+        if sum(appimage.fullmatch(name) is not None for name in packages) != 1:
+            raise ValueError("unexpected AppImage")
+        entry = archive.getinfo(origin)
+        if entry.file_size > limit or entry.compress_size > 2 * limit:
+            raise ValueError("ORIGEM.txt too large")
+        with archive.open(entry) as metadata:
+            raw = metadata.read(limit + 1)
+        if len(raw) != entry.file_size or len(raw) > limit:
+            raise ValueError("invalid ORIGEM.txt size")
+        match = re.fullmatch(rb"commit ([0-9a-f]{40})\nrun ([0-9]{1,20})\n", raw)
+        if match is None:
+            raise ValueError("invalid ORIGEM.txt")
+        print(match[1].decode("ascii"), match[2].decode("ascii"))
+except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile):
+    sys.exit(1)
+PY
+}
+
 # exact_contents exige um .deb, um AppImage, ORIGEM.txt e SHA256SUMS, sem nada a mais, e um
 # manifesto que cite exatamente os três primeiros.
 exact_contents() {
@@ -74,29 +140,42 @@ line "- Data: $(date +%Y-%m-%d)"
 line "- Sistema: $os, kernel $(uname -r), $(uname -m)"
 line "- Sessão: ${XDG_CURRENT_DESKTOP:-desconhecida}, ${XDG_SESSION_TYPE:-desconhecida}"
 
+# Use one private snapshot for metadata, digest and later extraction; the original may change.
+cp -- "$zip" "$work/artifact.zip" || stop "o zip não pôde ser copiado"
+zip="$work/artifact.zip"
+metadata="$(zip_origin "$zip" 2>/dev/null)" || stop "o zip não tem exatamente os caminhos e ORIGEM.txt esperados"
+read -r commit run <<<"$metadata" || stop "ORIGEM.txt sem commit ou execução"
+
+# Os hashes de dentro do zip não provam de onde ele veio; quem prova é o registro do GitHub.
+digest_value="$(sha256sum -- "$zip" | cut -d' ' -f1)" || stop "não foi possível calcular o digest do zip"
+[[ "$digest_value" =~ ^[0-9a-f]{64}$ ]] || stop "digest do zip inválido"
+digest="sha256:$digest_value"
+query_run='[.head_sha, .head_branch, .event, .path, .conclusion] | join(" ")'
+query_digest=".artifacts[] | select(.name == \"$artifact\") | .digest"
+run_verified=no
+digest_verified=no
+if remote_run="$(gh api "repos/$repo/actions/runs/$run" --jq "$query_run" 2>/dev/null)"; then
+  [ "$remote_run" = "$commit develop push .github/workflows/ci.yml success" ] ||
+    stop "a execução $run não é uma CI verde da develop no commit $commit"
+  run_verified=yes
+fi
+if remote_digest="$(gh api "repos/$repo/actions/runs/$run/artifacts" --jq "$query_digest" 2>/dev/null)"; then
+  [ "$remote_digest" = "$digest" ] || stop "o zip não é o que a execução $run publicou"
+  digest_verified=yes
+fi
+if [ "$run_verified" = yes ] && [ "$digest_verified" = yes ]; then
+  origin="PASSOU|digest e commit conferidos no GitHub"
+else
+  printf '\nNão consegui consultar o GitHub (a origem não foi verificada automaticamente). Abra https://github.com/%s/actions/runs/%s e confira:\n' "$repo" "$run"
+  printf '  branch develop, execução verde, commit %s\n  digest do artefato %s\n' "$commit" "$digest"
+  read -r -p "  Tudo igual? [s]im / [n]ão: " answer || answer=n
+  case "$answer" in s | S) origin="PASSOU|verificação declarada pela pessoa na página da execução (não automática)" ;; *) stop "origem não confirmada no GitHub" ;; esac
+fi
+
+# Only after independent digest verification (or explicit manual confirmation) may the ZIP expand.
 unzip -q "$zip" -d "$work" 2>/dev/null || stop "o zip não pôde ser aberto"
 exact_contents || stop "o artefato não tem exatamente um .deb, um AppImage, ORIGEM.txt e SHA256SUMS"
 (cd "$dir" && sha256sum --check --strict --status SHA256SUMS) || stop "checksum divergente"
-commit="$(sed -nE 's/^commit ([0-9a-f]{40})$/\1/p' "$dir/ORIGEM.txt")"
-run="$(sed -nE 's/^run ([0-9]+)$/\1/p' "$dir/ORIGEM.txt")"
-{ [ -n "$commit" ] && [ -n "$run" ]; } || stop "ORIGEM.txt sem commit ou execução"
-
-# Os hashes de dentro do zip não provam de onde ele veio; quem prova é o registro do GitHub.
-digest="sha256:$(sha256sum "$zip" | cut -d' ' -f1)"
-query_run='[.head_sha, .head_branch, .event, .path, .conclusion] | join(" ")'
-query_digest=".artifacts[] | select(.name == \"$artifact\") | .digest"
-if remote_run="$(gh api "repos/$repo/actions/runs/$run" --jq "$query_run" 2>/dev/null)" &&
-  remote_digest="$(gh api "repos/$repo/actions/runs/$run/artifacts" --jq "$query_digest" 2>/dev/null)"; then
-  [ "$remote_run" = "$commit develop push .github/workflows/ci.yml success" ] ||
-    stop "a execução $run não é uma CI verde da develop no commit $commit"
-  [ "$remote_digest" = "$digest" ] || stop "o zip não é o que a execução $run publicou"
-  origin="PASSOU|digest e commit conferidos no GitHub"
-else
-  printf '\nNão consegui consultar o GitHub. Abra https://github.com/%s/actions/runs/%s e confira:\n' "$repo" "$run"
-  printf '  branch develop, execução verde, commit %s\n  digest do artefato %s\n' "$commit" "$digest"
-  read -r -p "  Tudo igual? [s]im / [n]ão: " answer || answer=n
-  case "$answer" in s | S) origin="PASSOU|conferido pela pessoa na página da execução" ;; *) stop "origem não confirmada no GitHub" ;; esac
-fi
 
 deb="$(find "$dir" -name 'Calango-*-linux-amd64.deb')"
 version="$(dpkg-deb -f "$deb" Version 2>/dev/null)" || stop "o .deb não pôde ser lido"
