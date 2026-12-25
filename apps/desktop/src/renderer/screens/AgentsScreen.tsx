@@ -7,6 +7,7 @@ import type {
   ProviderModel,
   AgentDraft,
 } from '@calango/sdk-ts';
+import { useOperationKey } from '../useOperationKey';
 import { usePoll } from '../usePoll';
 import type { ScreenProps } from './props';
 import { Button, Card, Field, Input, PageHeader, Select, Textarea } from '@';
@@ -527,7 +528,7 @@ function AgentForm({
   const [description, setDescription] = useState('');
   const [draft, setDraft] = useState<AgentDraft | null>(null);
   const [drafting, setDrafting] = useState(false);
-  const [creationKey] = useState(() => crypto.randomUUID());
+  const creation = useOperationKey();
   const [catalog, setCatalog] = useState<{
     accountId: string;
     client: ScreenProps['client'];
@@ -607,19 +608,18 @@ function AgentForm({
     setBusy(true);
     setFormError(null);
     try {
-      await client.createAgent(
-        {
-          name,
-          role: role || undefined,
-          instructions: instructions || undefined,
-          providers: [{ account_id: accountId, model }],
-          token_limit_month: tokenLimit,
-          run_on: runOn,
-          approval_level: approvalLevel,
-          maestro_enabled: selectedAccount?.kind === 'codex' && maestroEnabled,
-        },
-        creationKey,
-      );
+      const input = {
+        name,
+        role: role || undefined,
+        instructions: instructions || undefined,
+        providers: [{ account_id: accountId, model }],
+        token_limit_month: tokenLimit,
+        run_on: runOn,
+        approval_level: approvalLevel,
+        maestro_enabled: selectedAccount?.kind === 'codex' && maestroEnabled,
+      };
+      await client.createAgent(input, creation.keyFor(input));
+      creation.finish();
       setName('');
       setRole('');
       setInstructions('');
