@@ -77,7 +77,7 @@ Compose layout:
 
 Manual use without the installer: put `.env` (`CALANGO_IMAGE`, `CALANGO_DOMAIN`, optionally `CALANGO_SUBNET`, `CALANGO_TLS`) and `secrets/vault.key` (owner 65532, mode 0400) next to `deploy/docker-compose.yml` and `deploy/Caddyfile`, then `docker compose up -d`.
 
-Back up `secrets/vault.key` encrypted and off the VPS, separately from the data volume; see [BACKUP_RESTORE.md](BACKUP_RESTORE.md). Docker volume backup/restore is still unvalidated.
+Back up `secrets/vault.key` encrypted and off the VPS, separately from the data volume; see [BACKUP_RESTORE.md](BACKUP_RESTORE.md). `deploy/backup.sh` stops the node, archives or restores the data volume, and starts it again; a restore the node cannot open is undone. `deploy/test/vps-node-e2e.sh` covers it.
 
 ### Image variants
 
