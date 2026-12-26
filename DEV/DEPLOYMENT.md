@@ -85,12 +85,12 @@ Back up `secrets/vault.key` encrypted and off the VPS, separately from the data 
 
 | Variant | Target / tag | Base | Size amd64 (unpacked / compressed) | Maestro |
 |---|---|---|---|---|
-| `maestro` (installer default) | `--target maestro` / `X.Y.Z-maestro` | `node:24-bookworm-slim` (Node.js 24 LTS, npm 11), yarn and corepack removed | ≈ 350 MB / 87 MB | installs on first start, updates daily |
+| `maestro` (installer default) | `--target maestro` / `X.Y.Z-maestro` | `node:24-bookworm-slim` (Node.js 24 LTS, npm 11), yarn and corepack removed; Codex CLI | ≈ 684 MB / 284 MB | installs on first start, updates daily |
 | `minimal` | default target / `X.Y.Z` | `gcr.io/distroless/static-debian12:nonroot` | ≈ 25 MB / 6 MB | does not install: the daemon logs `maestro automatic update failed` once a day |
 
 Both run as uid/gid 65532 with `/data` owned by it, so the same Compose file, data volume and vault key serve either one.
 
-Why the default is `maestro`: the Maestro module is on by default (`auto_update`, D6) and `internal/maestro` runs `npm view`, `npm install --prefix` and the Maestro CLI (`engines.node >= 20.19`). Without Node.js the product does not do what the spec says. Why not distroless for it: `orquestrador-maestro verify` runs `bash scripts/verify-install.sh` (grep, sed, find, tr, wc), the CLI's shebang needs `/usr/bin/env`, and npm runs allowed dependency install scripts through `/bin/sh`. Adding a shell and coreutils to distroless gives up what made it small, so the variant uses Debian slim and accepts a shell in the image. The Codex CLI is not needed for `install --only codex` or `verify` (they only write and check files) and is not in the image; running Codex itself on the VPS is a harness concern (ADR 0013), not part of this variant.
+Why the default is `maestro`: the Maestro module is on by default (`auto_update`, D6) and `internal/maestro` runs `npm view`, `npm install --prefix` and the Maestro CLI (`engines.node >= 20.19`). Without Node.js the product does not do what the spec says. Why not distroless for it: `orquestrador-maestro verify` runs `bash scripts/verify-install.sh` (grep, sed, find, tr, wc), the CLI's shebang needs `/usr/bin/env`, and npm runs allowed dependency install scripts through `/bin/sh`. Adding a shell and coreutils to distroless gives up what made it small, so the variant uses Debian slim and accepts a shell in the image. The Codex CLI is not needed for `install --only codex` or `verify` (they only write and check files). It is in the image for another reason: only CLI accounts receive tools, and so can ask for an approval (ADR 0030). `deploy/test/codex-node-e2e.sh` runs the real CLI and daemon against a fake OpenAI API with no network.
 
 The node runs as non-root, so `ORQUESTRADOR_ALLOW_ROOT_INSTALL` is never needed. npm 11 writes a compile cache under `/tmp/node-compile-cache` in the container layer (disposable); everything else Maestro writes stays in `/data/maestro` (ADR 0014).
 

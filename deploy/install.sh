@@ -9,7 +9,7 @@
 # arquivo 0400 do uid 65532, nunca impressa), escreve .env, docker-compose.yml e Caddyfile,
 # baixa a imagem fixando o digest, sobe o nó atrás do Caddy (TLS automático) e espera o
 # /healthz. A variante padrão (maestro) traz Node.js e npm para o Orquestrador Maestro se
-# instalar e se atualizar sozinho; --variant minimal usa a imagem sem Node.js. Rodar de novo
+# instalar e se atualizar sozinho, e o Codex CLI, sem conta; --variant minimal usa a imagem sem Node.js. Rodar de novo
 # atualiza a configuração e a imagem sem trocar a chave nem apagar dados. Não instala Docker nem baixa scripts de terceiros. Detalhes em DEV/DEPLOYMENT.md.
 set -eu
 

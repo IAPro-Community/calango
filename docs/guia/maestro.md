@@ -41,7 +41,7 @@ A pasta de dados está em [Privacidade](privacidade.md#onde-ficam-os-dados).
 
 - A consulta ao npm foi corrigida no PR #159 e validada com instalação automática em volume novo no PR #174. Falhas de rede ou verificação ainda podem impedir uma atualização; consulte o estado e a auditoria.
 - O perfil ativo é estável; a migração de logins antigos e a execução real do Codex ainda dependem da homologação #59. Não copie credenciais entre perfis.
-- A variante Docker `maestro` inclui Node.js e npm. A variante `minimal` não instala o Maestro. Nenhuma dessas variantes inclui por padrão o Codex CLI; instalar o Maestro não comprova execução de agentes Codex no VPS.
+- A variante Docker `maestro` inclui Node.js e npm. A variante `minimal` não instala o Maestro. A `maestro` traz também o Codex CLI, sem login; a `minimal` não. Instalar o Maestro não comprova execução de agentes Codex com conta real no VPS.
 - O rollback pode ser revertido pela próxima atualização automática; desligue a atualização automática antes de reverter quando precisar manter a versão anterior.
 - Windows e macOS ainda exigem homologação específica.
 

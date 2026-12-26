@@ -1,6 +1,6 @@
 # Calango node image (server). Build from the repository root:
 #   docker build -f deploy/Dockerfile.node -t calango/calango .                        # mínima (padrão)
-#   docker build -f deploy/Dockerfile.node --target maestro -t calango/calango:maestro .  # com Node.js e npm
+#   docker build -f deploy/Dockerfile.node --target maestro -t calango/calango:maestro .  # com Node.js, npm e Codex CLI
 # The host and bridge-network smoke tests are recorded in `DEV/VERIFY.md`.
 FROM golang:1.26-alpine AS build
 WORKDIR /src
@@ -26,6 +26,12 @@ RUN set -eu; \
 # distroless/static-debian12:nonroot uses UID/GID 65532.
 RUN mkdir -p /out/data && chown 65532:65532 /out/data
 
+# Codex CLI na versão e nos SHA-512 de deploy/codex/package-lock.json (ADR 0030). Sem scripts de instalação.
+FROM node:24-bookworm-slim AS codex
+WORKDIR /opt/codex
+COPY deploy/codex/package.json deploy/codex/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+
 # Variante "maestro": o mesmo binário com Node.js LTS e npm, para o internal/maestro instalar,
 # verificar e atualizar o Orquestrador Maestro (npm, engines node >= 20.19). Não dá para usar
 # distroless: o "verify" do Maestro chama bash scripts/verify-install.sh (grep, sed, find, tr,
@@ -42,11 +48,15 @@ RUN rm -rf /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg \
 # A base slim não traz certificados raiz. O Node.js embute os dele, mas o daemon lê os do sistema:
 # sem eles, nenhuma chamada HTTPS do Calango é aceita, nem a do provedor.
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+# Vem sem conta: quem controla o servidor faz o login (deploy/prepare-agent.sh --provider codex).
+COPY --from=codex /opt/codex/ /opt/codex/
+RUN ln -s /opt/codex/node_modules/.bin/codex /usr/local/bin/codex
+COPY deploy/codex/LICENSE deploy/codex/NOTICE /usr/share/licenses/codex/
 COPY --from=build /out/calango /usr/local/bin/calango
 COPY --from=build /src/LICENSE /usr/share/licenses/calango/LICENSE
 COPY --from=build /src/NOTICE /usr/share/licenses/calango/NOTICE
 COPY --from=build /src/third_party/ /usr/share/licenses/calango/third_party/
-LABEL calango.variant=maestro calango.pairing-code=1
+LABEL calango.variant=maestro calango.pairing-code=1 calango.codex=1
 ENV CALANGO_ADDR=0.0.0.0:7317 \
 	NPM_CONFIG_UPDATE_NOTIFIER=false
 EXPOSE 7317

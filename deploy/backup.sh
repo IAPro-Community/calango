@@ -5,8 +5,8 @@
 #   sudo sh backup.sh restore /caminho/calango.tar
 #
 # O nó para durante a cópia, porque copiar o SQLite em uso pode perder gravações, e volta depois.
-# O arquivo contém conversas privadas e NÃO contém a chave do cofre: guarde os dois cifrados, fora
-# do VPS e separados. Restaurar troca todos os dados do nó; os atuais são salvos antes, ao lado do backup.
+# O arquivo contém conversas privadas e o login das contas Codex, se houver, e NÃO contém a chave do
+# cofre: guarde os dois cifrados, fora do VPS e separados. Restaurar troca todos os dados do nó; os atuais são salvos antes, ao lado do backup.
 set -eu
 
 say() { printf '%s\n' "$*"; }
@@ -24,6 +24,7 @@ Uso: backup.sh create ARQUIVO.tar [--dir DIR]
   restore   troca os dados do nó pelos do arquivo; pede confirmação, salvo com --yes
   --dir     pasta da instalação (padrão: /opt/calango)
 
+O arquivo inclui o login das contas Codex do nó, se houver: trate-o como credencial.
 A chave do cofre (DIR/secrets/vault.key) não entra no arquivo. Sem ela, os segredos não voltam.
 EOF
 }
