@@ -332,6 +332,9 @@ jobs:
             if (a < 20 || (a === 20 && b < 19)) { console.error("Node " + process.version + " < 20.19"); process.exit(1); }
             console.log("Node " + process.version);'
           docker run --rm --entrypoint npm calango/calango:ci-maestro --version
+          # O daemon em Go só confia nestes certificados; o Node.js usa os embutidos e não acusaria a falta.
+          docker run --rm --entrypoint sh calango/calango:ci-maestro -c '
+            test "$(grep -c "BEGIN CERTIFICATE" /etc/ssl/certs/ca-certificates.crt)" -gt 50'
           cid=$(docker create calango/calango:ci-maestro)
           docker cp "$cid:/usr/share/licenses/calango/third_party/iapro-sdk/LICENSE" "$RUNNER_TEMP/iapro-sdk-license"
           docker rm "$cid" >/dev/null
