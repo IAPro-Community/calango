@@ -23,6 +23,7 @@ Alterações relevantes serão registradas por versão publicada.
 
 - Agentes com conta Codex conseguem usar ferramentas que escrevem. O Codex as cancelava antes de o Calango pedir a sua aprovação.
 - A imagem `maestro`, padrão no VPS, não tinha certificados raiz, e o Calango não conseguia chamar a API da Anthropic.
+- Contas Codex com login por chave de API são reconhecidas. Antes, só o login pelo ChatGPT funcionava.
 - Parar uma execução no instante de uma gravação podia travar o banco, e o daemon deixava de gravar por tempo indeterminado. O driver SQLite foi atualizado.
 
 **Compatibilidade e atualização**

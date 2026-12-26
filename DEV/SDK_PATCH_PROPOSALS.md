@@ -27,6 +27,7 @@ Os pins `7ff06ee54388`, `028ae3a56c48`, `b4440015577f` e `a6edea9f64db` identifi
 |3 — contadores cumulativos monotônicos | **Implementada e adotada.** `providers.UsageCounter`; `internal/anthropic/anthropic.go` usa Input/Output/Fill para eventos repetidos e fora de ordem. | Parser SSE, exigência de evento terminal, estimativa de uso faltante, reservas e ledger. Não é necessário criar outro adapter SSE no SDK para compartilhar o contador. |
 |4 — comandos non-turn | **Implementada e adotada.** `process.Start`/`Command.Wait`, `CheckLoginStatusWithOptions`, `StartStdioRPCWithOptions` e `DedicatedQuotaConfig.ProcessOptions`. | Factories autorizadas e configuração de conta. Disponibilidade, login de quota e app-server de quota selecionam o mesmo cleanup do SDK; o executor npm/Maestro também usa o lifecycle genérico, sem tornar esse comando um turno de modelo. |
 |5 — geração assíncrona de uma imagem | **Proposta, não implementada.** Refinamento de [Calango #286](https://github.com/IAPro-Community/calango/issues/286). | Autorização, orçamento durável, aprovação, isolamento de artefato e retenção; modelo e conta de teste ainda a decidir. |
+|6 — login do Codex por chave de API | **Proposta, não implementada.** `CheckLoginStatusWithOptions` só reconhece `logged in`; o Codex 0.180.0 responde `API key configured` e sai com 0. | Mínimo temporário em `internal/harness/codex.go`, removido quando o SDK aceitar a saída 0. |
 
 ## Lifecycle e compatibilidade
 
@@ -116,3 +117,15 @@ fronteira e o responsável, recorte de artefato e retenção após V1, contrato 
 cotação e reconciliação para resultados desconhecidos; a escolha do modelo,
 conta de teste e teto de gasto são decisões de homologação, não deste texto.
 Não autoriza implementar SDK ou host, chamar um provedor ou antecipar release.
+
+## Proposta 6 — login do Codex por chave de API
+
+Conferido com o Codex CLI 0.180.0, sem conta real:
+
+| Situação | Saída de `codex login status` | Código |
+|---|---|---|
+| sem login | `Not logged in` | 1 |
+| chave de API | `API key configured - …` | 0 |
+| `auth.json` ilegível | `Error checking login status: …` | 1 |
+
+`CheckLoginStatusWithOptions` procura `logged in` no texto e devolve `ErrProcess` para a chave de API, embora haja login. Proposta: tratar código 0 sem `not logged in` nem `logged out` como conectado. O texto muda entre versões; o código é o contrato.

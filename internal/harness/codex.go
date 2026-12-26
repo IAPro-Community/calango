@@ -120,9 +120,16 @@ func (c *Codex) available(ctx context.Context, home string) (Status, error) {
 	if _, err := exec.LookPath(c.bin); err != nil {
 		return Status{}, nil
 	}
+	var cmd *exec.Cmd
 	signedIn, err := sdkcodex.CheckLoginStatusWithOptions(ctx, func(runCtx context.Context) (*exec.Cmd, error) {
-		return c.launchWithHome(runCtx, home, "login", "status"), nil
+		cmd = c.launchWithHome(runCtx, home, "login", "status")
+		return cmd, nil
 	}, process.Options{ProcessGroup: true})
+	// The SDK only knows "Logged in", and an API key login prints "API key configured".
+	// Codex exits 0 only with a login. Temporary: DEV/SDK_PATCH_PROPOSALS.md, proposal 6.
+	if errors.Is(err, sdkcodex.ErrProcess) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		signedIn, err = true, nil
+	}
 	if err != nil {
 		return Status{Installed: true}, fmt.Errorf("harness: codex login status: %w", err)
 	}
