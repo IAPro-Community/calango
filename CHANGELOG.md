@@ -21,6 +21,7 @@ Alterações relevantes serão registradas por versão publicada.
 
 **Corrigido**
 
+- A imagem `maestro`, padrão no VPS, não tinha certificados raiz, e o Calango não conseguia chamar a API da Anthropic.
 - Parar uma execução no instante de uma gravação podia travar o banco, e o daemon deixava de gravar por tempo indeterminado. O driver SQLite foi atualizado.
 
 **Compatibilidade e atualização**
