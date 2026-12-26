@@ -21,7 +21,7 @@ Alterações relevantes serão registradas por versão publicada.
 
 **Corrigido**
 
-- Parar uma execução no instante de uma gravação podia travar o banco: o daemon deixava de gravar até ser reiniciado. O driver SQLite foi atualizado.
+- Parar uma execução no instante de uma gravação podia travar o banco, e o daemon deixava de gravar por tempo indeterminado. O driver SQLite foi atualizado.
 
 **Compatibilidade e atualização**
 
