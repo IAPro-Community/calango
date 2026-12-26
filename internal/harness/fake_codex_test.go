@@ -77,6 +77,14 @@ func fakeCodexMain(args []string) int {
 			fmt.Println("Not logged in")
 			return 1
 		}
+		if has("FAKE_BROKEN_LOGIN") {
+			fmt.Println("Error checking login status: failed to deserialize CLI auth from file")
+			return 1
+		}
+		if has("FAKE_API_KEY_LOGIN") {
+			fmt.Println("API key configured - ***\nAuthentication is checked when you send a request.")
+			return 0
+		}
 		fmt.Println("Logged in using ChatGPT")
 		return 0
 	case "exec":
