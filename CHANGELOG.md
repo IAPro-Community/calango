@@ -16,6 +16,7 @@ Alterações relevantes serão registradas por versão publicada.
 - Linha de comando para agentes, mensagens e execuções, e servidor MCP de controle, que por padrão só lê (#219).
 - Projetos autorizados (só dentro da pasta pessoal ou de `CALANGO_PROJECTS_ROOT`), worktree por tarefa, árvore de arquivos, diff e editor (#82, #83, #85).
 - Exportação dos dados do dono, com aviso de texto livre não revisado (#46).
+- `deploy/prepare-agent.sh` cria a conta, guarda a chave e cria o primeiro agente num VPS sem Desktop (#72).
 
 **Compatibilidade e atualização**
 
