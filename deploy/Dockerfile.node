@@ -39,6 +39,9 @@ RUN rm -rf /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg \
 	&& useradd --uid 65532 --gid 65532 --home-dir /home/nonroot --no-create-home --shell /usr/sbin/nologin nonroot \
 	&& install -d -o 65532 -g 65532 -m 0750 /home/nonroot \
 	&& install -d -o 65532 -g 65532 -m 0700 /data
+# A base slim não traz certificados raiz. O Node.js embute os dele, mas o daemon lê os do sistema:
+# sem eles, nenhuma chamada HTTPS do Calango é aceita, nem a do provedor.
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/calango /usr/local/bin/calango
 COPY --from=build /src/LICENSE /usr/share/licenses/calango/LICENSE
 COPY --from=build /src/NOTICE /usr/share/licenses/calango/NOTICE
