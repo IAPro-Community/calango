@@ -100,7 +100,20 @@ A porta 7317 nunca deve ficar aberta sem TLS. Dois caminhos:
 
 O instalador `deploy/install.sh` gera Compose e Caddy, configura o segredo do cofre e mantém o nó sem porta publicada. A integração com TLS interno foi testada em ambiente controlado; DNS/certificados públicos e rede privada ainda exigem homologação. Veja [Deployment](../../DEV/DEPLOYMENT.md) antes de expor qualquer serviço.
 
-### 7. Pré-checagem do piloto Web (somente em ambiente autorizado)
+### 7. Backup e restauração
+
+Num VPS montado pelo `deploy/install.sh`:
+
+```bash
+sudo sh deploy/backup.sh create  /root/calango.tar
+sudo sh deploy/backup.sh restore /root/calango.tar
+```
+
+O nó para durante a cópia e volta em seguida. O arquivo contém conversas privadas: guarde-o cifrado e fora do VPS. A chave do cofre **não** está nele; guarde `/opt/calango/secrets/vault.key` à parte, porque sem ela os segredos não voltam.
+
+Restaurar troca todos os dados. O script salva os atuais ao lado do backup e os devolve se o nó não abrir os dados restaurados. Faça um backup antes de cada atualização: uma versão anterior não abre um banco já atualizado.
+
+### 8. Pré-checagem do piloto Web (somente em ambiente autorizado)
 
 O guia manual acima é para a API. No VPS com Caddy do instalador, o Web começa
 desligado: use `--enable-web` na instalação do candidato. Reinstalar sem essa flag
@@ -136,7 +149,7 @@ isolamento ou o [roteiro do piloto](../../DEV/WEB_PILOTO.md#5-roteiro-de-valida�
 
 - O Compose atual define o volume, `CALANGO_DATA_DIR` e `CALANGO_VAULT_KEY_FILE`. Precisa do `.env` e do arquivo `secrets/vault.key` preparados pelo instalador, ou da configuração manual documentada em Deployment. Não publique a porta interna do nó.
 - A imagem mínima não contém Node.js/npm. A variante `maestro` contém ambos e tem instalação/atualização do Maestro testadas; nenhuma inclui o Codex CLI por padrão.
-- Backup e restauração do volume Docker ainda não foram validados. O procedimento para o nó local está em [`DEV/BACKUP_RESTORE.md`](../../DEV/BACKUP_RESTORE.md); pare o contêiner antes de copiar o volume.
+- O backup do volume Docker foi testado com o instalador real em ambiente descartável, ainda não num VPS real. Não há agendamento nem cópia automática para fora do servidor.
 
 ## Fases futuras
 
