@@ -1,0 +1,8 @@
+{
+  "name": "calango-node-codex",
+  "private": true,
+  "description": "Codex CLI da imagem maestro. O lock fixa a versão e o SHA-512 de cada plataforma.",
+  "dependencies": {
+    "@openai/codex": "0.180.0"
+  }
+}
