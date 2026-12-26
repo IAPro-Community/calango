@@ -364,6 +364,11 @@ jobs:
           done
           docker logs node
           exit 1
+      - name: Codex CLI real, com API da OpenAI falsa e sem rede
+        run: sh deploy/test/codex-node-e2e.sh calango/calango:ci-maestro
+      - name: Nó sem Desktop, em Docker aninhado
+        if: matrix.arch == 'amd64'
+        run: sh deploy/test/vps-node-e2e.sh calango/calango:ci-maestro
       - name: Teste de ponta a ponta com o instalador
         if: matrix.arch == 'amd64'
         run: sh deploy/test/maestro-vps-e2e.sh calango/calango:ci-maestro
@@ -382,7 +387,7 @@ jobs:
       - name: Build the Web client for the embedded assets
         run: npm run web:build
       - name: Shellcheck
-        run: shellcheck -s sh deploy/install.sh deploy/prepare-agent.sh deploy/backup.sh deploy/test/maestro-vps-e2e.sh deploy/test/vps-node-e2e.sh
+        run: shellcheck -s sh deploy/install.sh deploy/prepare-agent.sh deploy/backup.sh deploy/test/maestro-vps-e2e.sh deploy/test/vps-node-e2e.sh deploy/test/codex-node-e2e.sh
       - name: Compose e Caddyfile versionados batem com o instalador
         run: |
           sh deploy/install.sh --print-compose | diff -u deploy/docker-compose.yml -

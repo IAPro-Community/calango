@@ -1,7 +1,7 @@
 #!/bin/sh
 # Teste de ponta a ponta do nó de VPS sem Desktop (#72), num Docker aninhado e descartável.
 #
-#   sh deploy/test/vps-node-e2e.sh IMAGEM      # ex.: calango/calango:ci
+#   sh deploy/test/vps-node-e2e.sh IMAGEM      # ex.: calango/calango:ci ou :ci-maestro
 #
 # Usa os scripts reais de deploy/ dentro de um docker:dind próprio: nenhuma porta, volume ou
 # contêiner do host é usado. Requer Docker com permissão para contêiner privilegiado. A chave
@@ -135,6 +135,32 @@ lab sh -c '
 [ "$(token_hash)" = "$token" ] || fail "o nó não voltou depois da interrupção"
 [ "$(api /v1/agents | count '"name":')" = 2 ] || fail "os agentes sumiram depois da interrupção"
 ok "restauração interrompida é desfeita"
+
+CODEX_KEY=sk-chave-sintetica-do-codex-0123
+codex_agent() { prepare --provider codex --name "Com ferramentas" --model modelo-teste --token-limit 1000 "$@"; }
+if [ "$(docker image inspect --format '{{index .Config.Labels "calango.codex"}}' "$IMAGE")" = 1 ]; then
+	if out=$(printf '%s\n' "$CODEX_KEY" | codex_agent --account default --key-stdin); then fail "aceitou a conta default, que perde o login"; fi
+	if out=$(codex_agent --keep-key </dev/null); then fail "criou o agente sem login do Codex"; fi
+	[ "$(api /v1/agents | count '"name":"Com ferramentas"')" = 0 ] || fail "a recusa deixou um agente criado"
+	out=$(printf '%s\n' "$CODEX_KEY" | codex_agent --key-stdin) || fail "$out"
+	case "$out" in *"$CODEX_KEY"*) fail "a chave do Codex apareceu na saída" ;; esac
+	[ "$(api /v1/agents | count '"name":"Com ferramentas"')" = 1 ] || fail "o agente do Codex não foi criado"
+	node up -d --force-recreate calango >/dev/null 2>&1
+	i=0
+	until node exec -T calango calango healthcheck >/dev/null 2>&1; do
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || fail "o nó não voltou depois de recriado"
+		sleep 1
+	done
+	out=$(codex_agent --keep-key </dev/null) || fail "o login do Codex se perdeu com o contêiner: $out"
+	[ "$(node exec -T calango stat -c %a /data/accounts/codex/vps/auth.json)" = 600 ] || fail "o login do Codex pode ser lido por outros usuários"
+	node logs --no-color 2>&1 | grep -q "$CODEX_KEY" && fail "a chave do Codex apareceu nos logs"
+	ok "conta Codex com login no volume, mantido quando o contêiner é recriado"
+else
+	if out=$(printf '%s\n' "$CODEX_KEY" | codex_agent --key-stdin); then fail "aceitou Codex numa imagem que não o traz"; fi
+	api /v1/provider-accounts | grep -q '"key":"codex/' && fail "a recusa deixou uma conta Codex criada"
+	ok "imagem sem Codex recusa a conta Codex sem gravar nada"
+fi
 
 node logs --no-color 2>&1 | grep -q "$KEY" && fail "a chave apareceu nos logs"
 [ -z "$(lab sh -c 'ls -d /tmp/tmp.* 2>/dev/null' </dev/null || true)" ] || fail "sobrou arquivo temporário"

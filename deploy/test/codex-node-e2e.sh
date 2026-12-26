@@ -48,5 +48,5 @@ echo "PASSOU   Comando nativo do Codex recusado; chave do cofre não lida"
 
 node /repo/scripts/gate-nucleo.mjs --binary /usr/local/bin/calango --provider codex --model modelo-de-teste \
 	--token-limit 1000000 --authorize-spend
-[ "$(grep -c '__create_note' /data/openai.log)" = 2 ] || { cat /data/openai.log; echo "FALHOU: o modelo falso deveria chamar a ferramenta duas vezes"; exit 1; }
+[ "$(grep -c '^function_call .*create_note' /data/openai.log)" = 2 ] || { cat /data/openai.log; echo "FALHOU: o modelo falso deveria chamar a ferramenta duas vezes"; exit 1; }
 EOF

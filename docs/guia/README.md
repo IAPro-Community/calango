@@ -27,7 +27,7 @@ Guia em pt-BR para quem vai usar o Calango. Cada página separa o que **já func
 | Cofre de segredos criptografado | disponível |
 | Pareamento de dispositivos por API e tela desktop com QR Code | integrado; cliente móvel pendente |
 | Imagem Docker para VPS | build, volume, instalador e Compose/Caddy testados em ambiente controlado; publicação e homologação pública pendentes |
-| Maestro no VPS | variante `maestro` validada para instalação e atualização; Codex CLI não incluído |
+| Maestro no VPS | variante `maestro` validada para instalação e atualização; inclui o Codex CLI, sem conta (ADR 0030) |
 | Instalador Windows | artefato interno não assinado; homologação final pendente |
 | Pacotes Linux e macOS | .deb/AppImage Linux integrados; DMG configurado, assinatura/notarização e homologação macOS pendentes |
 | Aplicativo de celular | fase 2 |

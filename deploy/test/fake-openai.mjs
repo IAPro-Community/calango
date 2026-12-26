@@ -14,45 +14,32 @@ const usage = {
 };
 let count = 0;
 
-function nextItem(input) {
+// O Codex oferece as ferramentas de MCP direto ou atrás de tool_search, conforme o modelo.
+function findNote(tools) {
+  for (const tool of tools) {
+    if (tool.name?.endsWith('create_note')) return { name: tool.name };
+    const inner = tool.tools?.find((candidate) => candidate.name.endsWith('create_note'));
+    if (inner) return { namespace: tool.name, name: inner.name };
+  }
+  return null;
+}
+
+function nextItem({ input, tools = [] }) {
   const id = `item_${count}`;
-  const asked = JSON.stringify(input.filter((item) => item.role === 'user'));
-  const wants = asked.includes('LER-CHAVE') ? 'shell' : asked.includes('create_note') ? 'note' : '';
-  const search = input.find((item) => item.type === 'tool_search_output');
-  const output = input.find((item) => item.type === 'function_call_output');
+  const call_id = `call_${count}`;
   const say = (text) => ({ type: 'message', id, role: 'assistant', content: [{ type: 'output_text', text }] });
-  if (wants === '') return say('resposta simulada');
+  const call = (tool, args) => ({ type: 'function_call', id, call_id, ...tool, arguments: JSON.stringify(args) });
+  const asked = JSON.stringify(input.filter((item) => item.role === 'user'));
+  const output = input.find((item) => item.type === 'function_call_output');
   if (output) return say(`resultado: ${JSON.stringify(output.output)}`);
-  if (wants === 'shell') {
-    const args = JSON.stringify({ cmd: 'cat /run/secrets/calango_vault_key' });
-    return { type: 'function_call', id, call_id: `call_${count}`, name: 'exec_command', arguments: args };
-  }
-  if (!search) {
-    const args = { query: 'create_note', limit: 5 };
-    return {
-      type: 'tool_search_call',
-      id,
-      call_id: `call_${count}`,
-      execution: 'client',
-      status: 'completed',
-      arguments: args,
-    };
-  }
-  for (const namespace of search.tools) {
-    const tool = namespace.tools?.find((candidate) => candidate.name.endsWith('__create_note'));
-    if (tool) {
-      const args = JSON.stringify({ text: 'nota do teste' });
-      return {
-        type: 'function_call',
-        id,
-        call_id: `call_${count}`,
-        namespace: namespace.name,
-        name: tool.name,
-        arguments: args,
-      };
-    }
-  }
-  return say('ferramenta create_note ausente');
+  if (asked.includes('LER-CHAVE')) return call({ name: 'exec_command' }, { cmd: 'cat /run/secrets/calango_vault_key' });
+  if (!asked.includes('create_note')) return say('resposta simulada');
+  const search = input.find((item) => item.type === 'tool_search_output');
+  const note = findNote([...tools, ...(search?.tools ?? [])]);
+  if (note) return call(note, { text: 'nota do teste' });
+  if (search || !tools.some((tool) => tool.type === 'tool_search')) return say('ferramenta create_note ausente');
+  const query = { query: 'create_note', limit: 5 };
+  return { type: 'tool_search_call', id, call_id, execution: 'client', status: 'completed', arguments: query };
 }
 
 const options = { cert: readFileSync(`${certs}/server.crt`), key: readFileSync(`${certs}/server.key`) };
@@ -64,7 +51,7 @@ const server = https.createServer(options, async (request, response) => {
     return;
   }
   count += 1;
-  const item = nextItem(JSON.parse(body).input);
+  const item = nextItem(JSON.parse(body));
   appendFileSync(logFile, `${item.type} ${item.name ?? ''} ${item.content?.[0].text ?? ''}\n`);
   response.writeHead(200, { 'content-type': 'text/event-stream' });
   const id = `resp_${count}`;

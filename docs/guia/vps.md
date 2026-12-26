@@ -10,7 +10,7 @@ A ideia é o nó rodar num VPS para o agente continuar trabalhando com o computa
 O que já dá para fazer:
 - rodar o nó em Docker com dados persistentes;
 - falar com ele pela API, usando o token local ou dispositivos pareados ([Pareamento](pareamento.md));
-- usar contas Anthropic (chave de API).
+- usar contas Anthropic (chave de API) e, na variante `maestro`, contas Codex.
 
 ## Passo a passo validado
 
@@ -22,7 +22,7 @@ Na raiz do repositório:
 
 ```bash
 docker build -f deploy/Dockerfile.node -t calango/calango .
-# Alternativa com Node.js/npm para o Maestro:
+# Alternativa com Node.js/npm para o Maestro e com o Codex CLI:
 docker build -f deploy/Dockerfile.node --target maestro -t calango/calango:maestro .
 ```
 
@@ -89,6 +89,16 @@ sudo sh deploy/prepare-agent.sh --name "Meu dia" --model MODELO --token-limit 20
 
 O script pede a chave de API da Anthropic sem mostrá-la, guarda no cofre do nó e cria o agente. Ele não chama o modelo. Rodar de novo reaproveita a conta e o agente do mesmo nome; `--keep-key` mantém a chave atual.
 
+Agentes com conta Anthropic por chave de API só conversam: não recebem ferramentas. Para um agente **usar conectores e pedir sua aprovação** em ações externas, use uma conta Codex. Ela exige a variante `maestro` da imagem, que é a padrão do instalador:
+
+```bash
+sudo sh deploy/prepare-agent.sh --provider codex --name "Meu dia" --model MODELO --token-limit 200000
+```
+
+O login é feito pelo navegador: o comando mostra um endereço e um código. Para usar uma chave de API da OpenAI, passe `--key-stdin` e envie a chave pela entrada padrão, a partir de um arquivo protegido ou de um gerenciador de senhas; não a escreva no comando, porque ele fica no histórico. O login fica num arquivo do volume de dados, **fora do cofre**, e entra no backup do nó.
+
+No contêiner, o Codex não consegue rodar comandos próprios: o agente age só pelos conectores que você liberar. Não afrouxe as restrições do contêiner para mudar isso; a chave do cofre fica ao alcance do mesmo usuário.
+
 O limite do Calango é mensal e em **tokens**. Configure também um teto em dinheiro no painel do provedor.
 
 ### 6. Acesso de fora: só com TLS
@@ -109,7 +119,7 @@ sudo sh deploy/backup.sh create  /root/calango.tar
 sudo sh deploy/backup.sh restore /root/calango.tar
 ```
 
-O nó para durante a cópia e volta em seguida. O arquivo contém conversas privadas: guarde-o cifrado e fora do VPS. A chave do cofre **não** está nele; guarde `/opt/calango/secrets/vault.key` à parte, porque sem ela os segredos não voltam.
+O nó para durante a cópia e volta em seguida. O arquivo contém conversas privadas: guarde-o cifrado e fora do VPS. Se houver conta Codex, ele contém também o login dela. A chave do cofre **não** está nele; guarde `/opt/calango/secrets/vault.key` à parte, porque sem ela os segredos não voltam.
 
 Restaurar troca todos os dados. O script salva os atuais ao lado do backup e os devolve se o nó não abrir os dados restaurados. Faça um backup antes de cada atualização: uma versão anterior não abre um banco já atualizado.
 
@@ -148,7 +158,7 @@ isolamento ou o [roteiro do piloto](../../DEV/WEB_PILOTO.md#5-roteiro-de-valida�
 ## Limitações conhecidas
 
 - O Compose atual define o volume, `CALANGO_DATA_DIR` e `CALANGO_VAULT_KEY_FILE`. Precisa do `.env` e do arquivo `secrets/vault.key` preparados pelo instalador, ou da configuração manual documentada em Deployment. Não publique a porta interna do nó.
-- A imagem mínima não contém Node.js/npm. A variante `maestro` contém ambos e tem instalação/atualização do Maestro testadas; nenhuma inclui o Codex CLI por padrão.
+- A imagem mínima não contém Node.js/npm. A variante `maestro` contém ambos e tem instalação/atualização do Maestro testadas. Ela traz o Codex CLI, testado com uma API falsa, ainda não com conta real.
 - O backup do volume Docker foi testado com o instalador real em ambiente descartável, ainda não num VPS real. Não há agendamento nem cópia automática para fora do servidor.
 
 ## Fases futuras

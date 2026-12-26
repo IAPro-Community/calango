@@ -18,6 +18,7 @@ Alterações relevantes serão registradas por versão publicada.
 - Exportação dos dados do dono, com aviso de texto livre não revisado (#46).
 - `deploy/prepare-agent.sh` cria a conta, guarda a chave e cria o primeiro agente num VPS sem Desktop (#72).
 - `deploy/backup.sh` copia e restaura os dados de um nó de VPS (#72).
+- A imagem `maestro` traz o Codex CLI, sem conta. Com `prepare-agent.sh --provider codex`, um agente no VPS usa conectores e pede aprovação (#72, #188).
 
 **Corrigido**
 

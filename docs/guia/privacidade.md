@@ -20,7 +20,7 @@ Dentro dela:
 | Item | Conteúdo |
 |---|---|
 | `calango.db` | banco SQLite: agentes, conversas e mensagens, execuções, rotinas, memórias, aprovações, uso, dispositivos, auditoria e o cofre (criptografado) |
-| `accounts/` | uma pasta `CODEX_HOME` para cada conta Codex extra, com o login dela |
+| `accounts/` | uma pasta `CODEX_HOME` para cada conta Codex extra, com o login dela em arquivo, fora do cofre |
 | `maestro/` | versões instaladas do Maestro (`versions/<versão>`) e o perfil de login do Codex do Maestro (`.codex`), um só para todas as versões |
 | `skills/` | índice e cópias das skills que você importou |
 | `workspace/` | pasta de trabalho dos agentes |
