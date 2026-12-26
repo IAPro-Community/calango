@@ -86,6 +86,56 @@ out=$(printf '%s\n' "$KEY" | prepare --name "Segundo" --model modelo-teste --tok
 api /v1/vault | grep -q '"name":"anthropic-piloto-2-api-key"' || fail "a segunda conta não tem chave própria"
 ok "rodar de novo não duplica, e outra conta tem chave própria"
 
+token_hash() { node exec -T calango calango print-token | sha256sum; }
+backup() { lab sh /deploy/backup.sh "$@" 2>&1 </dev/null; }
+token=$(token_hash)
+out=$(backup create /root/a.tar) || fail "$out"
+api /healthz >/dev/null || fail "o nó não voltou depois do backup"
+lab tar -xOf /root/a.tar ./calango.db </dev/null | grep -q "$KEY" && fail "a chave está em texto puro no backup"
+lab grep -qF "$(lab cat /opt/calango/secrets/vault.key </dev/null)" /root/a.tar </dev/null && fail "a chave do cofre entrou no backup"
+[ "$(lab stat -c %a /root/a.tar </dev/null)" = 600 ] || fail "o backup pode ser lido por outros usuários"
+if out=$(backup create /root/a.tar); then fail "sobrescreveu um backup"; fi
+ok "backup criado com o nó de volta, sem chave e só para o dono"
+
+lab sh /deploy/install.sh --uninstall </dev/null >/dev/null 2>&1
+lab docker volume rm calango_calango-data </dev/null >/dev/null
+lab sh /deploy/install.sh --image "$IMAGE" --no-pull </dev/null >/dev/null 2>&1 || fail "a reinstalação falhou"
+[ "$(api /v1/agents | count '"name":')" = 0 ] || fail "o volume novo deveria estar vazio"
+[ "$(token_hash)" != "$token" ] || fail "o volume novo deveria ter outro token"
+out=$(backup restore /root/a.tar --yes) || fail "$out"
+[ "$(token_hash)" = "$token" ] || fail "o token não voltou"
+[ "$(api /v1/agents | count '"name":')" = 2 ] || fail "os agentes não voltaram"
+api /v1/vault | grep -q '"name":"anthropic-piloto-2-api-key"' || fail "o cofre não voltou"
+ok "volume perdido é recuperado: token, agentes e cofre"
+
+lab sh -c 'head -c 20000 /root/a.tar >/root/cortado.tar; echo x >/root/x; tar -C /root -cf /root/outro.tar ./x' </dev/null
+for bad in cortado outro; do
+	if out=$(backup restore "/root/$bad.tar" --yes); then fail "aceitou $bad.tar"; fi
+done
+if out=$(backup restore /root/a.tar); then fail "restaurou sem confirmação"; fi
+[ "$(token_hash)" = "$token" ] || fail "uma recusa alterou os dados"
+ok "arquivo cortado, de outra origem ou sem confirmação é recusado sem alterar dados"
+
+# Um banco que o nó não abre: os dados que funcionavam precisam voltar.
+lab sh -c 'mkdir /root/ruim; head -c 8192 /dev/urandom >/root/ruim/calango.db; tar -C /root/ruim -cf /root/ruim.tar .' </dev/null
+if out=$(backup restore /root/ruim.tar --yes); then fail "disse que restaurou um banco inválido"; fi
+[ "$(token_hash)" = "$token" ] || fail "os dados anteriores não voltaram"
+[ "$(api /v1/agents | count '"name":')" = 2 ] || fail "os agentes anteriores não voltaram"
+ok "restauração que o nó não abre é desfeita"
+
+# Interrupção logo depois de os dados atuais serem salvos, isto é, durante a troca.
+lab sh -c '
+	rm -f /root/a.tar.antes*
+	sh /deploy/backup.sh restore /root/a.tar --yes >/root/int.log 2>&1 &
+	until ls /root/a.tar.antes* 2>/dev/null | grep -qv parcial; do sleep 0.02; done
+	kill -TERM $!
+	wait $! && exit 1
+	grep -q "anteriores foram devolvidos" /root/int.log
+' </dev/null || fail "a interrupção não devolveu os dados: $(lab cat /root/int.log </dev/null)"
+[ "$(token_hash)" = "$token" ] || fail "o nó não voltou depois da interrupção"
+[ "$(api /v1/agents | count '"name":')" = 2 ] || fail "os agentes sumiram depois da interrupção"
+ok "restauração interrompida é desfeita"
+
 node logs --no-color 2>&1 | grep -q "$KEY" && fail "a chave apareceu nos logs"
 [ -z "$(lab sh -c 'ls -d /tmp/tmp.* 2>/dev/null' </dev/null || true)" ] || fail "sobrou arquivo temporário"
 ok "chave ausente dos logs e nenhum temporário deixado"
