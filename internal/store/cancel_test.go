@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"math/rand/v2"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +15,12 @@ import (
 // progress. With modernc.org/sqlite v1.35.0 the pool could get that connection back with the
 // write lock still held: later writes failed with "database is locked" or never returned.
 func TestCancelledTransactionReleasesTheWriteLock(t *testing.T) {
-	st := openTestStore(t)
+	// On disk, as in the daemon: a memory database vanishes when its last connection is dropped.
+	st, err := Open(context.Background(), filepath.Join(t.TempDir(), "calango.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
 	agent := strings.Repeat("a", 26)
 	if _, err := st.db.Exec(`INSERT INTO agents (id, owner_id, name, token_limit_month, created_at, updated_at)
 		VALUES (?, 'owner', 'Assistant', 100, 'x', 'x')`, agent); err != nil {
