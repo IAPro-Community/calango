@@ -27,6 +27,17 @@ Na segunda-feira, planeje pelas horas disponíveis de cada pessoa, contando revi
 
 Em um nó de teste, registrar a versão, o ambiente e o orçamento aprovado. Pela API/CLI, enviar uma mensagem ao agente, acompanhar a resposta e conferir o consumo. Criar uma rotina, confirmar uma execução no horário configurado e consultar o resultado após reiniciar o nó. Em uma execução separada, solicitar uma ação externa em destino controlado, confirmar a espera antes da aprovação e conferir resultado e trilha de auditoria depois da decisão. Registrar as evidências e limitações em #31, com indicação dos testes que usaram fixtures. As sessões reais de #53 e #57 exigem autorização de execução e, quando houver consumo de modelo, orçamento aprovado.
 
+O roteiro `scripts/gate-nucleo.mjs` executa tudo isso num nó descartável, com o daemon e o relógio reais, em cerca de dois minutos. O relatório não contém mensagens, chaves nem caminhos.
+
+```bash
+go build -o bin/calango ./cmd/calango
+node scripts/gate-nucleo.mjs --binary bin/calango          # provedor simulado: prova só o roteiro
+node scripts/gate-nucleo.mjs --binary bin/calango --provider codex --model MODELO \
+  --token-limit 200000 --prices /caminho/tarifa.json --authorize-spend --report nucleo.md
+```
+
+Com provedor real, ele faz quatro chamadas com o Codex e duas com a Anthropic, e gasta da conta usada. O Codex usa o login já feito no computador. A conta Anthropic por chave de API não recebe ferramentas, então a aprovação externa só é demonstrada com o Codex. A tarifa é a [aprovada pelo PO](COST_AUDIT_ACCEPTANCE.md), e a comparação com o painel do provedor é feita pela pessoa.
+
 ## MVP Web · Planejar meu dia
 
 A primeira experiência atende pessoas sem perfil técnico. A promessa é receber um plano com prioridades e próximos passos a partir das pendências informadas, na hora ou no horário escolhido. A equipe prepara o provedor e entrega um link individual para um ambiente isolado por participante no nó de referência. A experiência em português brasileiro inclui estados de execução, falha e custo.

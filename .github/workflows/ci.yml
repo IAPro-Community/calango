@@ -125,6 +125,11 @@ jobs:
             --previous-binary "$work/previous" \
             --current-binary "$work/current" \
             --summary "$GITHUB_STEP_SUMMARY"
+      - name: Roteiro do núcleo com provedor simulado (#31)
+        timeout-minutes: 5
+        run: |
+          go build -o "$RUNNER_TEMP/calango-nucleo" ./cmd/calango
+          node scripts/gate-nucleo.mjs --binary "$RUNNER_TEMP/calango-nucleo" --report "$GITHUB_STEP_SUMMARY"
       - run: test -z "$(gofmt -l cmd internal)"
 
   cross-build:
