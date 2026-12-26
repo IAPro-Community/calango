@@ -21,6 +21,7 @@ Alterações relevantes serão registradas por versão publicada.
 
 **Corrigido**
 
+- Agentes com conta Codex conseguem usar ferramentas que escrevem. O Codex as cancelava antes de o Calango pedir a sua aprovação.
 - Parar uma execução no instante de uma gravação podia travar o banco, e o daemon deixava de gravar por tempo indeterminado. O driver SQLite foi atualizado.
 
 **Compatibilidade e atualização**
