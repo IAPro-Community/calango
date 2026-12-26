@@ -379,13 +379,15 @@ jobs:
       - name: Build the Web client for the embedded assets
         run: npm run web:build
       - name: Shellcheck
-        run: shellcheck -s sh deploy/install.sh deploy/test/maestro-vps-e2e.sh
+        run: shellcheck -s sh deploy/install.sh deploy/prepare-agent.sh deploy/test/maestro-vps-e2e.sh deploy/test/vps-node-e2e.sh
       - name: Compose e Caddyfile versionados batem com o instalador
         run: |
           sh deploy/install.sh --print-compose | diff -u deploy/docker-compose.yml -
           sh deploy/install.sh --print-caddyfile | diff -u deploy/Caddyfile -
       - name: Build the node image
         run: docker build -f deploy/Dockerfile.node -t calango/calango:ci .
+      - name: Nó sem Desktop, em Docker aninhado
+        run: sh deploy/test/vps-node-e2e.sh calango/calango:ci
       - name: Instalação limpa
         run: sudo env CALANGO_TEST_LOOPBACK=1 sh deploy/install.sh --domain calango.test --image calango/calango:ci --no-pull --tls-internal
       - name: Healthz pelo proxy, token e idempotência
