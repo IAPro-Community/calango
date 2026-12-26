@@ -79,7 +79,19 @@ docker exec calango calango pairing-code --scope read
 
 Imagens anteriores a este comando não o reconhecem; atualize antes de usá-lo. O escopo é obrigatório: `full` (tudo, inclusive conversar com agentes), `approve_only` ou `read`. Não existe senha de administrador: quem controla o servidor gera o código.
 
-### 5. Acesso de fora: só com TLS
+### 5. Criar o primeiro agente sem o Desktop
+
+O Web não cria agente, e o desktop não se conecta a um nó remoto. Num VPS montado pelo `deploy/install.sh`, use:
+
+```bash
+sudo sh deploy/prepare-agent.sh --name "Meu dia" --model MODELO --token-limit 200000
+```
+
+O script pede a chave de API da Anthropic sem mostrá-la, guarda no cofre do nó e cria o agente. Ele não chama o modelo. Rodar de novo reaproveita a conta e o agente do mesmo nome; `--keep-key` mantém a chave atual.
+
+O limite do Calango é mensal e em **tokens**. Configure também um teto em dinheiro no painel do provedor.
+
+### 6. Acesso de fora: só com TLS
 
 A porta 7317 nunca deve ficar aberta sem TLS. Dois caminhos:
 
@@ -88,7 +100,7 @@ A porta 7317 nunca deve ficar aberta sem TLS. Dois caminhos:
 
 O instalador `deploy/install.sh` gera Compose e Caddy, configura o segredo do cofre e mantém o nó sem porta publicada. A integração com TLS interno foi testada em ambiente controlado; DNS/certificados públicos e rede privada ainda exigem homologação. Veja [Deployment](../../DEV/DEPLOYMENT.md) antes de expor qualquer serviço.
 
-### 6. Pré-checagem do piloto Web (somente em ambiente autorizado)
+### 7. Pré-checagem do piloto Web (somente em ambiente autorizado)
 
 O guia manual acima é para a API. No VPS com Caddy do instalador, o Web começa
 desligado: use `--enable-web` na instalação do candidato. Reinstalar sem essa flag
