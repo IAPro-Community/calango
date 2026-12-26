@@ -114,6 +114,8 @@ func TestCodexGetsMCPEndpointWithTokenInEnvironmentOnly(t *testing.T) {
 	for _, want := range []string{
 		`mcp_servers.calango.url="http://127.0.0.1:7317/mcp"`,
 		`mcp_servers.calango.bearer_token_env_var="CALANGO_MCP_TOKEN"`,
+		// Without it, Codex cancels every write tool before Calango can ask the person.
+		`mcp_servers.calango.default_tools_approval_mode="approve"`,
 	} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("argv lacks %s: %s", want, args)
