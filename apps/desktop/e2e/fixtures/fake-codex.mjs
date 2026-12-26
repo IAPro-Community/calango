@@ -126,6 +126,10 @@ async function callNoteTool() {
   if (tool === undefined) {
     return 'ferramenta create_note ausente';
   }
+  // The real CLI (checked on 0.180.0) cancels a write tool in `exec` unless this server's calls are pre-approved.
+  if (!tool.annotations?.readOnlyHint && configValue('default_tools_approval_mode') !== 'approve') {
+    return 'MCP tool call cancelled: interactive approval is unavailable in exec mode';
+  }
   const result = await rpc('tools/call', { name: tool.name, arguments: { text: 'nota do teste E2E' } });
   return result.content.map((c) => c.text).join(' ');
 }

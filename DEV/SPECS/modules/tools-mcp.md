@@ -25,7 +25,7 @@ Agent tools via MCP, scoped per agent, with approval for anything that writes.
 - Decision: the per-turn token goes in the environment variable `CALANGO_MCP_TOKEN`, not in the URL. See `DEV/ADR/0018-mcp-gateway-por-turno.md`.
 - Not built: connector credentials; Calango's own tools other than `memory_save` (`next_steps`, `ask_person`, `routine_finish`, `task_update`); the MCP server for external clients (phase 4); the MCP server's `instructions`; a custom refusal for hidden tools; a cached tool list.
 - Anthropic direct and other non-Codex providers ignore the gateway in V1.
-- Live check still open: Codex 0.171 with `sandbox: workspace-write` reaching the loopback gateway and the `mcp_servers` keys. Needs owner authorisation for a model call.
+- Codex 0.180.0 reaches the loopback gateway and honours the `mcp_servers` keys; checked with the real CLI against a local fake of the OpenAI API (ADR 0018, amendment of 2026-12-26). A run with a real account is still open and needs owner authorisation.
 
 ## Cadastro e diagnóstico na beta (#57)
 

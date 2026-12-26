@@ -46,3 +46,11 @@ The MCP client and server come from the official Go SDK, `github.com/modelcontex
 - `memory_save` is a built-in tool with no connector prefix. It saves an agent-scoped memory of the turn's agent; the scope and agent come from the turn, never from the arguments. It needs no approval: the person sees, edits and deletes every memory (`DEV/SPECS/modules/memory.md`).
 - Other built-ins (`next_steps`, `ask_person`, `routine_finish`, `task_update`) are still not built.
 - The live Codex check remains unverified.
+
+## Amendment (2026-12-26): checked against a real Codex, write approvals delegated to Calango
+
+- Checked with Codex CLI 0.180.0 inside the node container and a local fake of the OpenAI API, so without a real account or a paid call. The config keys above work and the token authenticates. Whether `workspace-write` blocks loopback for MCP: it does not, the CLI itself makes the MCP calls.
+- `codex exec` cannot ask a person. By default it cancels every tool that is not marked read-only (`MCP tool call cancelled: interactive approval is unavailable in exec mode`), so a connector write never reached the gateway and no approval was ever requested. `approval_policy="never"` cancels it as well.
+- Decision: pass `mcp_servers.calango.default_tools_approval_mode="approve"`. It covers only the `calango` server of the turn. Codex stops deciding, and decision 4 decides: the gateway holds each connector write until the person approves it, and a denial has no effect. The sandbox for native commands is unchanged.
+- A tool call held for 123 s was not cut by Codex, so the two-minute window needs no other setting.
+- The fake Codex of the tests now refuses like the real one when the setting is absent.

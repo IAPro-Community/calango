@@ -193,6 +193,10 @@ func (c *Codex) Complete(ctx context.Context, req gateway.Request, stream func(g
 		args = append(args,
 			"-c", fmt.Sprintf("mcp_servers.calango.url=%q", req.Tools.URL),
 			"-c", fmt.Sprintf("mcp_servers.calango.bearer_token_env_var=%q", mcpTokenEnv),
+			// `codex exec` cannot ask a person, so it cancels every write tool it would ask
+			// about. This hands the decision for this server alone to Calango's gateway,
+			// which holds each connector write until the person approves it (ADR 0018).
+			"-c", `mcp_servers.calango.default_tools_approval_mode="approve"`,
 		)
 	}
 	args = append(args, "-")
