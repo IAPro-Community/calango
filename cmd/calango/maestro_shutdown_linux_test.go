@@ -19,6 +19,7 @@ import (
 
 func TestMaestroShutdownDaemonFixture(t *testing.T) {
 	if os.Getenv("CALANGO_MAESTRO_SHUTDOWN_FIXTURE") == "1" {
+		os.Args = []string{"calango"} // only a bare call starts the daemon
 		main()
 		os.Exit(0)
 	}
