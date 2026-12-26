@@ -19,6 +19,7 @@ Alterações relevantes serão registradas por versão publicada.
 
 **Compatibilidade e atualização**
 
+- `calango help` mostra os comandos, e um comando desconhecido é recusado. Antes, os dois iniciavam o daemon e atualizavam o banco.
 - O banco vai do esquema 0020 ao 0024 na primeira abertura. A volta exige restaurar o backup feito antes: veja [DEV/BACKUP_RESTORE.md](DEV/BACKUP_RESTORE.md).
 - Aprovar uma skill exige `version`, e importar um modelo exige o `digest` da prévia.
 
