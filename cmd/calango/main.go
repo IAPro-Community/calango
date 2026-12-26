@@ -54,6 +54,9 @@ const (
 const desktopOrigin = "app://calango"
 
 func main() {
+	if code, done := answerWithoutDaemon(os.Args[1:], os.Stdout, os.Stderr); done {
+		os.Exit(code)
+	}
 	printingToken := len(os.Args) > 1 && os.Args[1] == "print-token"
 	inspectingUsage := len(os.Args) > 1 && os.Args[1] == "usage-pending"
 	headless := len(os.Args) > 1 && headlessCommands[os.Args[1]]

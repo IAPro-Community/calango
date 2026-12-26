@@ -379,7 +379,7 @@ jobs:
       - name: Build the Web client for the embedded assets
         run: npm run web:build
       - name: Shellcheck
-        run: shellcheck -s sh deploy/install.sh deploy/prepare-agent.sh deploy/test/maestro-vps-e2e.sh deploy/test/vps-node-e2e.sh
+        run: shellcheck -s sh deploy/install.sh deploy/prepare-agent.sh deploy/backup.sh deploy/test/maestro-vps-e2e.sh deploy/test/vps-node-e2e.sh
       - name: Compose e Caddyfile versionados batem com o instalador
         run: |
           sh deploy/install.sh --print-compose | diff -u deploy/docker-compose.yml -

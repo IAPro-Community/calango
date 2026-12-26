@@ -17,9 +17,15 @@ Alterações relevantes serão registradas por versão publicada.
 - Projetos autorizados (só dentro da pasta pessoal ou de `CALANGO_PROJECTS_ROOT`), worktree por tarefa, árvore de arquivos, diff e editor (#82, #83, #85).
 - Exportação dos dados do dono, com aviso de texto livre não revisado (#46).
 - `deploy/prepare-agent.sh` cria a conta, guarda a chave e cria o primeiro agente num VPS sem Desktop (#72).
+- `deploy/backup.sh` copia e restaura os dados de um nó de VPS (#72).
+
+**Corrigido**
+
+- Parar uma execução no instante de uma gravação podia travar o banco, e o daemon deixava de gravar por tempo indeterminado. O driver SQLite foi atualizado.
 
 **Compatibilidade e atualização**
 
+- `calango help` mostra os comandos, e um comando desconhecido é recusado. Antes, os dois iniciavam o daemon e atualizavam o banco.
 - O banco vai do esquema 0020 ao 0024 na primeira abertura. A volta exige restaurar o backup feito antes: veja [DEV/BACKUP_RESTORE.md](DEV/BACKUP_RESTORE.md).
 - Aprovar uma skill exige `version`, e importar um modelo exige o `digest` da prévia.
 
