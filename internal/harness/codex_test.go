@@ -185,6 +185,32 @@ func TestCodexSignedOutFailsBeforeRunningExec(t *testing.T) {
 	}
 }
 
+// Codex 0.180 does not say "Logged in" for an API key; only the exit code tells.
+func TestCodexAcceptsAPIKeyLogin(t *testing.T) {
+	c, dir := newFakeCodex(t)
+	if err := os.WriteFile(filepath.Join(dir, "FAKE_API_KEY_LOGIN"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, err := c.Available(context.Background())
+	if err != nil || !status.SignedIn {
+		t.Fatalf("Available = %+v, %v; want signed in", status, err)
+	}
+	if _, err := c.Complete(context.Background(), request("hi"), nil); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+}
+
+func TestCodexUnreadableLoginIsNotSignedIn(t *testing.T) {
+	c, dir := newFakeCodex(t)
+	if err := os.WriteFile(filepath.Join(dir, "FAKE_BROKEN_LOGIN"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, err := c.Available(context.Background())
+	if err == nil || status.SignedIn {
+		t.Fatalf("Available = %+v, %v; want an error and signed out", status, err)
+	}
+}
+
 func TestCodexNotInstalled(t *testing.T) {
 	c, err := NewCodex(filepath.Join(t.TempDir(), "no-such-codex"), t.TempDir(), "")
 	if err != nil {

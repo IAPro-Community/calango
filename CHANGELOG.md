@@ -21,6 +21,7 @@ Alterações relevantes serão registradas por versão publicada.
 
 **Corrigido**
 
+- Contas Codex com login por chave de API são reconhecidas. Antes, só o login pelo ChatGPT funcionava.
 - Parar uma execução no instante de uma gravação podia travar o banco, e o daemon deixava de gravar por tempo indeterminado. O driver SQLite foi atualizado.
 
 **Compatibilidade e atualização**
