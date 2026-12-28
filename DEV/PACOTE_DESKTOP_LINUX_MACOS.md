@@ -55,16 +55,16 @@ Sem `.deb` anterior, o script reempacota o atual com a versão `<versão>~anteri
 
 O job `desktop-linux-package` roda o empacotamento e esse teste, extrai e verifica o AppImage e disponibiliza os dois pacotes, com `ORIGEM.txt` e `SHA256SUMS`, temporariamente no artefato `calango-linux-interno-nao-assinado-x64` (Actions, 14 dias). O job não entrou no `quality-gate`.
 
-### Comparar duas builds reais antes de testar no Pop!_OS
+### Comparar duas builds reais antes de testar na sessão Linux
 
 Baixe os dois ZIPs de runs bem-sucedidas da `develop` com SHAs distintos, em pastas separadas. Antes de descompactar cada ZIP, calcule seu `sha256sum` e compare com o digest do artefato publicado na página da execução do GitHub Actions (não com o manifesto dentro do ZIP). Confira também o commit e a run de origem; se não conseguir confirmar ou houver divergência, não extraia nem instale. Só depois confira `sha256sum --check SHA256SUMS`, no diretório dos pacotes extraídos, e registre os SHAs, runs e checksums. Confira `dpkg-deb -f arquivo.deb Version` para ambos.
 
 - Versões de pacote diferentes, anterior menor: `bash scripts/test-linux-package.sh <atual.deb> <anterior.deb>`.
 - Mesma versão, builds diferentes: `bash scripts/test-linux-package.sh <atual.deb> <anterior.deb> --same-version-distinct-builds`. O teste compara o daemon e o app empacotado e recusa cargas idênticas; roda a reinstalação via apt sem alterar versões.
 
-O segundo caminho comprova preservação de estado entre builds no contêiner. Não é upgrade de versão nem aceite de Pop!_OS. O job padrão de empacotamento mantém a comparação com o pacote reempacotado. A CI `Reinstalação entre builds Linux`, executada em PRs que tocam o script ou o próprio workflow, compila a revisão histórica `627cffd` e o commit de integração do PR em runners independentes. Confere a origem, os checksums e a carga que o apt realmente instalou antes dos testes de continuidade no Ubuntu. Isso não valida uma sessão gráfica ou um keyring reais.
+O segundo caminho comprova preservação de estado entre builds no contêiner. A prova cobre reinstalação entre builds no contêiner. O job padrão de empacotamento mantém a comparação com o pacote reempacotado. A CI `Reinstalação entre builds Linux`, executada em PRs que tocam o script ou o próprio workflow, compila a revisão histórica `627cffd` e o commit de integração do PR em runners independentes. Confere a origem, os checksums e a carga que o apt realmente instalou antes dos testes de continuidade no Ubuntu. Isso não valida uma sessão gráfica ou um keyring reais.
 
-### Testar no Pop!_OS x64
+### Testar em Linux x86_64
 
 Nas Actions do commit escolhido, baixe o ZIP do artefato `calango-linux-interno-nao-assinado-x64` de uma execução bem-sucedida da `develop`. **Não descompacte nem instale manualmente antes de confirmar a origem do ZIP.** Para percorrer os itens da #285 e gerar o relatório sem dados pessoais, use o roteiro abaixo com o ZIP original:
 
@@ -76,7 +76,7 @@ O roteiro requer `python3` e `unzip` (com `gh` para comprovação automática da
 
 A leitura prévia do índice do ZIP ainda consome memória proporcional ao diretório central do arquivo. Esse roteiro verifica a origem e impede a extração integral antes da confirmação; não é uma proteção geral contra arquivos malformados de tamanho arbitrário.
 
-Para testar a atualização, comece com um pacote anterior cuja origem e integridade já tenham sido validadas e que esteja instalado. Abra o menu **Calango Desktop**, crie dados descartáveis e execute o roteiro acima com o ZIP do pacote novo para instalar por cima. A pergunta sobre atualização por cima só aparece se havia estado dpkg realmente instalado, dados, manifesto anterior distinto do candidato e verificação dos arquivos cobertos sem diagnóstico; depois, o candidato também precisa passar pelas conferências de estado, versão, manifesto e arquivos. Uma versão diferente ou uma ordem de linhas diferente com os mesmos registros do manifesto não demonstra outra build. Não registre atualização por cima como demonstrada se essas condições não forem atendidas. Verifique se o app abre pela entrada de menu, se os dados continuam disponíveis e se uma operação que usa o cofre funciona no keyring da sessão. Registre versão do sistema, versão anterior e atual e resultados, sem anexar tokens ou dados pessoais. Instalação/atualização real no Pop!_OS e a integração com seu keyring não são comprovadas pelo contêiner.
+Para testar a atualização, comece com um pacote anterior cuja origem e integridade já tenham sido validadas e que esteja instalado. Abra o menu **Calango Desktop**, crie dados descartáveis e execute o roteiro acima com o ZIP do pacote novo para instalar por cima. A pergunta sobre atualização por cima só aparece se havia estado dpkg realmente instalado, dados, manifesto anterior distinto do candidato e verificação dos arquivos cobertos sem diagnóstico; depois, o candidato também precisa passar pelas conferências de estado, versão, manifesto e arquivos. Uma versão diferente ou uma ordem de linhas diferente com os mesmos registros do manifesto não demonstra outra build. Não registre atualização por cima como demonstrada se essas condições não forem atendidas. Verifique se o app abre pela entrada de menu, se os dados continuam disponíveis e se uma operação que usa o cofre funciona no keyring da sessão. Registre versão do sistema, versão anterior e atual e resultados, sem anexar tokens ou dados pessoais. Instalação e atualização na sessão gráfica Linux e a integração com seu keyring não são comprovadas pelo contêiner.
 
 ## macOS (pendente de credenciais)
 
