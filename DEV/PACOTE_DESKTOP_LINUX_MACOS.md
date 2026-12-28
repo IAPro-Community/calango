@@ -62,7 +62,7 @@ Baixe os dois ZIPs de runs bem-sucedidas da `develop` com SHAs distintos, em pas
 - Versões de pacote diferentes, anterior menor: `bash scripts/test-linux-package.sh <atual.deb> <anterior.deb>`.
 - Mesma versão, builds diferentes: `bash scripts/test-linux-package.sh <atual.deb> <anterior.deb> --same-version-distinct-builds`. O teste compara o daemon e o app empacotado e recusa cargas idênticas; roda a reinstalação via apt sem alterar versões.
 
-O segundo caminho comprova preservação de estado entre builds no contêiner. A prova cobre reinstalação entre builds no contêiner. O job padrão de empacotamento mantém a comparação com o pacote reempacotado. A CI `Reinstalação entre builds Linux`, executada em PRs que tocam o script ou o próprio workflow, compila a revisão histórica `627cffd` e o commit de integração do PR em runners independentes. Confere a origem, os checksums e a carga que o apt realmente instalou antes dos testes de continuidade no Ubuntu. Isso não valida uma sessão gráfica ou um keyring reais.
+O segundo caminho comprova preservação de estado por reinstalação entre builds no contêiner. O job padrão de empacotamento mantém a comparação com o pacote reempacotado. A CI `Reinstalação entre builds Linux`, executada em PRs que tocam o script ou o próprio workflow, compila a revisão histórica `627cffd` e o commit de integração do PR em runners independentes. Confere a origem, os checksums e a carga que o apt realmente instalou antes dos testes de continuidade no Ubuntu. Isso não valida uma sessão gráfica ou um keyring reais.
 
 ### Testar em Linux x86_64
 
