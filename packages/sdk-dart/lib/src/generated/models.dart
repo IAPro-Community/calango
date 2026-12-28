@@ -3544,23 +3544,22 @@ final class UsageRow {
   }
 }
 
-/// scope defaults to full.
 final class PairingCodeInput {
   const PairingCodeInput({
-    this.scope,
+    required this.scope,
   });
 
   factory PairingCodeInput.fromJson(Map<String, Object?> json) {
     return PairingCodeInput(
-      scope: json['scope'] == null ? null : DeviceScope.fromJson(json['scope'] as String),
+      scope: DeviceScope.fromJson(json['scope'] as String),
     );
   }
 
-  final DeviceScope? scope;
+  final DeviceScope scope;
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
-      'scope': ?scope?.toJson(),
+      'scope': scope.toJson(),
     };
   }
 }

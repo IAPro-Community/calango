@@ -44,11 +44,11 @@ final class CalangoClient {
   /// Creates a single-use pairing code
   ///
   /// Requires a device with full scope. Codes expire after 5 minutes.
-  Future<PairingCode> createPairingCode({PairingCodeInput? body}) async {
+  Future<PairingCode> createPairingCode(PairingCodeInput body) async {
     final response = await _transport.sendJson(
       'POST',
       '/v1/pairing-codes',
-      body: body?.toJson(),
+      body: body.toJson(),
     );
     return PairingCode.fromJson(response as Map<String, Object?>);
   }

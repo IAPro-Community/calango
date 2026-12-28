@@ -126,7 +126,7 @@ type pairResponse struct {
 	Scope    string `json:"scope"`
 }
 
-// pairingCodeRequest is the optional body of POST /v1/pairing-codes.
+// pairingCodeRequest is the body of POST /v1/pairing-codes.
 type pairingCodeRequest struct {
 	Scope core.DeviceScope `json:"scope"`
 }
@@ -202,8 +202,12 @@ func (h *handler) pair(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) createPairingCode(w http.ResponseWriter, r *http.Request) {
 	var body pairingCodeRequest
-	if err := decodeOptionalJSON(w, r, &body); err != nil {
+	if err := decodeJSON(w, r, &body); err != nil {
 		writeServiceError(w, err)
+		return
+	}
+	if body.Scope == "" {
+		writeError(w, http.StatusBadRequest, codeInvalidInput, "scope is required")
 		return
 	}
 	issued, err := h.devices.CreatePairingCode(r.Context(), h.ownerID, principalOf(r.Context()).deviceID, body.Scope)

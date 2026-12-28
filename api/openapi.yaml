@@ -95,7 +95,7 @@ paths:
       summary: Creates a single-use pairing code
       description: Requires a device with full scope. Codes expire after 5 minutes.
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/PairingCodeInput" }
@@ -2641,7 +2641,7 @@ components:
       enum: [full, approve_only, read]
     PairingCodeInput:
       type: object
-      description: scope defaults to full.
+      required: [scope]
       properties:
         scope: { $ref: "#/components/schemas/DeviceScope" }
     PairingCode:
