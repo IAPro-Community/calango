@@ -2312,9 +2312,8 @@ export interface components {
          * @enum {string}
          */
         DeviceScope: "full" | "approve_only" | "read";
-        /** @description scope defaults to full. */
         PairingCodeInput: {
-            scope?: components["schemas"]["DeviceScope"];
+            scope: components["schemas"]["DeviceScope"];
         };
         PairingCode: {
             /** @description 8 characters, shown once */
@@ -2423,7 +2422,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["PairingCodeInput"];
             };

@@ -14,13 +14,13 @@ type pairedDevice struct {
 	Scope    string `json:"scope"`
 }
 
-// issuePairingCode asks the desktop for a code. An empty scope sends no body.
+// issuePairingCode asks the desktop for a code. Empty scope selects full explicitly.
 func issuePairingCode(t *testing.T, h http.Handler, scope string) string {
 	t.Helper()
-	body := ""
-	if scope != "" {
-		body = fmt.Sprintf(`{"scope":%q}`, scope)
+	if scope == "" {
+		scope = "full"
 	}
+	body := fmt.Sprintf(`{"scope":%q}`, scope)
 	rec := call(t, h, http.MethodPost, "/v1/pairing-codes", testToken, body)
 	expectStatus(t, rec, http.StatusCreated)
 	var out struct {
@@ -43,6 +43,15 @@ func pairDevice(t *testing.T, h http.Handler, code string) pairedDevice {
 		t.Fatalf("decode pair response: %v", err)
 	}
 	return out
+}
+
+func TestPairingCodeRequiresExplicitScope(t *testing.T) {
+	h := newTestHandler(t)
+	rec := call(t, h, http.MethodPost, "/v1/pairing-codes", testToken, "")
+	expectStatus(t, rec, http.StatusBadRequest)
+	if got := errorCode(t, rec); got != codeInvalidInput {
+		t.Fatalf("error code = %q, want %q", got, codeInvalidInput)
+	}
 }
 
 func TestPairingFlowIssuesWorkingToken(t *testing.T) {
