@@ -39,6 +39,50 @@ func TestRepeatedWrongCodesRevokeEveryPendingCode(t *testing.T) {
 	}
 }
 
+func TestRestartRevokesPendingCodesAndAuditsReason(t *testing.T) {
+	database, err := store.OpenMemory(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	repo := &countingRepo{Store: database}
+	clock := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	first, err := NewService(repo, func() time.Time { return clock }, core.NewID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := issueCode(t, first, core.ScopeFull)
+
+	second, err := NewService(repo, func() time.Time { return clock.Add(time.Second) }, core.NewID)
+	if err != nil {
+		t.Fatalf("restart service: %v", err)
+	}
+	if len(repo.events) != 1 || repo.removed != 1 {
+		t.Fatalf("startup revocations = %d, codes removed = %d, want 1 and 1", len(repo.events), repo.removed)
+	}
+	if ev := repo.events[0]; ev.Action != "pairing_code.revoked" || ev.ActorKind != "system" || ev.Facts["reason"] != "daemon_restart" {
+		t.Fatalf("startup audit event = %+v", ev)
+	}
+	if _, err := second.Pair(context.Background(), code, "Phone", "ios"); !errors.Is(err, core.ErrUnauthorized) {
+		t.Fatalf("pair with code from previous process: err = %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestStartupFailsClosedWhenPendingCodeRevocationCannotBeStored(t *testing.T) {
+	database, err := store.OpenMemory(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	if _, err := NewService(database, time.Now, core.NewID); err != nil {
+		t.Fatal(err)
+	}
+	repo := &countingRepo{Store: database, failures: 1}
+	if _, err := NewService(repo, time.Now, core.NewID); err == nil {
+		t.Fatal("NewService succeeded without persisting startup revocation")
+	}
+}
+
 func TestWrongCodesBelowTheLimitKeepThePendingCode(t *testing.T) {
 	clock := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
 	svc := newTestService(t, &clock)
@@ -99,11 +143,12 @@ func TestOwedRevocationFailsClosedUntilStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	repo := &countingRepo{Store: database, failures: 3}
+	repo := &countingRepo{Store: database}
 	svc, err := NewService(repo, time.Now, core.NewID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	repo.failures = 3
 	ctx := context.Background()
 	code := issueCode(t, svc, core.ScopeFull)
 	wrongCodes(t, svc, core.PairingMaxFailures-1)
@@ -168,7 +213,7 @@ func TestClockIsReadUnderThePairingLock(t *testing.T) {
 	reads := 0
 	svc, err = NewService(database, func() time.Time {
 		reads++
-		if svc.pairMu.TryLock() {
+		if svc != nil && svc.pairMu.TryLock() {
 			svc.pairMu.Unlock()
 			t.Error("the clock was read without the pairing lock")
 		}
@@ -182,8 +227,8 @@ func TestClockIsReadUnderThePairingLock(t *testing.T) {
 	if _, err := svc.Pair(context.Background(), code, "Phone", "ios"); !errors.Is(err, core.ErrUnauthorized) {
 		t.Fatalf("expired code: err = %v, want ErrUnauthorized", err)
 	}
-	if reads != 2 {
-		t.Fatalf("clock reads = %d, want 2", reads)
+	if reads != 3 {
+		t.Fatalf("clock reads = %d, want startup, issue and pair reads", reads)
 	}
 }
 
@@ -200,7 +245,9 @@ func (r *countingRepo) RevokePendingPairingCodes(ctx context.Context, ev core.Au
 		return 0, errors.New("disk full")
 	}
 	n, err := r.Store.RevokePendingPairingCodes(ctx, ev)
-	r.events = append(r.events, ev)
+	if n > 0 {
+		r.events = append(r.events, ev)
+	}
 	r.removed += n
 	return n, err
 }

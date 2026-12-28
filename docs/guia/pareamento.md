@@ -13,6 +13,7 @@ O pareamento já existe na API do nó e o desktop tem uma tela de dispositivos: 
 - A troca do código exige HTTPS fora de loopback. HTTP só funciona em conexão direta pelo próprio dispositivo local; proxies confiáveis precisam informar HTTPS.
 - A rota de pareamento aceita no máximo 5 tentativas por minuto por origem.
 - Dez códigos errados em sequência, de qualquer origem, anulam os códigos pendentes. Gere outro no nó.
+- Ao reiniciar o daemon, códigos ainda pendentes são anulados e registrados na auditoria. Isso impede que uma credencial sobreviva ao contador de tentativas em memória, que reinicia junto com o processo.
 - Escopos:
 
 | Escopo | Pode |
