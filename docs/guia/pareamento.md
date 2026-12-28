@@ -10,6 +10,7 @@ O pareamento já existe na API do nó e o desktop tem uma tela de dispositivos: 
 
 - Um dispositivo com escopo `full` gera um **código de pareamento**: 8 caracteres, uso único, vale 5 minutos.
 - O novo dispositivo troca o código por um **token de dispositivo** em `POST /v1/pair`. O token aparece só nessa resposta; o nó guarda apenas o hash.
+- A troca do código exige HTTPS fora de loopback. HTTP só funciona em conexão direta pelo próprio dispositivo local; proxies confiáveis precisam informar HTTPS.
 - A rota de pareamento aceita no máximo 5 tentativas por minuto por origem.
 - Dez códigos errados em sequência, de qualquer origem, anulam os códigos pendentes. Gere outro no nó.
 - Escopos:
