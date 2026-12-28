@@ -178,6 +178,10 @@ func (h *handler) registerDevices(mux *http.ServeMux) {
 // pair is public: it is the only way a new device gets a token. Every attempt counts
 // against the origin's limit, valid or not.
 func (h *handler) pair(w http.ResponseWriter, r *http.Request) {
+	if !h.webTransportAllowed(r) {
+		writeError(w, http.StatusBadRequest, codeInvalidInput, "pairing requires HTTPS outside loopback")
+		return
+	}
 	if !h.pairLimit.allow(h.origin(r)) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, codeRateLimited, "too many pairing attempts; wait a minute")
