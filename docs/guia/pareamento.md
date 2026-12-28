@@ -12,6 +12,7 @@ O pareamento já existe na API do nó e o desktop tem uma tela de dispositivos: 
 - O novo dispositivo troca o código por um **token de dispositivo** em `POST /v1/pair`. O token aparece só nessa resposta; o nó guarda apenas o hash.
 - A rota de pareamento aceita no máximo 5 tentativas por minuto por origem.
 - Dez códigos errados em sequência, de qualquer origem, anulam os códigos pendentes. Gere outro no nó.
+- Ao reiniciar o daemon, códigos ainda pendentes são anulados e registrados na auditoria. Isso impede que uma credencial sobreviva ao contador de tentativas em memória, que reinicia junto com o processo.
 - Escopos:
 
 | Escopo | Pode |
