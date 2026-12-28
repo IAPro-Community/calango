@@ -23,6 +23,54 @@ describe('ConversationsScreen', () => {
     expect(screen.getByRole('textbox', { name: t('conversationMessageLabel') })).toBeInTheDocument();
   });
 
+  it('marca a conversa selecionada como lida e mostra mensagens novas como não lidas', async () => {
+    const api = createFakeApi({
+      conversations: [
+        conversationFixture({ id: 'conv-1', title: 'Plano de hoje' }),
+        conversationFixture({ id: 'conv-2', title: 'Revisão do produto', unread: 2 }),
+      ],
+    });
+    await primeSession(api);
+    const { stream } = renderWithProviders(<ConversationsScreen />);
+
+    const conversation = within(await screen.findByRole('list'))
+      .getAllByRole('button', { name: /Revisão do produto/ })
+      .find((button) => button.getAttribute('aria-label') === null);
+    if (conversation === undefined) throw new Error('Botão da conversa não encontrado.');
+    await userEvent.click(conversation);
+    await waitFor(() => {
+      expect(
+        api.calls.some(
+          (call) =>
+            call.method === 'PATCH' &&
+            call.path === '/v1/conversations/conv-2' &&
+            (call.body as { read?: boolean }).read === true,
+        ),
+      ).toBe(true);
+    });
+    expect(within(conversation).queryByText('2')).not.toBeInTheDocument();
+    expect(api.state.conversations.find((item) => item.id === 'conv-2')?.last_read_at).toBeDefined();
+    expect(api.state.conversations.find((item) => item.id === 'conv-2')?.pinned ?? false).toBe(false);
+    expect(api.state.conversations.find((item) => item.id === 'conv-2')?.archived ?? false).toBe(false);
+
+    const newMessage = messageFixture({
+      id: 'msg-new',
+      conversation_id: 'conv-2',
+      author_kind: 'agent',
+      author_id: 'agent-1',
+      body: 'Atualização nova',
+      created_at: new Date(Date.now() + 1_000).toISOString(),
+    });
+    api.state.messages['conv-2'] = [...(api.state.messages['conv-2'] ?? []), newMessage];
+    api.state.conversations = api.state.conversations.map((item) =>
+      item.id === 'conv-2' ? { ...item, unread: 1 } : item,
+    );
+    stream.emit({ type: 'message.created', data: newMessage });
+    await userEvent.click(screen.getByRole('button', { name: t('commonRefresh') }));
+
+    expect(await within(conversation).findByText('1')).toBeInTheDocument();
+  });
+
   it('abre a criação sob demanda, cria e seleciona a conversa nova', async () => {
     const api = createFakeApi({
       conversations: [conversationFixture({ id: 'conv-1', title: 'Existente' })],

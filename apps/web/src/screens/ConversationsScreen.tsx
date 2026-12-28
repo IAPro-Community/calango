@@ -99,40 +99,53 @@ export function ConversationsScreen() {
       .catch((err: unknown) => setOrganizeError(t(errorKey(err))));
   }, [client, data, refresh, runPrefs, t]);
 
-  async function organize(conversationId: string, patch: { pinned?: boolean; archived?: boolean; read?: boolean }) {
-    setOrganizeError(null);
-    try {
-      // Atualiza a lista a partir da resposta do daemon sem esperar outro GET. Só os
-      // campos deste pedido são aplicados: uma resposta atrasada não desfaz outra mudança.
-      const updated = await runPrefs(conversationId, patch, async () => {
-        const result = await client.organizeConversation(conversationId, patch);
-        forgetLocalPrefs(conversationId, patch);
-        return result;
-      });
-      const applied: Partial<Conversation> = {
-        ...(patch.pinned === undefined ? {} : { pinned: updated.pinned }),
-        ...(patch.archived === undefined ? {} : { archived: updated.archived }),
-        ...(patch.read === undefined ? {} : { unread: updated.unread, last_read_at: updated.last_read_at }),
-      };
-      setData(
-        (current) =>
-          current && {
-            ...current,
-            conversations: current.conversations.map((item) =>
-              item.id === conversationId ? { ...item, ...applied } : item,
-            ),
-          },
-      );
-      // Descarta uma leitura iniciada antes desta gravação, que traria o estado antigo.
-      refresh();
-    } catch (err) {
-      setOrganizeError(t(errorKey(err)));
-    }
-  }
+  const organize = useCallback(
+    async (conversationId: string, patch: { pinned?: boolean; archived?: boolean; read?: boolean }) => {
+      setOrganizeError(null);
+      try {
+        // Atualiza a lista a partir da resposta do daemon sem esperar outro GET. Só os
+        // campos deste pedido são aplicados: uma resposta atrasada não desfaz outra mudança.
+        const updated = await runPrefs(conversationId, patch, async () => {
+          const result = await client.organizeConversation(conversationId, patch);
+          forgetLocalPrefs(conversationId, patch);
+          return result;
+        });
+        const applied: Partial<Conversation> = {
+          ...(patch.pinned === undefined ? {} : { pinned: updated.pinned }),
+          ...(patch.archived === undefined ? {} : { archived: updated.archived }),
+          ...(patch.read === undefined ? {} : { unread: updated.unread, last_read_at: updated.last_read_at }),
+        };
+        setData(
+          (current) =>
+            current && {
+              ...current,
+              conversations: current.conversations.map((item) =>
+                item.id === conversationId ? { ...item, ...applied } : item,
+              ),
+            },
+        );
+        // Descarta uma leitura iniciada antes desta gravação, que traria o estado antigo.
+        refresh();
+      } catch (err) {
+        setOrganizeError(t(errorKey(err)));
+      }
+    },
+    [client, refresh, runPrefs, setData, t],
+  );
+
+  const selectConversation = useCallback(
+    (conversation: Conversation) => {
+      setSelected(conversation.id);
+      if ((conversation.unread ?? 0) > 0) {
+        void organize(conversation.id, { read: true });
+      }
+    },
+    [organize],
+  );
 
   useEffect(() => {
-    if (selected === null && conversations[0] !== undefined) setSelected(conversations[0].id);
-  }, [conversations, selected]);
+    if (selected === null && conversations[0] !== undefined) selectConversation(conversations[0]);
+  }, [conversations, selectConversation, selected]);
 
   return (
     <section className="flex flex-col gap-md">
@@ -231,7 +244,7 @@ export function ConversationsScreen() {
                               'flex min-w-0 flex-1 cursor-pointer items-center gap-xs rounded-md border px-sm py-sm text-left font-body text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
                               active ? 'border-leaf bg-ok-soft' : 'border-line bg-paper hover:brightness-110',
                             )}
-                            onClick={() => setSelected(conversation.id)}
+                            onClick={() => selectConversation(conversation)}
                           >
                             <span
                               aria-hidden="true"
