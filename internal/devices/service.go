@@ -44,7 +44,27 @@ func NewService(repo Repository, now func() time.Time, newID func(time.Time) (st
 	if repo == nil || now == nil || newID == nil {
 		return nil, errors.New("devices service needs a repository, a clock and an id generator")
 	}
-	return &Service{repo: repo, now: now, newID: newID}, nil
+	s := &Service{repo: repo, now: now, newID: newID}
+	if err := s.revokePendingAtStartup(context.Background()); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// revokePendingAtStartup invalidates codes issued by a previous daemon process. The
+// in-memory guess counter resets with the process, so keeping old codes would also
+// preserve a credential whose protection state was lost across restart.
+func (s *Service) revokePendingAtStartup(ctx context.Context) error {
+	at := s.now()
+	ev, err := s.audit(at, "", "pairing_code.revoked", "pairing_code", map[string]any{"reason": "daemon_restart"})
+	if err != nil {
+		return err
+	}
+	ev.ActorKind = "system"
+	if _, err := s.repo.RevokePendingPairingCodes(ctx, ev); err != nil {
+		return fmt.Errorf("devices: revoke pairing codes at startup: %w", err)
+	}
+	return nil
 }
 
 // IssuedCode is a pairing code. Code is returned to the caller once and never stored.
