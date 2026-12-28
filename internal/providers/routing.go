@@ -101,7 +101,8 @@ func (s *Service) SelectCapacityRoute(ctx context.Context, agent core.Agent, run
 	}
 	selected, err := routing.SelectFallback(routing.SwitchRequest{
 		OwnerID: agent.OwnerID, RunID: runID, Source: source.Scope,
-		AllowSwitch: true, AllowOtherProvider: false, AllowPaid: false,
+		RequestedModel: first.Model,
+		AllowSwitch:    true, AllowOtherProvider: false, AllowPaid: false,
 		BeforeDispatch: true, NoOutput: true, NoSideEffects: true, Now: now,
 	}, candidates)
 	if err != nil {
@@ -208,7 +209,8 @@ func (p *leasedCodex) Admit(ctx context.Context, req *gateway.Request) (func(err
 			case "verified_capacity_fallback":
 				_, err = routing.SelectFallback(routing.SwitchRequest{
 					OwnerID: route.OwnerID, RunID: route.RunID, Source: route.SourceScope,
-					AllowSwitch: true, BeforeDispatch: true, NoOutput: true, NoSideEffects: true, Now: s.cfg.Now(),
+					RequestedModel: route.Model,
+					AllowSwitch:    true, BeforeDispatch: true, NoOutput: true, NoSideEffects: true, Now: s.cfg.Now(),
 				}, []routing.Account{evidence})
 				if err != nil {
 					return errRouteUnavailable

@@ -45,8 +45,23 @@ if (!useJson && outPath === undefined) {
   process.stderr.write('fake codex: -o or --json is required\n');
   process.exit(2);
 }
+function currentTurnPrompt(raw) {
+  // Strip the prepended "Recent conversation history:" block so prior turns'
+  // [e2e:*] markers do not hijack recovery/follow-up turns in the same thread.
+  const marker = 'Recent conversation history:\n';
+  const idx = raw.indexOf(marker);
+  if (idx === -1) return raw;
+  const afterHeader = raw.slice(idx + marker.length);
+  const sep = afterHeader.indexOf('\n\n');
+  if (sep === -1) return raw;
+  return raw.slice(0, idx) + afterHeader.slice(sep + 2);
+}
+
 const prompt = readFileSync(0, 'utf8');
-const lastLine = prompt.split('\n').findLast((line) => line.includes('[e2e:')) ?? '';
+const lastLine =
+  currentTurnPrompt(prompt)
+    .split('\n')
+    .findLast((line) => line.includes('[e2e:')) ?? '';
 
 function emitReply(text) {
   if (useJson) {

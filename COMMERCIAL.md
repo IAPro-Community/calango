@@ -21,7 +21,7 @@ Personal use, internal use without offering the service to third parties, code c
 
 ## Contact
 
-To request a proposal: **licenca@calango.dev** *(address to be confirmed before publication)*.
+To request a proposal: **legal@iapro.club** (IAPro Community).
 
 ## Relationship with the open license
 

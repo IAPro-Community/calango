@@ -12,7 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"calango/internal/core"
 	"calango/internal/license"
+
+	"github.com/IAPro-Community/IAPro-SDK/remoteconnect"
 )
 
 const defaultAddr = "127.0.0.1:7317"
@@ -54,6 +57,15 @@ type Config struct {
 	// without pointing the node at a third party. Empty means the production
 	// API.
 	AnthropicBaseURL string
+	// NodeRole selects which routines execute on this node ("pc" or "vps").
+	// Defaults to core.RunOnPC.
+	NodeRole core.RunOn
+	// RemoteConnectEnabled opts this node into the IAPro-SDK Remote Connect
+	// transport (default false; fail-closed when identity is not enrolled).
+	RemoteConnectEnabled bool
+	// RemoteConnectOrigin is the canonical HTTPS origin for the Remote Connect
+	// registry/launcher when RemoteConnectEnabled is true.
+	RemoteConnectOrigin string
 }
 
 // SkillRoot is one authorized skills directory. Origin is claude, codex or project.
@@ -147,6 +159,23 @@ func load(withDaemonConfig bool) (Config, error) {
 			}
 		}
 		cfg.AnthropicBaseURL = os.Getenv("CALANGO_ANTHROPIC_BASE_URL")
+		switch raw := strings.ToLower(strings.TrimSpace(os.Getenv("CALANGO_NODE_ROLE"))); raw {
+		case "", string(core.RunOnPC):
+			cfg.NodeRole = core.RunOnPC
+		case string(core.RunOnVPS):
+			cfg.NodeRole = core.RunOnVPS
+		default:
+			return Config{}, fmt.Errorf("CALANGO_NODE_ROLE: must be %q or %q", core.RunOnPC, core.RunOnVPS)
+		}
+		if raw := os.Getenv("CALANGO_REMOTE_CONNECT_ENABLED"); raw != "" {
+			cfg.RemoteConnectEnabled, err = strconv.ParseBool(raw)
+			if err != nil {
+				return Config{}, fmt.Errorf("CALANGO_REMOTE_CONNECT_ENABLED: must be a boolean")
+			}
+		}
+		cfg.RemoteConnectOrigin = strings.TrimSpace(os.Getenv("CALANGO_REMOTE_CONNECT_ORIGIN"))
+	} else {
+		cfg.NodeRole = core.RunOnPC
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -275,6 +304,14 @@ func (c Config) Validate() error {
 		if err := validateAnthropicBaseURL(c.AnthropicBaseURL); err != nil {
 			return fmt.Errorf("CALANGO_ANTHROPIC_BASE_URL: %w", err)
 		}
+	}
+	if c.RemoteConnectOrigin != "" {
+		if err := remoteconnect.ValidateEndpointURL(c.RemoteConnectOrigin, c.RemoteConnectOrigin); err != nil {
+			return fmt.Errorf("CALANGO_REMOTE_CONNECT_ORIGIN: must be a canonical https origin")
+		}
+	}
+	if c.RemoteConnectEnabled && c.RemoteConnectOrigin == "" {
+		return fmt.Errorf("CALANGO_REMOTE_CONNECT_ORIGIN: required when CALANGO_REMOTE_CONNECT_ENABLED is true")
 	}
 	return nil
 }
