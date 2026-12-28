@@ -176,6 +176,7 @@ test('pacote conferido segue, e o que ninguém demonstrou fica pendente', { skip
   const outcome = run(t);
   assert.match(outcome.output, /sudo apt install ".*Calango-0\.1\.0-linux-amd64\.deb"/);
   assert.match(outcome.report, /\| Origem do artefato \| PASSOU \| digest e commit conferidos no GitHub \|/);
+  assert.doesNotMatch(outcome.report, /\| Pop!_OS real \|/);
   assert.match(outcome.report, /\| Bandeja \| PENDENTE \|/);
   assert.equal(outcome.status, 1);
   assert.deepEqual(outcome.events.slice(0, 3), ['gh-run', 'gh-digest', 'unzip']);
