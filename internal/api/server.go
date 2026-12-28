@@ -88,42 +88,48 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 	// CORSOrigins lists browser origins allowed to call the API.
 	CORSOrigins []string
+	// RemoteConnect mounts the optional IAPro-SDK Remote Connect stream and
+	// owner approval endpoints. Nil fails closed with HTTP 503.
+	RemoteConnect      http.Handler
+	RemoteConnectOwner http.Handler
 	// Timezone is the node's location, reported to the web client so a routine schedule is
 	// explicit. Nil means time.Local.
 	Timezone *time.Location
 }
 
 type handler struct {
-	agents        *agents.Service
-	memories      *memory.Service
-	accounts      *providers.Service
-	approvals     *approvals.Service
-	devices       *devices.Service
-	usage         *usage.Service
-	audit         AuditLedger
-	privacy       PrivacyExporter
-	discovery     DiscoveryReader
-	license       LicenseReader
-	vault         VaultStore
-	conversations *conversations.Service
-	events        *events.Hub
-	routines      *routines.Service
-	tools         *tools.Service
-	tasks         *tasks.Service
-	maestro       *maestro.Manager
-	terminal      *pty.Manager
-	skills        *skills.Library
-	skillsBook    *skills.ProposalService
-	templates     *templates.Service
-	ade           adeService
-	localToken    *auth.LocalToken
-	ownerID       string
-	deviceID      string
-	pairLimit     *attemptLimiter
-	trusted       []netip.Prefix
-	loc           *time.Location
-	webSessions   *webSessionStore
-	webLoginLimit *failureLimiter
+	agents             *agents.Service
+	memories           *memory.Service
+	accounts           *providers.Service
+	approvals          *approvals.Service
+	devices            *devices.Service
+	usage              *usage.Service
+	audit              AuditLedger
+	privacy            PrivacyExporter
+	discovery          DiscoveryReader
+	license            LicenseReader
+	vault              VaultStore
+	conversations      *conversations.Service
+	events             *events.Hub
+	routines           *routines.Service
+	tools              *tools.Service
+	tasks              *tasks.Service
+	maestro            *maestro.Manager
+	terminal           *pty.Manager
+	skills             *skills.Library
+	skillsBook         *skills.ProposalService
+	templates          *templates.Service
+	ade                adeService
+	remoteConnect      http.Handler
+	remoteConnectOwner http.Handler
+	localToken         *auth.LocalToken
+	ownerID            string
+	deviceID           string
+	pairLimit          *attemptLimiter
+	trusted            []netip.Prefix
+	loc                *time.Location
+	webSessions        *webSessionStore
+	webLoginLimit      *failureLimiter
 }
 
 // NewHandler validates cfg and returns the node's HTTP handler.
@@ -142,7 +148,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		approvals: cfg.Approvals, devices: cfg.Devices, usage: cfg.Usage,
 		vault: cfg.Vault, audit: cfg.Audit, privacy: cfg.Privacy, discovery: cfg.Discovery, license: cfg.License, conversations: cfg.Conversations,
 		events: cfg.Events, routines: cfg.Routines, tools: cfg.Tools, tasks: cfg.Tasks,
-		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, skillsBook: cfg.SkillsBook, templates: cfg.Templates, ade: cfg.ADE, localToken: cfg.Token, ownerID: cfg.OwnerID,
+		maestro: cfg.Maestro, terminal: cfg.Terminal, skills: cfg.Skills, skillsBook: cfg.SkillsBook, templates: cfg.Templates, ade: cfg.ADE, remoteConnect: cfg.RemoteConnect, remoteConnectOwner: cfg.RemoteConnectOwner, localToken: cfg.Token, ownerID: cfg.OwnerID,
 		deviceID: cfg.DeviceID, pairLimit: newAttemptLimiter(pairAttemptsPerWindow, pairWindow, time.Now),
 		trusted: cfg.TrustedProxies, loc: cfg.Timezone, webSessions: newWebSessionStore(time.Now),
 		webLoginLimit: newFailureLimiter(webLoginFailureLimit, webLoginFailureWindow, time.Now),
@@ -186,8 +192,10 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		h.registerSkills(v1)
 	}
 
+	v1.HandleFunc("/v1/remote-connect/owner/", h.need(core.PermWrite, h.handleRemoteConnectOwner))
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", healthz)
+	root.HandleFunc("GET "+remoteConnectStreamPath, h.handleRemoteConnectStream)
 	root.HandleFunc("POST /v1/pair", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		h.pair(w, r)
@@ -211,6 +219,8 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 type principal struct {
 	deviceID string
 	scope    core.DeviceScope
+	token    string
+	isLocal  bool
 }
 
 type principalKey struct{}
@@ -250,7 +260,7 @@ func (h *handler) authenticate(next http.Handler) http.Handler {
 			r = r.WithContext(withWebSession(r.Context(), sess))
 		}
 		if h.localToken.Matches(token) {
-			next.ServeHTTP(w, r.WithContext(withPrincipal(r.Context(), principal{h.deviceID, core.ScopeFull})))
+			next.ServeHTTP(w, r.WithContext(withPrincipal(r.Context(), principal{h.deviceID, core.ScopeFull, token, true})))
 			return
 		}
 		d, err := h.devices.AuthenticateForOwner(r.Context(), h.ownerID, token)
@@ -266,7 +276,7 @@ func (h *handler) authenticate(next http.Handler) http.Handler {
 			writeServiceError(w, err)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(withPrincipal(r.Context(), principal{d.ID, d.Scope})))
+		next.ServeHTTP(w, r.WithContext(withPrincipal(r.Context(), principal{d.ID, d.Scope, token, false})))
 	})
 }
 

@@ -10,6 +10,7 @@ import (
 	"calango/internal/events"
 	"calango/internal/maestro"
 	"calango/internal/providers"
+	"calango/internal/routines"
 )
 
 const (
@@ -60,22 +61,30 @@ func (h *handler) streamEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close()
 
-	// Cookie authentication must remain valid for the lifetime of the socket,
-	// not only at upgrade. Check before sending data and during idle pings.
+	// Authentication must remain valid for the lifetime of the socket (cookie,
+	// paired device bearer, and local token), not only at upgrade.
 	sess := webSessionOf(r.Context())
+	p := principalOf(r.Context())
 	active := func() bool {
-		if sess == nil {
-			return true // preserve the bearer-authenticated desktop contract
+		if sess != nil {
+			if !h.webSessions.active(sess) {
+				return false
+			}
+			device, err := h.devices.CheckTokenForOwner(r.Context(), h.ownerID, sess.token)
+			if err != nil || device.ID != sess.deviceID || !device.Scope.Allows(core.PermRead) {
+				h.webSessions.removeByKey(sess.digest)
+				return false
+			}
+			return true
 		}
-		if !h.webSessions.active(sess) {
+		if p.isLocal {
+			return h.localToken.Matches(p.token)
+		}
+		if p.token == "" {
 			return false
 		}
-		device, err := h.devices.CheckTokenForOwner(r.Context(), h.ownerID, sess.token)
-		if err != nil || device.ID != sess.deviceID || !device.Scope.Allows(core.PermRead) {
-			h.webSessions.removeByKey(sess.digest)
-			return false
-		}
-		return true
+		device, err := h.devices.CheckTokenForOwner(r.Context(), h.ownerID, p.token)
+		return err == nil && device.ID == p.deviceID && device.Scope.Allows(core.PermRead)
 	}
 	closeUnauthorized := func() {
 		_ = conn.WriteControl(websocket.CloseMessage,
@@ -166,6 +175,8 @@ func eventDataOf(ev events.Event) (any, bool) {
 		if ev.Type == events.TypeMaestroUpdateFailed && d["result"] == "failed" {
 			return d, true
 		}
+	case routines.Event:
+		return d, true
 	}
 	return nil, false
 }

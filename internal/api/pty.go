@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -130,6 +131,43 @@ func (h *handler) attachPTY(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	// gorilla/websocket forbids concurrent writes; serialize all Data & Control frames.
+	var writeMu sync.Mutex
+	writeFrame := func(kind int, data []byte) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return writePTYFrame(conn, kind, data)
+	}
+	writeCtrl := func(msgType int, data []byte) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return conn.WriteControl(msgType, data, time.Now().Add(eventWriteWait))
+	}
+
+	sess := webSessionOf(r.Context())
+	p := principalOf(r.Context())
+	active := func() bool {
+		if sess != nil {
+			if !h.webSessions.active(sess) {
+				return false
+			}
+			device, err := h.devices.CheckTokenForOwner(r.Context(), h.ownerID, sess.token)
+			if err != nil || device.ID != sess.deviceID || !device.Scope.Allows(core.PermWrite) {
+				h.webSessions.removeByKey(sess.digest)
+				return false
+			}
+			return true
+		}
+		if p.isLocal {
+			return h.localToken.Matches(p.token)
+		}
+		if p.token == "" {
+			return false
+		}
+		device, err := h.devices.CheckTokenForOwner(r.Context(), h.ownerID, p.token)
+		return err == nil && device.ID == p.deviceID && device.Scope.Allows(core.PermWrite)
+	}
+
 	conn.SetReadLimit(ptyMaxFrame)
 	if err := conn.SetReadDeadline(time.Now().Add(eventPongWait)); err != nil {
 		return
@@ -141,7 +179,7 @@ func (h *handler) attachPTY(w http.ResponseWriter, r *http.Request) {
 	gone := make(chan struct{})
 	go func() {
 		defer close(gone)
-		readPTYInput(conn, att)
+		readPTYInput(conn, att, active, writeCtrl)
 	}()
 
 	ticker := time.NewTicker(eventPingPeriod)
@@ -151,38 +189,51 @@ func (h *handler) attachPTY(w http.ResponseWriter, r *http.Request) {
 		case <-gone:
 			return
 		case chunk := <-att.Output():
-			if writePTYFrame(conn, websocket.BinaryMessage, chunk) != nil {
+			if !active() {
+				_ = writeCtrl(websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "session expired or revoked"))
+				return
+			}
+			if writeFrame(websocket.BinaryMessage, chunk) != nil {
 				return
 			}
 		case <-att.Done():
-			flushPTYOutput(conn, att)
+			flushPTYOutput(writeFrame, att)
 			code := att.ExitCode()
 			ctl := ptyControl{Type: "exit", Reason: att.Reason()}
 			if code >= 0 {
 				ctl.ExitCode = &code
 			}
 			if data, err := json.Marshal(ctl); err == nil {
-				_ = writePTYFrame(conn, websocket.TextMessage, data)
+				_ = writeFrame(websocket.TextMessage, data)
 			}
-			_ = conn.WriteControl(websocket.CloseMessage,
-				websocket.FormatCloseMessage(websocket.CloseNormalClosure, "terminal session ended"),
-				time.Now().Add(eventWriteWait))
+			_ = writeCtrl(websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.CloseNormalClosure, "terminal session ended"))
 			return
 		case <-ticker.C:
-			if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(eventWriteWait)); err != nil {
+			if !active() {
+				_ = writeCtrl(websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "session expired or revoked"))
+				return
+			}
+			if err := writeCtrl(websocket.PingMessage, nil); err != nil {
 				return
 			}
 		}
 	}
 }
 
-// readPTYInput forwards client frames until the socket fails or a frame is malformed.
-// Input is passed to the terminal unchanged; the command policy of issue #89 applies
-// to agent-driven sessions at session start (pty.StartPolicy), not to typed keys.
-func readPTYInput(conn *websocket.Conn, att *pty.Attachment) {
+// readPTYInput forwards client frames until the socket fails, authorization is
+// revoked, or a frame is malformed. All control writes go through writeCtrl.
+func readPTYInput(conn *websocket.Conn, att *pty.Attachment, active func() bool, writeCtrl func(int, []byte) error) {
 	for {
 		kind, data, err := conn.ReadMessage()
 		if err != nil {
+			return
+		}
+		if !active() {
+			_ = writeCtrl(websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "session expired or revoked"))
 			return
 		}
 		switch kind {
@@ -193,9 +244,8 @@ func readPTYInput(conn *websocket.Conn, att *pty.Attachment) {
 		case websocket.TextMessage:
 			var ctl ptyControl
 			if json.Unmarshal(data, &ctl) != nil || ctl.Type != "resize" || att.Resize(ctl.Cols, ctl.Rows) != nil {
-				_ = conn.WriteControl(websocket.CloseMessage,
-					websocket.FormatCloseMessage(websocket.CloseUnsupportedData, "invalid control frame"),
-					time.Now().Add(eventWriteWait))
+				_ = writeCtrl(websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.CloseUnsupportedData, "invalid control frame"))
 				return
 			}
 		}
@@ -210,11 +260,11 @@ func writePTYFrame(conn *websocket.Conn, kind int, data []byte) error {
 }
 
 // flushPTYOutput sends output that was queued before the session ended.
-func flushPTYOutput(conn *websocket.Conn, att *pty.Attachment) {
+func flushPTYOutput(writeFrame func(int, []byte) error, att *pty.Attachment) {
 	for range ptyQueuedFlush {
 		select {
 		case chunk := <-att.Output():
-			if writePTYFrame(conn, websocket.BinaryMessage, chunk) != nil {
+			if writeFrame(websocket.BinaryMessage, chunk) != nil {
 				return
 			}
 		default:
