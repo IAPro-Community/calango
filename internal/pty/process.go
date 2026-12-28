@@ -1,3 +1,5 @@
+//go:build unix
+
 package pty
 
 import (
@@ -68,6 +70,7 @@ func (p *sdkProcess) Resize(cols, rows uint16) error {
 // Close terminates the process tree first, then closes the underlying PTY/ConPTY.
 func (p *sdkProcess) Close() error {
 	p.closeOnce.Do(func() {
+		killExtraTree(p.session.PID())
 		_ = p.session.KillTree()
 		p.closeErr = p.session.Close()
 	})
