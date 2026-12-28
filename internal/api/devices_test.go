@@ -1,9 +1,11 @@
 package api
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -38,6 +40,7 @@ func pairDevice(t *testing.T, h http.Handler, code string) pairedDevice {
 	body := fmt.Sprintf(`{"code":%q,"device_name":"Phone","platform":"ios"}`, code)
 	req := httptest.NewRequest(http.MethodPost, "/v1/pair", strings.NewReader(body))
 	req.RemoteAddr = "127.0.0.1:4321"
+	req.TLS = &tls.ConnectionState{}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	expectStatus(t, rec, http.StatusOK)

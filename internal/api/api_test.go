@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -223,6 +224,9 @@ func (noRunExecutor) Execute(context.Context, core.Routine, core.Occurrence) (ro
 func call(t *testing.T, h http.Handler, method, path, token, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if path == "/v1/pair" {
+		req.TLS = &tls.ConnectionState{}
+	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}

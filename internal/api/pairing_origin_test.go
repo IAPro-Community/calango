@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ func proxyCall(t *testing.T, h http.Handler, peer, forwarded string) *httptest.R
 	req := httptest.NewRequest(http.MethodPost, "/v1/pair", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = peer
+	req.TLS = &tls.ConnectionState{}
 	if forwarded != "" {
 		req.Header.Set("X-Forwarded-For", forwarded)
 	}
