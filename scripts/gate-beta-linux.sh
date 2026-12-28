@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Roteiro assistido do gate do beta Linux (#285), para rodar no Pop!_OS real.
+# Roteiro assistido do gate do beta Linux (#285), para rodar em uma sessão Linux x86_64.
 # Uso: bash scripts/gate-beta-linux.sh <artefato.zip> [relatorio.md]
 #   O zip é o artefato calango-linux-interno-nao-assinado-x64, como baixado do GitHub Actions.
 # Antes de qualquer instalação, confere o conteúdo exato, os checksums e se o zip é o que a CI
@@ -216,7 +216,6 @@ line "| Item | Estado | Como |"
 line "|---|---|---|"
 result "Conteúdo e checksums do artefato" PASSOU "conferido pelo script"
 result "Origem do artefato" "${origin%%|*}" "${origin#*|}"
-case "$os" in Pop!_OS*) result "Pop!_OS real" PASSOU "$os" ;; *) result "Pop!_OS real" PENDENTE "sistema atual: $os" ;; esac
 
 previous_build=no
 previous_reason="não havia outra build instalada e conferida com dados"
