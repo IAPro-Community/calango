@@ -2,6 +2,10 @@
 
 Status: design. On 2026-11-25, the site and node images built and passed `/healthz` over a user-defined Docker bridge. The node database persisted in a named volume across container recreation. This smoke does not validate the Caddy/TLS Compose deployment, VPS security, or backup/restore.
 
+## Evidence boundary
+
+A clean-install acceptance for the official VPS image (#72) requires pulling the published registry image by immutable digest (`ghcr.io/...@sha256:...`) on the authorized reference server. A locally built/tagged image, CI image, or image loaded from a local Docker cache is useful development evidence, but is not clean-install or publication evidence for #72. The Web pilot gate #188 needs its own deployed-node evidence. The Linux desktop gate #285 needs its `.deb`/AppImage candidate evidence; a local Docker image cannot satisfy either gate.
+
 ## Model
 
 ```
@@ -133,6 +137,8 @@ For those who do not want to run a VPS, offer the same server hosted by us, with
 - `deploy/docker-compose.yml`: example with a data volume and a TLS proxy.
 
 ## Container smoke validation
+
+The commands below intentionally build `calango-site:smoke` and `calango-node:smoke` locally. They prove only the disposable local smoke described here and cannot satisfy the official clean-install gate (#72) or the Web pilot gate (#188). The desktop gate #285 is evaluated from its Linux package candidate, never from this Docker smoke.
 
 The site and node images were built and run on a disposable bridge network. The node image defaults `CALANGO_DATA_DIR` to `/data`; its directory is owned by UID/GID 65532 for the `nonroot` user. Named volumes preserve this ownership on first mount. Bind-mounted host directories must also be writable by UID/GID 65532.
 

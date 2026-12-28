@@ -7,6 +7,9 @@ A ideia é o nó rodar num VPS para o agente continuar trabalhando com o computa
 > [!WARNING]
 > **Fundação integrada, não uma distribuição pública homologada.** Imagens, volume e instalador com Compose/Caddy foram testados em ambiente controlado (PRs #170, #174 e #183). O desktop ainda não se conecta a um nó remoto e o celular ainda não existe. Use apenas em ambiente de teste autorizado; o acesso público e o gate do piloto Web permanecem pendentes.
 
+> [!NOTE]
+> Uma instalação local construída com `docker build`, uma imagem carregada do cache ou um digest produzido pela CI não comprova uma instalação limpa oficial. O gate #72 exige a imagem publicada no registro, referenciada pelo digest imutável, e teste no servidor de referência autorizado. O gate Web #188 exige sua própria evidência de nó implantado; o gate desktop Linux #285 exige o candidato `.deb`/AppImage. Este smoke Docker local não aprova nenhum desses gates.
+
 O que já dá para fazer:
 - rodar o nó em Docker com dados persistentes;
 - falar com ele pela API, usando o token local ou dispositivos pareados ([Pareamento](pareamento.md));
