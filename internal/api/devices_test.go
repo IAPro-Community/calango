@@ -1,9 +1,11 @@
 package api
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -36,7 +38,11 @@ func issuePairingCode(t *testing.T, h http.Handler, scope string) string {
 func pairDevice(t *testing.T, h http.Handler, code string) pairedDevice {
 	t.Helper()
 	body := fmt.Sprintf(`{"code":%q,"device_name":"Phone","platform":"ios"}`, code)
-	rec := call(t, h, http.MethodPost, "/v1/pair", "", body)
+	req := httptest.NewRequest(http.MethodPost, "/v1/pair", strings.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:4321"
+	req.TLS = &tls.ConnectionState{}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
 	expectStatus(t, rec, http.StatusOK)
 	var out pairedDevice
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {

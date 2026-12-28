@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ func proxyCall(t *testing.T, h http.Handler, peer, forwarded string) *httptest.R
 	req := httptest.NewRequest(http.MethodPost, "/v1/pair", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = peer
+	req.TLS = &tls.ConnectionState{}
 	if forwarded != "" {
 		req.Header.Set("X-Forwarded-For", forwarded)
 	}
@@ -26,6 +28,21 @@ func proxyCall(t *testing.T, h http.Handler, peer, forwarded string) *httptest.R
 
 func trustedLAN() []netip.Prefix {
 	return []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+}
+
+func TestPairingRejectsRemoteHTTP(t *testing.T) {
+	h := newTestHandler(t)
+	code := issuePairingCode(t, h, "full")
+	body := fmt.Sprintf(`{"code":%q,"device_name":"Phone","platform":"ios"}`, code)
+	req := httptest.NewRequest(http.MethodPost, "/v1/pair", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "198.51.100.7:4321"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	expectStatus(t, rec, http.StatusBadRequest)
+	if got := errorCode(t, rec); got != codeInvalidInput {
+		t.Fatalf("error code = %q, want %q", got, codeInvalidInput)
+	}
 }
 
 func TestPairingLimitFollowsForwardedClientBehindTrustedProxy(t *testing.T) {
