@@ -346,7 +346,7 @@ func main() {
 	if err := convSvc.Start(ctx); err != nil {
 		log.Fatalf("conversations start: %v", err)
 	}
-	routinesSvc, err := routines.NewService(database, core.RunOnPC, time.Local, routines.NewChatExecutor(convSvc), func(ev routines.Event) {
+	routinesSvc, err := routines.NewService(database, cfg.NodeRole, time.Local, routines.NewChatExecutor(convSvc), func(ev routines.Event) {
 		hub.Publish(events.Event{Type: ev.Kind, OwnerID: ev.OwnerID, Data: ev})
 	}, time.Now, core.NewID)
 	if err != nil {
