@@ -373,6 +373,81 @@ describe('AgentsScreen rascunho por descrição (#123)', () => {
   });
 });
 
+describe('AgentsScreen prévia do rascunho traduzida (#439)', () => {
+  const rawNotes = [
+    'approval stays sensitive: trusted mode is never granted from text',
+    'tools, connectors and grants are never derived from the description; choose them explicitly before saving',
+  ];
+
+  async function previewIn(locale: 'pt-BR' | 'en' | 'es', draft: Record<string, unknown>) {
+    const user = userEvent.setup();
+    const tl = tr(locale);
+    const client = fakeClient({
+      listAgents: async () => [],
+      listProviderAccounts: async () => [anAccount()],
+      listProviderModels: async () => [{ id: 'gpt-fake', label: 'GPT Fake' }],
+      draftAgent: async () => ({
+        name: '',
+        role: '',
+        instructions: 'x',
+        token_limit_month: 0,
+        approval_level: 'sensitive',
+        run_on: 'pc',
+        complete: false,
+        ...draft,
+      }),
+    });
+    render(<AgentsScreen client={client} t={tl} />);
+    await user.type(await screen.findByLabelText(tl('agentDescribeLabel')), 'um agente qualquer');
+    await user.click(screen.getByRole('button', { name: tl('agentDraftAction') }));
+    return {
+      tl,
+      preview: (await screen.findByText(tl('agentDraftPreview'))).closest('output') as HTMLElement,
+    };
+  }
+
+  it.each(['pt-BR', 'en', 'es'] as const)(
+    'em %s mostra campos e avisos traduzidos, nunca o código nem a frase em inglês',
+    async (locale) => {
+      const { tl, preview } = await previewIn(locale, {
+        needs: ['name', 'budget', 'model', 'campo_novo'],
+        notes: rawNotes,
+        note_codes: ['trusted_not_granted', 'grants_explicit', 'aviso_novo'],
+      });
+      const text = preview.textContent ?? '';
+      expect(text).toContain(
+        `${tl('agentName')}, ${tl('agentTokenLimit')}, ${tl('agentModel')}, ${tl('agentDraftNeedUnknown')}`,
+      );
+      expect(text).toContain(tl('agentDraftNoteTrustedNotGranted'));
+      expect(text).toContain(tl('agentDraftNoteGrantsExplicit'));
+      expect(text).toContain(tl('agentDraftNoteUnknown'));
+      expect(text).not.toContain('campo_novo');
+      expect(text).not.toContain('aviso_novo');
+      for (const raw of rawNotes) expect(text).not.toContain(raw);
+    },
+  );
+
+  it('em PT-BR não aparece name, budget, model nem frase em inglês', async () => {
+    const { preview } = await previewIn('pt-BR', {
+      needs: ['name', 'budget', 'model'],
+      notes: rawNotes,
+      note_codes: ['trusted_not_granted', 'grants_explicit'],
+    });
+    const text = preview.textContent ?? '';
+    expect(text).not.toMatch(/\b(name|budget|model)\b/);
+    expect(text).not.toMatch(/\b(never|stays|derived|trusted|tools)\b/i);
+  });
+
+  it('API antiga, com notes e sem note_codes: mostra o aviso genérico traduzido, não o inglês', async () => {
+    const { tl, preview } = await previewIn('pt-BR', {
+      needs: ['name'],
+      notes: rawNotes,
+    });
+    expect(preview.textContent).toContain(tl('agentDraftNoteUnknown'));
+    expect(preview.textContent).not.toContain(rawNotes[0]);
+  });
+});
+
 describe('AgentsScreen chave de criação (#123)', () => {
   it('mantém a chave ao repetir a mesma criação e usa outra na criação seguinte', async () => {
     const user = userEvent.setup();

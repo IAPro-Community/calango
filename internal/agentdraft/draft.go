@@ -17,6 +17,12 @@ import (
 // MaxDescriptionChars bounds the free-text description accepted by the parser.
 const MaxDescriptionChars = 2000
 
+// Stable codes of Draft.NoteCodes and Draft.Needs entries.
+const (
+	NoteTrustedNotGranted = "trusted_not_granted"
+	NoteGrantsExplicit    = "grants_explicit"
+)
+
 // Draft is the editable preview returned to the person. It contains only agent
 // configuration; grants/tools are never derived from the description.
 type Draft struct {
@@ -30,7 +36,10 @@ type Draft struct {
 	AvailableKinds  []string `json:"available_kinds,omitempty"`
 	Needs           []string `json:"needs,omitempty"`
 	Notes           []string `json:"notes,omitempty"`
-	Complete        bool     `json:"complete"`
+	// NoteCodes mirrors Notes with stable identifiers, so clients can show the warning in the
+	// person's language. Notes stays for clients that print it as is.
+	NoteCodes []string `json:"note_codes,omitempty"`
+	Complete  bool     `json:"complete"`
 }
 
 var (
@@ -101,8 +110,10 @@ func Parse(description string, kinds []string) (Draft, error) {
 	// "trusted" in text is never granted automatically: least privilege.
 	if trustedRe.MatchString(desc) {
 		d.Notes = append(d.Notes, "approval stays sensitive: trusted mode is never granted from text")
+		d.NoteCodes = append(d.NoteCodes, NoteTrustedNotGranted)
 	}
 	d.Notes = append(d.Notes, "tools, connectors and grants are never derived from the description; choose them explicitly before saving")
+	d.NoteCodes = append(d.NoteCodes, NoteGrantsExplicit)
 	d.Complete = len(d.Needs) == 0
 	return d, nil
 }
