@@ -81,9 +81,10 @@ func startRemote(ctx context.Context, cfg config.Config, db *store.Store, secret
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer access.Close()
 		if err := host.Run(run, cfg.RemoteConnectEndpoint, nil); err != nil && run.Err() == nil {
 			log.Print("remote connection unavailable")
 		}
 	}()
-	return func() { cancel(); host.Deactivate(); <-done }, nil
+	return func() { access.Close(); cancel(); host.Deactivate(); <-done }, nil
 }

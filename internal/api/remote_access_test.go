@@ -141,4 +141,14 @@ func TestRemoteSessionIsolationAndDesktopConsent(t *testing.T) {
 	body = open()
 	a.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
 	callOwner("POST", endpoint, sessionPath, body, nil, "", false, 401)
+	body = open()
+	w = callOwner("POST", endpoint, sessionPath, body, nil, "", false, 201)
+	active := sessionCookieOf(t, w)
+	body = open()
+	a.Close()
+	callOwner("GET", endpoint, sessionPath, "", active, "", false, 401)
+	callOwner("POST", endpoint, sessionPath, body, nil, "", false, 401)
+	if _, err := a.Open(context.Background(), ledger.grant, "/"); err == nil {
+		t.Fatal("inactive host issued a boot code")
+	}
 }

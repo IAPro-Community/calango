@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"calango/internal/core"
@@ -28,6 +29,7 @@ type RemoteAccess struct {
 	grants                 remoteconnect.SessionGrantStore
 	now                    func() time.Time
 	mu                     sync.Mutex
+	closed                 atomic.Bool
 	boots                  map[string]pendingBoot
 	sessions               *webSessionStore
 }
@@ -57,7 +59,7 @@ func (a *RemoteAccess) Open(ctx context.Context, g remoteconnect.DeviceGrant, ro
 			delete(a.boots, hash)
 		}
 	}
-	if len(a.boots) >= webSessionLimit {
+	if a.closed.Load() || len(a.boots) >= webSessionLimit {
 		return empty, remoteconnect.ErrRemoteAdmission
 	}
 	a.boots[digestSecret(secret)] = pendingBoot{g.DeviceID, scope, now.Add(time.Minute)}
@@ -69,14 +71,26 @@ func (a *RemoteAccess) valid(ctx context.Context, device string, scope core.Devi
 		return false
 	}
 	grant, err := a.grants.Active(ctx, a.host, device)
-	return err == nil && grant.HostID == a.host && grant.DeviceID == device && grant.RevokedAt == 0 && grant.Scope == string(scope)
+	return !a.closed.Load() && err == nil && grant.HostID == a.host && grant.DeviceID == device && grant.RevokedAt == 0 && grant.Scope == string(scope)
+}
+
+// Close ends this host generation, including previously redeemed browser sessions.
+func (a *RemoteAccess) Close() {
+	a.closed.Store(true)
+	a.revoke("")
 }
 
 func (a *RemoteAccess) RevokeSessions(device string) {
+	if device != "" {
+		a.revoke(device)
+	}
+}
+
+func (a *RemoteAccess) revoke(device string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for hash, b := range a.boots {
-		if b.device == device {
+		if device == "" || b.device == device {
 			delete(a.boots, hash)
 		}
 	}
@@ -84,7 +98,7 @@ func (a *RemoteAccess) RevokeSessions(device string) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		for key, sess := range s.sessions {
-			if sess.remoteID == device {
+			if sess.remoteID != "" && (device == "" || sess.remoteID == device) {
 				delete(s.sessions, key)
 			}
 		}

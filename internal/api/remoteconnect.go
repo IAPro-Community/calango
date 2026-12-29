@@ -110,7 +110,7 @@ func (h *handler) handleRemoteConnectOwner(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if r.URL.RawPath != "" || r.URL.RawQuery != "" || r.URL.ForceQuery {
-		http.Error(w, "invalid request", 400)
+		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
 	if h.remoteConnectOwner == nil {
@@ -121,14 +121,14 @@ func (h *handler) handleRemoteConnectOwner(w http.ResponseWriter, r *http.Reques
 	switch op {
 	case "challenge":
 		if desktop || r.Method != "POST" {
-			http.Error(w, "not allowed", 403)
+			http.Error(w, "not allowed", http.StatusForbidden)
 			return
 		}
 		h.challengeOwner(w, r, sess)
 		return
 	case "authorize":
 		if !desktop || r.Method != "POST" {
-			http.Error(w, "not allowed", 403)
+			http.Error(w, "not allowed", http.StatusForbidden)
 			return
 		}
 		h.authorizeOwner(w, r)
