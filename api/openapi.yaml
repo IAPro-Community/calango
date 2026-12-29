@@ -226,6 +226,249 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/MaestroStatus" }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/pty/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: attachPty
+      description: WebSocket do titular do terminal. Bytes do PTY e controle JSON de tamanho.
+      responses:
+        '101': { description: Conexão WebSocket estabelecida }
+        '404': { description: Terminal ausente ou de outro dispositivo }
+    delete:
+      operationId: closePty
+      responses:
+        '204': { description: Terminal encerrado }
+        '404': { description: Terminal ausente ou de outro dispositivo }
+  /v1/web/session:
+    post:
+      operationId: createWebSession
+      security: []
+      description: Troca de uso único pela sessão HttpOnly na mesma origem. O código remoto vem do fragmento e nunca da query.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Informe exatamente um de pairing_code ou remote_boot.
+              properties:
+                pairing_code: { type: string, writeOnly: true }
+                device_name: { type: string }
+                remote_boot: { type: string, writeOnly: true }
+      responses:
+        '201':
+          description: Sessão iniciada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebSession' }
+        '429': { description: Limite de sessões ou tentativas }
+    get:
+      operationId: getWebSession
+      security: [{ webCookie: [] }]
+      responses:
+        '200':
+          description: Sessão ativa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebSession' }
+        '401': { description: Sessão inválida }
+    delete:
+      operationId: deleteWebSession
+      security: [{ webCookie: [], webCSRF: [] }, {}]
+      description: Sessões ativas exigem CSRF. Um cookie expirado pode ser descartado sem autenticação.
+      responses:
+        '204': { description: Cookie removido }
+        '403': { description: Origem ou CSRF inválido }
+  /remote-connect/v1/stream:
+    get:
+      operationId: remoteConnectStream
+      security: []
+      description: WebSocket binário do SDK. Pareamento ou retomada autenticada no canal interno.
+      responses:
+        '101': { description: Transporte estabelecido }
+        '503': { description: Conexão remota indisponível }
+  /v1/remote-connect/owner/config:
+    get:
+      operationId: remoteOwnerConfig
+      description: Origem HTTPS do lançador para validação local do QR.
+      security: [{ device: [] }, { webCookie: [], webCSRF: [] }]
+      responses:
+        '200':
+          description: Origem configurada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [origin]
+                properties:
+                  origin: { type: string }
+        '403': { description: Titular local obrigatório }
+        '503': { description: Desativado }
+  /v1/remote-connect/owner/state:
+    get:
+      operationId: remoteOwnerState
+      description: Titular local ou sessão em loopback autorizada pelo desktop por até cinco minutos.
+      security: [{ device: [] }, { webCookie: [], webCSRF: [] }]
+      responses:
+        '200':
+          description: Operação local processada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteOwnerState'
+        '403': { description: Acesso local não autorizado }
+        '409': { description: Pedido vencido ou incompatível }
+        '503': { description: Serviço indisponível }
+  /v1/remote-connect/owner/offer:
+    post:
+      operationId: remoteOwnerOffer
+      description: Titular local ou sessão em loopback autorizada pelo desktop por até cinco minutos.
+      security: [{ device: [] }, { webCookie: [], webCSRF: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scope]
+              properties:
+                scope: { type: string, enum: [read, approve_only, full] }
+      responses:
+        '200':
+          description: Operação local processada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, launcher_url, expires_at]
+                properties:
+                  id: { type: string }
+                  launcher_url: { type: string }
+                  expires_at: { type: integer }
+        '403': { description: Acesso local não autorizado }
+        '409': { description: Pedido vencido ou incompatível }
+        '503': { description: Serviço indisponível }
+  /v1/remote-connect/owner/cancel:
+    post:
+      operationId: remoteOwnerCancel
+      description: Titular local ou sessão em loopback autorizada pelo desktop por até cinco minutos.
+      security: [{ device: [] }, { webCookie: [], webCSRF: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id: { type: string }
+      responses:
+        '204':
+          description: Operação local processada
+        '403': { description: Acesso local não autorizado }
+        '409': { description: Pedido vencido ou incompatível }
+        '503': { description: Serviço indisponível }
+  /v1/remote-connect/owner/decision:
+    post:
+      operationId: remoteOwnerDecision
+      description: Titular local ou sessão em loopback autorizada pelo desktop por até cinco minutos.
+      security: [{ device: [] }, { webCookie: [], webCSRF: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, device_id, scope, compared_code, label, approve]
+              properties:
+                id: { type: string }
+                device_id: { type: string }
+                scope: { type: string, enum: [read, approve_only, full] }
+                compared_code: { type: string }
+                label: { type: string }
+                approve: { type: boolean }
+      responses:
+        '202':
+          description: Operação local processada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [accepted]
+                properties:
+                  accepted: { type: boolean }
+        '403': { description: Acesso local não autorizado }
+        '409': { description: Pedido vencido ou incompatível }
+        '503': { description: Serviço indisponível }
+  /v1/remote-connect/owner/revoke:
+    post:
+      operationId: remoteOwnerRevoke
+      description: Titular local ou sessão em loopback autorizada pelo desktop por até cinco minutos.
+      security: [{ device: [] }, { webCookie: [], webCSRF: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [device_id]
+              properties:
+                device_id: { type: string }
+      responses:
+        '204':
+          description: Operação local processada
+        '403': { description: Acesso local não autorizado }
+        '409': { description: Pedido vencido ou incompatível }
+        '503': { description: Serviço indisponível }
+  /v1/remote-connect/owner/challenge:
+    post:
+      operationId: remoteOwnerChallenge
+      description: Sessão web local com escopo full solicita autorização temporária.
+      security: [{ webCookie: [], webCSRF: [] }]
+      responses:
+        '200':
+          description: Operação local processada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [challenge, expires_at]
+                properties:
+                  challenge: { type: string }
+                  expires_at: { type: integer }
+        '403': { description: Acesso local não autorizado }
+        '409': { description: Pedido vencido ou incompatível }
+        '503': { description: Serviço indisponível }
+  /v1/remote-connect/owner/authorize:
+    post:
+      operationId: remoteOwnerAuthorize
+      description: Somente o titular no aplicativo desktop confirma o desafio da sessão local.
+      security: [{ device: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge]
+              properties:
+                challenge: { type: string }
+      responses:
+        '204':
+          description: Operação local processada
+        '403': { description: Acesso local não autorizado }
+        '409': { description: Pedido vencido ou incompatível }
+        '503': { description: Serviço indisponível }
   /v1/pty:
     post:
       operationId: createPtySession
@@ -1791,6 +2034,8 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
+    webCookie: { type: apiKey, in: cookie, name: calango_web_session }
+    webCSRF: { type: apiKey, in: header, name: X-CSRF-Token }
     device:
       type: http
       scheme: bearer
@@ -1808,6 +2053,43 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    WebSession:
+      type: object
+      required: [device_name, device_id, scope, expires_at, timezone]
+      properties:
+        device_name: { type: string }
+        device_id: { type: string }
+        scope: { type: string, enum: [read, approve_only, full] }
+        csrf_token: { type: string }
+        expires_at: { type: string, format: date-time }
+        timezone: { type: string }
+        local_owner_available: { type: boolean }
+    RemoteOwnerState:
+      type: object
+      required: [devices, pending, pairable]
+      properties:
+        pairable: { type: boolean }
+        devices:
+          type: array
+          items:
+            type: object
+            required: [id, label, scope, created_at]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              scope: { type: string }
+              created_at: { type: integer }
+        pending:
+          type: array
+          items:
+            type: object
+            required: [id, device_id, requested_scope, verification_code, expires_at]
+            properties:
+              id: { type: string }
+              device_id: { type: string }
+              requested_scope: { type: string }
+              verification_code: { type: string }
+              expires_at: { type: integer }
     Error:
       type: object
       required: [error]
