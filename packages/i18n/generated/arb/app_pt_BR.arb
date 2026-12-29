@@ -120,6 +120,7 @@
   "conversationRestore": "Restaurar",
   "conversationShowArchived": "Mostrar arquivadas",
   "conversationNoResults": "Nenhuma conversa encontrada.",
+  "conversationLoadMore": "Carregar mais conversas",
   "conversationPinnedBadge": "Fixada",
   "conversationArchivedBadge": "Arquivada",
   "conversationNoAgent": "Crie um agente para começar.",

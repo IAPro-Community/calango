@@ -213,7 +213,7 @@ describe('ConversationsScreen', () => {
     expect(rowButtons).toHaveLength(1);
 
     await userEvent.type(screen.getByRole('searchbox'), 'zzz');
-    expect(screen.getByText(t('conversationNoResults'))).toBeInTheDocument();
+    expect(await screen.findByText(t('conversationNoResults'))).toBeInTheDocument();
     // A organização é durável no daemon (PATCH /v1/conversations/{id}), não em localStorage.
     expect(api.calls.filter((call) => call.method === 'PATCH').map((call) => call.path)).toEqual([
       '/v1/conversations/conv-2',
@@ -223,6 +223,95 @@ describe('ConversationsScreen', () => {
     expect(api.state.conversations.find((c) => c.id === 'conv-1')?.archived).toBe(true);
     expect(window.localStorage.getItem('calango.web.conversationOrganization.v1')).toBeNull();
   }, 15000);
+
+  it('busca pelo nome do agente no daemon, com pausa na digitação, e mantém a caixa de busca sem resultado (#431)', async () => {
+    const api = createFakeApi({
+      conversations: [
+        conversationFixture({ id: 'conv-1', title: 'Plano de hoje', agent_name: 'Estrela' }),
+        conversationFixture({ id: 'conv-2', title: 'Compras', agent_name: 'Lua' }),
+      ],
+    });
+    await primeSession(api);
+    renderWithProviders(<ConversationsScreen />);
+
+    await screen.findByRole('button', { name: 'Compras' }, { timeout: 8000 });
+    await userEvent.type(screen.getByRole('searchbox'), 'lua');
+    // O título "Compras" não contém "lua": só o nome do agente casa.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Plano de hoje' })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Compras' })).toBeInTheDocument();
+    // Uma busca por rascunho não dispara um pedido por tecla: uma só chamada com o texto final.
+    const searches = api.calls.filter((call) => call.path.startsWith('/v1/conversations?') && call.path.includes('q='));
+    expect(searches.map((call) => new URL(call.path, 'http://x').searchParams.get('q'))).toEqual(['lua']);
+
+    // Sem resultado, a caixa continua na tela para limpar a busca.
+    await userEvent.clear(screen.getByRole('searchbox'));
+    await userEvent.type(screen.getByRole('searchbox'), 'zzz');
+    expect(await screen.findByText(t('conversationNoResults'))).toBeInTheDocument();
+    expect(screen.getByRole('searchbox')).toBeInTheDocument();
+    await userEvent.clear(screen.getByRole('searchbox'));
+    expect(await screen.findByRole('button', { name: 'Plano de hoje' })).toBeInTheDocument();
+  }, 20000);
+
+  it('a busca acha título com acento sem digitar o acento e limita o texto a 200 caracteres (#431)', async () => {
+    const api = createFakeApi({
+      conversations: [
+        conversationFixture({ id: 'conv-1', title: 'Reunião de equipe', agent_name: 'Órion' }),
+        conversationFixture({ id: 'conv-2', title: 'Compras', agent_name: 'Lua' }),
+      ],
+    });
+    await primeSession(api);
+    renderWithProviders(<ConversationsScreen />);
+
+    await screen.findByRole('button', { name: 'Compras' }, { timeout: 8000 });
+    expect(screen.getByRole('searchbox')).toHaveAttribute('maxlength', '200');
+    await userEvent.type(screen.getByRole('searchbox'), 'REUNIAO');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Compras' })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Reunião de equipe' })).toBeInTheDocument();
+  }, 20000);
+
+  it('carrega a lista em páginas e acrescenta a próxima sob demanda (#431)', async () => {
+    const conversations = Array.from({ length: 60 }, (_, i) =>
+      conversationFixture({ id: `conv-${i + 1}`, title: `Conversa ${String(i + 1).padStart(2, '0')}` }),
+    );
+    const api = createFakeApi({ conversations });
+    await primeSession(api);
+    renderWithProviders(<ConversationsScreen />);
+
+    await screen.findByRole('button', { name: 'Conversa 01' }, { timeout: 8000 });
+    expect(screen.queryByRole('button', { name: 'Conversa 51' })).not.toBeInTheDocument();
+    const first = api.calls.find((call) => call.path.startsWith('/v1/conversations?'));
+    expect(first?.path).toContain('limit=50');
+
+    await userEvent.click(screen.getByRole('button', { name: t('conversationLoadMore') }));
+    expect(await screen.findByRole('button', { name: 'Conversa 60' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Conversa 01' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(60);
+    // Na última página não resta botão.
+    expect(screen.queryByRole('button', { name: t('conversationLoadMore') })).not.toBeInTheDocument();
+  }, 20000);
+
+  it('uma busca nova volta para a primeira página e fixar continua valendo com páginas carregadas (#431)', async () => {
+    const conversations = Array.from({ length: 55 }, (_, i) =>
+      conversationFixture({
+        id: `conv-${i + 1}`,
+        title: `Item ${String(i + 1).padStart(2, '0')}`,
+        agent_name: i < 52 ? 'Rastro' : 'Brisa',
+      }),
+    );
+    const api = createFakeApi({ conversations });
+    await primeSession(api);
+    renderWithProviders(<ConversationsScreen />);
+
+    await screen.findByRole('button', { name: 'Item 01' }, { timeout: 8000 });
+    await userEvent.click(screen.getByRole('button', { name: t('conversationLoadMore') }));
+    await screen.findByRole('button', { name: 'Item 55' });
+    await userEvent.click(screen.getByRole('button', { name: `${t('conversationPin')}: Item 55` }));
+    expect(screen.getAllByRole('listitem')[0]?.textContent).toContain('Item 55');
+
+    await userEvent.type(screen.getByRole('searchbox'), 'brisa');
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(3));
+    expect(screen.queryByRole('button', { name: t('conversationLoadMore') })).not.toBeInTheDocument();
+  }, 25000);
 
   it('mantém as duas mudanças quando as respostas de organização chegam fora de ordem', async () => {
     const api = createFakeApi({

@@ -3,6 +3,7 @@ package conversations_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -968,3 +969,32 @@ func TestFailedAgentRunReleasesSlotForNextDM(t *testing.T) {
 		t.Fatalf("maximum concurrent provider calls = %d, want 1", got)
 	}
 }
+
+// A cursor is only a position: another owner reading with it sees none of the first
+// owner's conversations, and the first owner's pages never include foreign rows.
+func TestConversationPageIsScopedToOwner(t *testing.T) {
+	e := newEnv(t, &fakeProvider{chunks: []string{"x"}}, 1000000, 0)
+	ctx := context.Background()
+
+	page, next, err := e.svc.ListConversationPage(ctx, owner, "", 1, "")
+	if err != nil || len(page) != 1 || page[0].ID != e.conv.ID || next != "" {
+		t.Fatalf("owner page = %+v next=%q err=%v", page, next, err)
+	}
+	foreign, next, err := e.svc.ListConversationPage(ctx, "intruder", "", 10, "")
+	if err != nil || len(foreign) != 0 || next != "" {
+		t.Fatalf("intruder page = %+v next=%q err=%v", foreign, next, err)
+	}
+	// A cursor that names the owner's conversation gives the intruder nothing.
+	cursor := encodeCursorText(page[0].CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + page[0].ID)
+	foreign, _, err = e.svc.ListConversationPage(ctx, "intruder", "", 10, cursor)
+	if err != nil || len(foreign) != 0 {
+		t.Fatalf("intruder with owner cursor = %+v err=%v", foreign, err)
+	}
+	for _, bad := range []string{"@@", "e3w", encodeCursorText("sem-barra"), encodeCursorText("nao-e-data|id")} {
+		if _, _, err := e.svc.ListConversationPage(ctx, owner, "", 10, bad); !errors.Is(err, core.ErrInvalidInput) {
+			t.Fatalf("cursor %q error = %v, want ErrInvalidInput", bad, err)
+		}
+	}
+}
+
+func encodeCursorText(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }

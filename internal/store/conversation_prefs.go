@@ -17,14 +17,28 @@ import (
 // because SQLite only folds the case of ASCII letters.
 func (s *Store) ListConversationViews(ctx context.Context, ownerID, query string) ([]core.ConversationView, error) {
 	views, err := s.conversationViews(ctx, ownerID, "")
-	needle := strings.ToLower(strings.TrimSpace(query))
+	needle := foldSearch(strings.TrimSpace(query))
 	if err != nil || needle == "" {
 		return views, err
 	}
 	return slices.DeleteFunc(views, func(v core.ConversationView) bool {
-		return !strings.Contains(strings.ToLower(v.Title), needle) && !strings.Contains(strings.ToLower(v.AgentName), needle)
+		return !strings.Contains(foldSearch(v.Title), needle) && !strings.Contains(foldSearch(v.AgentName), needle)
 	}), nil
 }
+
+// accentFolder maps the accented letters of pt-BR, es and fr to their plain letter,
+// so "reuniao" finds "Reunião" as the Web search always did.
+var accentFolder = strings.NewReplacer(
+	"á", "a", "à", "a", "â", "a", "ã", "a", "ä", "a",
+	"é", "e", "è", "e", "ê", "e", "ë", "e",
+	"í", "i", "ì", "i", "î", "i", "ï", "i",
+	"ó", "o", "ò", "o", "ô", "o", "õ", "o", "ö", "o",
+	"ú", "u", "ù", "u", "û", "u", "ü", "u",
+	"ç", "c", "ñ", "n",
+)
+
+// foldSearch lowercases (Unicode-aware) and drops accents for the search match.
+func foldSearch(s string) string { return accentFolder.Replace(strings.ToLower(s)) }
 
 // GetConversationView returns one conversation of the owner with its organization state.
 func (s *Store) GetConversationView(ctx context.Context, ownerID, conversationID string) (core.ConversationView, error) {
