@@ -1,0 +1,61 @@
+.remote-access {
+  color: var(--cl-ink);
+  margin-block-end: var(--spacing-md);
+  font-family: var(--font-body);
+  overflow-wrap: anywhere;
+}
+.remote-access :is(.iapro-remote-owner, .iapro-owner-approval, .remote-challenge, form, label, li) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-inline-size: 0;
+}
+.remote-access :is(h2, p, form, section, ul, .iapro-owner-approval) {
+  flex-basis: 100%;
+  margin: 0;
+}
+.remote-access :is(form, .iapro-remote-devices, .iapro-owner-approval) {
+  padding-block: var(--spacing-md);
+  border-block-start: thin solid var(--cl-line);
+}
+.remote-access h2 {
+  font-family: var(--font-display);
+  font-size: larger;
+}
+.remote-access :is(p, label) {
+  color: var(--cl-ink-soft);
+}
+.remote-access [role="alert"] {
+  color: var(--cl-danger-text);
+}
+.remote-access strong {
+  font-family: var(--font-mono);
+}
+.remote-access .iapro-remote-owner :is(button, select, input) {
+  box-sizing: border-box;
+  font: inherit;
+  padding: var(--spacing-sm);
+  border: thin solid var(--cl-line);
+  background: var(--cl-paper);
+  color: var(--cl-ink);
+  border-radius: var(--calango-radius-sm);
+  max-inline-size: 100%;
+}
+.remote-access .iapro-remote-owner button:enabled {
+  cursor: pointer;
+}
+.remote-access .iapro-remote-owner button:enabled:hover {
+  border-color: var(--cl-focus);
+}
+.remote-access .iapro-remote-owner :disabled {
+  color: var(--cl-ink-soft);
+  cursor: not-allowed;
+}
+.remote-access .iapro-remote-owner :focus-visible {
+  outline: medium solid var(--cl-focus);
+}
+.remote-access .iapro-remote-owner svg {
+  max-inline-size: 100%;
+  height: auto;
+}
