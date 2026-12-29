@@ -22,7 +22,8 @@ IAPro-SDK
   Copyright (c) 2026 IAPro
   Licensed under MIT. https://github.com/IAPro-Community/IAPro-SDK
   Full license: third_party/iapro-sdk/LICENSE; upstream provenance: third_party/iapro-sdk/NOTICE.
-  Consumed as an immutable Go module (see go.mod and go.sum); source not vendored.
+  Go and React consumers use v0.2.0. The React artifact is also distributed as
+  @iapro-community/sdk-react via GitHub Packages. See third_party/npm for license texts.
 
 Go toolchain and runtime (linked into the calango binary)
   Copyright (c) 2009 The Go Authors. BSD-3-Clause, with the Go patent grant.
@@ -73,6 +74,8 @@ npm packages bundled into the desktop and Web clients
   react 19.2.0, MIT (Copyright (c) Meta Platforms, Inc. and affiliates)
   react-dom 19.2.0, MIT (Copyright (c) Meta Platforms, Inc. and affiliates)
   scheduler 0.27.0, MIT (Copyright (c) Meta Platforms, Inc. and affiliates)
+  @iapro-community/sdk-react 0.2.0, MIT (Copyright (c) 2026 IAPro)
+  jsqr 1.4.0, Apache License 2.0. https://github.com/cozmo/jsQR
   qrcode-generator 2.0.4, MIT (Copyright (c) 2009 Kazuhiko Arase). https://github.com/kazuhikoarase/qrcode-generator
   "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
   monaco-editor 0.58.0, MIT (Copyright (c) 2016 - present Microsoft Corporation); its own third parties are in
