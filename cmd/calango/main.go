@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/IAPro-Community/IAPro-SDK/lease"
+
 	"calango/internal/ade"
 	"calango/internal/agents"
 	"calango/internal/api"
@@ -57,11 +59,12 @@ func main() {
 	if code, done := answerWithoutDaemon(os.Args[1:], os.Stdout, os.Stderr); done {
 		os.Exit(code)
 	}
+	provisionRemote := len(os.Args) == 2 && os.Args[1] == "remote-provision"
 	printingToken := len(os.Args) > 1 && os.Args[1] == "print-token"
 	inspectingUsage := len(os.Args) > 1 && os.Args[1] == "usage-pending"
 	headless := len(os.Args) > 1 && headlessCommands[os.Args[1]]
 	loadConfig := config.Load
-	if printingToken || inspectingUsage || headless {
+	if printingToken || inspectingUsage || headless || provisionRemote {
 		loadConfig = config.LoadForPrintToken
 	}
 	cfg, err := loadConfig()
@@ -118,6 +121,12 @@ func main() {
 	secrets, err := vault.NewService(database, keys, localOwnerID, database, time.Now, core.NewID)
 	if err != nil {
 		log.Fatalf("vault service: %v", err)
+	}
+	if provisionRemote {
+		if err := provisionRemoteIdentity(ctx, secrets, os.Stdout); err != nil {
+			log.Fatal("remote identity provisioning failed")
+		}
+		return
 	}
 	rewrapped, err := secrets.Rotate(ctx)
 	if err != nil {
@@ -232,6 +241,16 @@ func main() {
 		log.Fatalf("conversations workspace: %v", err)
 	}
 	hub := events.NewHub()
+	var leaseStore lease.Store = database.AccountLeases()
+	if dir := os.Getenv("IAPRO_SHARED_LEASE_DIR"); dir != "" {
+		if !filepath.IsAbs(dir) {
+			log.Fatal("IAPRO_SHARED_LEASE_DIR must be absolute")
+		}
+		leaseStore, err = lease.NewFileStore(dir)
+		if err != nil {
+			log.Fatal("unavailable or insecure shared lease directory")
+		}
+	}
 	providerSvc, err := providers.NewService(providers.Config{
 		Repo:             database,
 		Secrets:          secrets,
@@ -243,7 +262,7 @@ func main() {
 		CapacityInterval: cfg.CapacityInterval,
 		CapacityOwner:    localOwnerID,
 		RoutingAllowed:   cfg.CapacityRoutingAllowed,
-		LeaseStore:       database.AccountLeases(),
+		LeaseStore:       leaseStore,
 		Prices:           prices,
 		OnCapacity: func(owner string, view providers.CapacityView) {
 			hub.Publish(events.Event{Type: events.TypeCapacityChanged, OwnerID: owner, Data: view})
@@ -445,7 +464,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("templates service: %v", err)
 	}
-	handler, err := api.NewHandler(api.Config{
+	apiConfig := api.Config{
 		Agents:         agentSvc,
 		Accounts:       providerSvc,
 		Memories:       memorySvc,
@@ -473,7 +492,22 @@ func main() {
 		DeviceID:       localDeviceID,
 		TrustedProxies: cfg.TrustedProxies,
 		CORSOrigins:    []string{desktopOrigin},
-	})
+	}
+	webOn, err := webEnabled(cfg.Addr)
+	if err != nil {
+		log.Fatalf("web ui: %v", err)
+	}
+	if cfg.RemoteConnectEnabled {
+		if !webOn {
+			log.Fatal("remote connection requires the web client")
+		}
+		closeRemote, err := startRemote(ctx, cfg, database, secrets, &apiConfig)
+		if err != nil {
+			log.Fatal("remote connection unavailable: check identity, enrollment and tunnel configuration")
+		}
+		defer closeRemote()
+	}
+	handler, err := api.NewHandler(apiConfig)
 	if err != nil {
 		log.Fatalf("api handler: %v", err)
 	}
@@ -483,10 +517,6 @@ func main() {
 	// é própria e o binário continua sendo um arquivo só: os assets vão embutidos. Só
 	// entra em serviço no loopback (ou com CALANGO_WEB=1), porque o Web espera um proxy
 	// com TLS na frente (DEV/WEB_PILOTO.md).
-	webOn, err := webEnabled(cfg.Addr)
-	if err != nil {
-		log.Fatalf("web ui: %v", err)
-	}
 	if webOn {
 		root.Handle("/web", http.RedirectHandler("/web/", http.StatusMovedPermanently))
 		root.Handle("/web/", http.StripPrefix("/web", webui.Handler()))

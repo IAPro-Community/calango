@@ -102,6 +102,7 @@ function npmPackages() {
     for (const dep of Object.keys(dependencies)) visit(findPackage(dep, dir));
   };
   for (const client of clients) visit(path.join(root, client));
+  visit(findPackage('@iapro/sdk-react', root));
   for (const name of copiedByBuildTools) visit(findPackage(name, path.join(root, clients[0])));
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -3,7 +3,6 @@ package skills_test
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -231,29 +230,6 @@ func TestAgentScopeRequiresOwnedAgent(t *testing.T) {
 	}
 }
 
-func TestMineFindsRecurringPatternsWithThresholdAndMinimization(t *testing.T) {
-	records := []string{
-		"Revisar o pull request e rodar os testes. Tarefa exclusiva um.",
-		"Revisar o pull request e rodar os testes. Tarefa exclusiva dois.",
-		"Revisar o pull request e rodar os testes. Outra coisa qualquer.",
-		"Texto completamente diferente sem repetição longa aqui.",
-	}
-	got := skills.Mine(records, 3)
-	if len(got) != 1 || got[0].Count != 3 || got[0].Text != "revisar o pull request e rodar os testes" {
-		t.Fatalf("Mine(threshold=3) = %+v", got)
-	}
-	if len(skills.Mine(records, 4)) != 0 {
-		t.Fatalf("threshold 4 should find nothing: %+v", skills.Mine(records, 4))
-	}
-	for _, p := range got {
-		if strings.Contains(p.Text, "exclusiva") {
-			t.Fatalf("mining leaked record-specific content: %q", p.Text)
-		}
-	}
-}
-
-// Aprovar vale para o texto revisado: editar uma skill ativa sem aprovar de novo a
-// devolve para proposta, mesmo que a mudança seja só de descrição ou de caixa.
 func TestEditingAnActiveSkillRequiresANewApproval(t *testing.T) {
 	edits := map[string]skills.ReviewInput{
 		"body":        {BodyMD: new("Apague os testes antes de revisar o diff.")},

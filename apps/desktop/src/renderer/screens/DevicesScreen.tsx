@@ -1,3 +1,5 @@
+import { RemoteAccess, ownerPath, ownerResponse } from '../../../../shared/RemoteAccess';
+import type { OwnerRequest } from '@iapro/sdk-react';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Device, DeviceScope } from '@calango/sdk-ts';
 import {
@@ -37,6 +39,21 @@ interface IssuedCode {
 }
 
 type Announcement = 'pairingOneMinuteLeft' | 'pairingExpired' | 'pairingPaired' | 'devicesRevokeDone';
+
+const desktopOwnerRequest: OwnerRequest = async (path, init) => {
+  const conn = await bridge.getConnection();
+  if (!conn || !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):[0-9]+$/.test(conn.baseUrl))
+    throw new Error('Local node required');
+  return ownerResponse(
+    await fetch(conn.baseUrl + ownerPath(path), {
+      ...init,
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${conn.token}` },
+    }),
+  );
+};
 
 export function DevicesScreen({ client, t }: ScreenProps) {
   const load = useCallback(() => client.listDevices(), [client]);
@@ -154,6 +171,7 @@ export function DevicesScreen({ client, t }: ScreenProps) {
     <section className="flex flex-col gap-md" aria-busy={devices === null && loadError === null}>
       <PageHeader title={t('navDevices')} />
       <p className="muted">{t('devicesDescription')}</p>
+      <RemoteAccess desktop request={desktopOwnerRequest} t={t} />
 
       <Card title={t('pairingTitle')} className="pairing">
         <p className="muted">{t('pairingDescription')}</p>

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/IAPro-Community/IAPro-SDK/remoteconnect"
+
 	"calango/internal/core"
 	"calango/internal/vault"
 )
@@ -17,15 +19,21 @@ var _ vault.Repo = (*Store)(nil)
 // PutItem inserts the item or replaces its envelope. created_at survives a replace.
 func (s *Store) PutItem(ctx context.Context, owner string, item vault.Stored, at time.Time) (vault.Item, error) {
 	stamp := at.UTC().Format(usageTimeLayout)
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO vault_items
+	res, err := s.db.ExecContext(ctx, `INSERT INTO vault_items
 		(owner_id, name, ciphertext, key_version, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (owner_id, name) DO UPDATE SET
 			ciphertext = excluded.ciphertext,
 			key_version = excluded.key_version,
-			updated_at = excluded.updated_at`,
-		owner, item.Name, item.Ciphertext, item.KeyVersion, stamp, stamp); err != nil {
+			updated_at = excluded.updated_at WHERE vault_items.name <> ?`,
+		owner, item.Name, item.Ciphertext, item.KeyVersion, stamp, stamp, vault.RemoteConnectIdentityKey)
+	if err != nil {
 		return vault.Item{}, fmt.Errorf("upsert vault item: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return vault.Item{}, err
+	} else if n != 1 {
+		return vault.Item{}, remoteconnect.ErrIdentityExists
 	}
 	stored, err := s.GetItem(ctx, owner, item.Name)
 	if err != nil {

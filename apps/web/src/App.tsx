@@ -1,3 +1,4 @@
+import { RemoteAccess } from '../../shared/RemoteAccess';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   BrandMark,
@@ -9,7 +10,7 @@ import {
   type ThemePreference,
   useThemePreference,
 } from '@calango/ui';
-import { loadSession, logout, setUnauthorizedHandler, webClient, type WebSession } from './api';
+import { ownerRequest, loadSession, logout, setUnauthorizedHandler, webClient, type WebSession } from './api';
 import { ConnectionProvider, useConnection } from './connection';
 import { errorKey } from './errors';
 import { LocaleProvider, useI18n } from './i18n';
@@ -271,6 +272,7 @@ function Authenticated({ session, onLogout }: { session: WebSession; onLogout: (
           )}
 
           <main id={mainId} ref={mainRef} tabIndex={-1} className="min-w-0 flex-1 focus:outline-none">
+            {session.local_owner_available && <RemoteAccess request={ownerRequest} t={t} />}
             {section === 'today' && (
               <div className="flex flex-col gap-md">
                 <Card title={t('webApprovalsPendingTitle')}>

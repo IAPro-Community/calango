@@ -65,7 +65,8 @@ type Config struct {
 	RemoteConnectEnabled bool
 	// RemoteConnectOrigin is the canonical HTTPS origin for the Remote Connect
 	// registry/launcher when RemoteConnectEnabled is true.
-	RemoteConnectOrigin string
+	RemoteConnectOrigin   string
+	RemoteConnectEndpoint string
 }
 
 // SkillRoot is one authorized skills directory. Origin is claude, codex or project.
@@ -174,6 +175,7 @@ func load(withDaemonConfig bool) (Config, error) {
 			}
 		}
 		cfg.RemoteConnectOrigin = strings.TrimSpace(os.Getenv("CALANGO_REMOTE_CONNECT_ORIGIN"))
+		cfg.RemoteConnectEndpoint = strings.TrimSpace(os.Getenv("CALANGO_REMOTE_CONNECT_ENDPOINT"))
 	} else {
 		cfg.NodeRole = core.RunOnPC
 	}
@@ -309,6 +311,9 @@ func (c Config) Validate() error {
 		if err := remoteconnect.ValidateEndpointURL(c.RemoteConnectOrigin, c.RemoteConnectOrigin); err != nil {
 			return fmt.Errorf("CALANGO_REMOTE_CONNECT_ORIGIN: must be a canonical https origin")
 		}
+	}
+	if c.RemoteConnectEnabled && (remoteconnect.ValidateQuickTunnelURL(c.RemoteConnectEndpoint) != nil || remoteconnect.ValidateQuickTunnelURL(c.RemoteConnectOrigin) == nil) {
+		return fmt.Errorf("CALANGO_REMOTE_CONNECT_ENDPOINT requires a quick tunnel distinct from the stable registry origin")
 	}
 	if c.RemoteConnectEnabled && c.RemoteConnectOrigin == "" {
 		return fmt.Errorf("CALANGO_REMOTE_CONNECT_ORIGIN: required when CALANGO_REMOTE_CONNECT_ENABLED is true")

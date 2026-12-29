@@ -43,3 +43,19 @@ describe('sessão web', () => {
     expect(window.localStorage.getItem('calango.token')).toBeNull();
   });
 });
+
+it('apaga o fragmento antes da troca e evita duas trocas no StrictMode', async () => {
+  const code = 'a'.repeat(43);
+  history.replaceState(null, '', `/web/#boot=${code}`);
+  const exchange = vi.fn(async (url: string, init?: RequestInit) => {
+    expect(location.hash).toBe('');
+    expect(url).toBe('/v1/web/session');
+    expect(JSON.parse(String(init?.body))).toEqual({ remote_boot: code });
+    expect(init?.redirect).toBe('error');
+    return Response.json(sessionFixture());
+  });
+  vi.stubGlobal('fetch', exchange);
+  const [a, b] = await Promise.all([loadSession(), loadSession()]);
+  expect(a).toEqual(b);
+  expect(exchange).toHaveBeenCalledTimes(1);
+});

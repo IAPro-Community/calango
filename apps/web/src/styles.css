@@ -2,6 +2,8 @@
    compartilhado; este arquivo só completa a base da página e é escaneado pelo Tailwind. */
 @import "@calango/ui/styles/theme.css";
 
+@import "../../shared/remote.css";
+
 @source "./";
 
 html,

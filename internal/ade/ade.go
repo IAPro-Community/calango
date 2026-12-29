@@ -386,16 +386,6 @@ func (s *Service) Diff(ctx context.Context, ownerID, id string) ([]gitops.Change
 	return gitClient().Status(ctx, w.Path)
 }
 
-// Keep marks a worktree as kept/mergeable and returns the branch info. The
-// branch stays in the repository; a merge happens only through Merge.
-func (s *Service) Keep(ctx context.Context, ownerID, id string) (core.ADEWorktree, error) {
-	w, _, err := s.lookup(ctx, ownerID, id)
-	if err != nil {
-		return core.ADEWorktree{}, err
-	}
-	return w, nil
-}
-
 // Merge merges the worktree branch into the project's default branch using the
 // SDK merge preview; it refuses on conflicts and never force-merges. Git merges into the
 // branch open in the project checkout, so it also refuses when that is not the default

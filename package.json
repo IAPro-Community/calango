@@ -40,7 +40,8 @@
     "test:desktop": "npm run test:main -w apps/desktop && npm run test:renderer -w apps/desktop",
     "test": "npm run test:go && npm run test:release-key && npm run test:desktop && npm run test -w apps/web && npm run test -w packages/ui",
     "typecheck": "npm run typecheck -w apps/desktop && npm run build:main -w apps/desktop && npm run typecheck -w apps/web && npm run typecheck -w packages/ui",
-    "quality": "npm run format:check && npm run lint && npm run contracts:check && npm run licenses:check && npm run typecheck && npm run web:build && npm run web:legal:check && npm run test:go && npm run test:release-key && npm run test:desktop && npm run test -w apps/web && npm run test -w packages/ui && npm run desktop:build"
+    "quality": "npm run format:check && npm run lint && npm run contracts:check && npm run licenses:check && npm run typecheck && npm run web:build && npm run web:legal:check && npm run test:go && npm run test:release-key && npm run test:desktop && npm run test -w apps/web && npm run test -w packages/ui && npm run desktop:build",
+    "postinstall": "node scripts/install-sdk-react.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.6",
@@ -51,5 +52,12 @@
   },
   "engines": {
     "node": ">=22.12.0"
+  },
+  "optionalDependencies": {
+    "@iapro/sdk-react": "npm:@iapro-community/sdk-react@0.2.0"
+  },
+  "dependencies": {
+    "jsqr": "1.4.0",
+    "qrcode-generator": "2.0.4"
   }
 }

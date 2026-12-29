@@ -65,3 +65,23 @@ Depois de revogado, o dispositivo recebe `401` na próxima chamada. Um código j
 ## Veja também
 
 - [`DEV/SPECS/modules/pairing-auth.md`](../../DEV/SPECS/modules/pairing-auth.md): especificação do módulo.
+
+## Remote Connect no computador do proprietário
+
+O recurso vem desligado. O pareamento local continua disponível sem um registro externo. A ativação exige um registro HTTPS compatível com o IAPro-SDK, um endpoint Quick Tunnel já configurado pelo operador e o cliente web compilado.
+
+1. Com o daemon parado, no perfil que vai hospedar as sessões, execute `calango remote-provision`. O comando cria a identidade no cofre na primeira execução e reutiliza a mesma nas próximas. Cadastre no registro apenas os três campos públicos impressos (`host_id`, `public_key` e `publisher_hash`).
+2. Configure `CALANGO_REMOTE_CONNECT_ORIGIN` com a origem HTTPS estável do registro e `CALANGO_REMOTE_CONNECT_ENDPOINT` com a origem HTTPS do túnel ativo, sem caminho. O Calango valida o cadastro na inicialização. Ele não cria o túnel.
+3. Mantenha o daemon no loopback. Se um proxy terminar o TLS, preserve o Host, substitua os cabeçalhos encaminhados pelo cliente e marque o protocolo HTTPS com `X-Forwarded-Proto`. Em `CALANGO_TRUSTED_PROXIES`, confie apenas no endereço do proxy. Bloqueie o acesso direto de terceiros à porta do daemon.
+4. Defina `CALANGO_REMOTE_CONNECT_ENABLED=true` e inicie o daemon. Em **Dispositivos**, use o painel local para criar um convite. Escolha a menor permissão necessária e confira o código com o outro aparelho antes de aprovar. Revogue o acesso no mesmo painel.
+5. Para administrar pelo navegador, abra uma sessão local com acesso completo diretamente pelo loopback. Solicite o código e digite-o no aplicativo desktop do mesmo computador em até um minuto. A aprovação vale por cinco minutos apenas naquela sessão. Uma sessão remota não recebe essa permissão.
+
+Um link de entrada contém um código de uso único no fragmento, válido por um minuto. Não compartilhe a URL nem registre o fragmento em logs. O navegador remove o fragmento antes da troca por cookie. A revogação invalida as sessões do dispositivo. Ao parar o host, as sessões e os códigos remotos perdem a validade. Para desativar o recurso, remova a variável de ativação, reinicie o daemon e encerre o túnel externo.
+
+### Uso simultâneo de uma conta no Calango e no Nexus
+
+Por padrão, cada produto controla suas próprias reservas. Para coordenar o início de trabalhos na mesma conta verificada, defina `IAPRO_SHARED_LEASE_DIR` nos dois processos com o mesmo caminho absoluto para uma pasta privada do mesmo usuário. Não use uma pasta de rede. A pasta coordena as reservas e não compartilha banco, credenciais, login ou cofre.
+
+### Instalação para desenvolvimento
+
+O painel usa o alias `@iapro/sdk-react` de `@iapro-community/sdk-react@0.2.0`. Execute `npm ci` com scripts habilitados. Se o GitHub Packages exigir acesso, o instalador usa o Go para baixar o módulo público IAPro-SDK v0.2.0 e instalar os arquivos equivalentes. Ele confere a soma do módulo e o conteúdo do pacote. Se a verificação falhar, a instalação para.

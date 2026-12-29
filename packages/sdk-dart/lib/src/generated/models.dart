@@ -2,6 +2,161 @@
 // dart format off
 // ignore_for_file: unintended_html_in_doc_comment
 
+final class WebSession {
+  const WebSession({
+    required this.deviceName,
+    required this.deviceId,
+    required this.scope,
+    this.csrfToken,
+    required this.expiresAt,
+    required this.timezone,
+    this.localOwnerAvailable,
+  });
+
+  factory WebSession.fromJson(Map<String, Object?> json) {
+    return WebSession(
+      deviceName: json['device_name'] as String,
+      deviceId: json['device_id'] as String,
+      scope: WebSessionScope.fromJson(json['scope'] as String),
+      csrfToken: json['csrf_token'] as String?,
+      expiresAt: DateTime.parse(json['expires_at'] as String),
+      timezone: json['timezone'] as String,
+      localOwnerAvailable: json['local_owner_available'] as bool?,
+    );
+  }
+
+  final String deviceName;
+
+  final String deviceId;
+
+  final WebSessionScope scope;
+
+  final String? csrfToken;
+
+  final DateTime expiresAt;
+
+  final String timezone;
+
+  final bool? localOwnerAvailable;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'device_name': deviceName,
+      'device_id': deviceId,
+      'scope': scope.toJson(),
+      'csrf_token': ?csrfToken,
+      'expires_at': expiresAt.toUtc().toIso8601String(),
+      'timezone': timezone,
+      'local_owner_available': ?localOwnerAvailable,
+    };
+  }
+}
+
+final class RemoteOwnerState {
+  const RemoteOwnerState({
+    required this.pairable,
+    required this.devices,
+    required this.pending,
+  });
+
+  factory RemoteOwnerState.fromJson(Map<String, Object?> json) {
+    return RemoteOwnerState(
+      pairable: json['pairable'] as bool,
+      devices: (json['devices'] as List<Object?>).map((e) => RemoteOwnerStateDevices.fromJson(e as Map<String, Object?>)).toList(),
+      pending: (json['pending'] as List<Object?>).map((e) => RemoteOwnerStatePending.fromJson(e as Map<String, Object?>)).toList(),
+    );
+  }
+
+  final bool pairable;
+
+  final List<RemoteOwnerStateDevices> devices;
+
+  final List<RemoteOwnerStatePending> pending;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'pairable': pairable,
+      'devices': devices.map((e) => e.toJson()).toList(),
+      'pending': pending.map((e) => e.toJson()).toList(),
+    };
+  }
+}
+
+final class RemoteOwnerStateDevices {
+  const RemoteOwnerStateDevices({
+    required this.id,
+    required this.label,
+    required this.scope,
+    required this.createdAt,
+  });
+
+  factory RemoteOwnerStateDevices.fromJson(Map<String, Object?> json) {
+    return RemoteOwnerStateDevices(
+      id: json['id'] as String,
+      label: json['label'] as String,
+      scope: json['scope'] as String,
+      createdAt: json['created_at'] as int,
+    );
+  }
+
+  final String id;
+
+  final String label;
+
+  final String scope;
+
+  final int createdAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'label': label,
+      'scope': scope,
+      'created_at': createdAt,
+    };
+  }
+}
+
+final class RemoteOwnerStatePending {
+  const RemoteOwnerStatePending({
+    required this.id,
+    required this.deviceId,
+    required this.requestedScope,
+    required this.verificationCode,
+    required this.expiresAt,
+  });
+
+  factory RemoteOwnerStatePending.fromJson(Map<String, Object?> json) {
+    return RemoteOwnerStatePending(
+      id: json['id'] as String,
+      deviceId: json['device_id'] as String,
+      requestedScope: json['requested_scope'] as String,
+      verificationCode: json['verification_code'] as String,
+      expiresAt: json['expires_at'] as int,
+    );
+  }
+
+  final String id;
+
+  final String deviceId;
+
+  final String requestedScope;
+
+  final String verificationCode;
+
+  final int expiresAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'device_id': deviceId,
+      'requested_scope': requestedScope,
+      'verification_code': verificationCode,
+      'expires_at': expiresAt,
+    };
+  }
+}
+
 final class ErrorBody {
   const ErrorBody({
     required this.error,
@@ -3715,6 +3870,101 @@ final class RotateTokenResponse {
   }
 }
 
+final class RemoteOwnerConfigResponse {
+  const RemoteOwnerConfigResponse({
+    required this.origin,
+  });
+
+  factory RemoteOwnerConfigResponse.fromJson(Map<String, Object?> json) {
+    return RemoteOwnerConfigResponse(
+      origin: json['origin'] as String,
+    );
+  }
+
+  final String origin;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'origin': origin,
+    };
+  }
+}
+
+final class RemoteOwnerOfferResponse {
+  const RemoteOwnerOfferResponse({
+    required this.id,
+    required this.launcherUrl,
+    required this.expiresAt,
+  });
+
+  factory RemoteOwnerOfferResponse.fromJson(Map<String, Object?> json) {
+    return RemoteOwnerOfferResponse(
+      id: json['id'] as String,
+      launcherUrl: json['launcher_url'] as String,
+      expiresAt: json['expires_at'] as int,
+    );
+  }
+
+  final String id;
+
+  final String launcherUrl;
+
+  final int expiresAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'launcher_url': launcherUrl,
+      'expires_at': expiresAt,
+    };
+  }
+}
+
+final class RemoteOwnerDecisionResponse {
+  const RemoteOwnerDecisionResponse({
+    required this.accepted,
+  });
+
+  factory RemoteOwnerDecisionResponse.fromJson(Map<String, Object?> json) {
+    return RemoteOwnerDecisionResponse(
+      accepted: json['accepted'] as bool,
+    );
+  }
+
+  final bool accepted;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'accepted': accepted,
+    };
+  }
+}
+
+final class RemoteOwnerChallengeResponse {
+  const RemoteOwnerChallengeResponse({
+    required this.challenge,
+    required this.expiresAt,
+  });
+
+  factory RemoteOwnerChallengeResponse.fromJson(Map<String, Object?> json) {
+    return RemoteOwnerChallengeResponse(
+      challenge: json['challenge'] as String,
+      expiresAt: json['expires_at'] as int,
+    );
+  }
+
+  final String challenge;
+
+  final int expiresAt;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'challenge': challenge,
+      'expires_at': expiresAt,
+    };
+  }
+}
+
 final class CreateMessageResponse {
   const CreateMessageResponse({
     required this.message,
@@ -5276,6 +5526,26 @@ enum TemplateRoutineTriggerKind {
       if (candidate.value == value) return candidate;
     }
     throw FormatException('Unknown TemplateRoutineTriggerKind value', value);
+  }
+
+  String toJson() => value;
+}
+
+enum WebSessionScope {
+  read('read'),
+  approveOnly('approve_only'),
+  full('full');
+
+  const WebSessionScope(this.value);
+
+  /// Wire value in the API.
+  final String value;
+
+  static WebSessionScope fromJson(String value) {
+    for (final candidate in WebSessionScope.values) {
+      if (candidate.value == value) return candidate;
+    }
+    throw FormatException('Unknown WebSessionScope value', value);
   }
 
   String toJson() => value;

@@ -23,9 +23,6 @@ import (
 // expires. It is bounded by the service configuration.
 const DefaultProposalTTL = 7 * 24 * time.Hour
 
-// MinPatternLength is the shortest recurring phrase that can become a pattern.
-const MinPatternLength = 16
-
 // ProposalRepository is the persistence the service needs. *store.Store implements it.
 type ProposalRepository interface {
 	InsertSkill(ctx context.Context, sk core.Skill) error
@@ -302,67 +299,6 @@ func (s *ProposalService) record(ctx context.Context, action string, sk core.Ski
 	facts["source"] = string(sk.Source)
 	facts["version"] = sk.Version
 	_ = s.audit(ctx, action, "skill:"+sk.ID, facts)
-}
-
-// Pattern is a recurring normalized phrase found in authorized records.
-type Pattern struct {
-	Text  string
-	Count int
-}
-
-// Mine finds phrases that recur at least threshold times in the records the caller
-// explicitly passes in. It returns only the normalized phrase and its count, never
-// the surrounding record content (data minimization).
-func Mine(records []string, threshold int) []Pattern {
-	if threshold < 2 {
-		threshold = 2
-	}
-	counts := make(map[string]int)
-	for _, r := range records {
-		for _, phrase := range splitPhrases(r) {
-			if len([]rune(phrase)) < MinPatternLength {
-				continue
-			}
-			counts[phrase]++
-		}
-	}
-	var out []Pattern
-	for text, count := range counts {
-		if count >= threshold {
-			out = append(out, Pattern{Text: text, Count: count})
-		}
-	}
-	// Deterministic order for readable tests and stable proposals.
-	for i := 0; i < len(out); i++ {
-		for j := i + 1; j < len(out); j++ {
-			if out[j].Text < out[i].Text {
-				out[i], out[j] = out[j], out[i]
-			}
-		}
-	}
-	return out
-}
-
-func splitPhrases(record string) []string {
-	normalize := func(s string) string {
-		return strings.Join(strings.Fields(strings.ToLower(s)), " ")
-	}
-	seen := map[string]bool{}
-	var out []string
-	add := func(s string) {
-		s = normalize(s)
-		if s != "" && !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	// Whole record and each sentence are candidate phrases; the caller decides
-	// which records are authorized.
-	add(record)
-	for _, part := range regexp.MustCompile(`[.!?\n]+`).Split(record, -1) {
-		add(part)
-	}
-	return out
 }
 
 var (
