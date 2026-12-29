@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/IAPro-Community/IAPro-SDK/remoteconnect"
 	"github.com/IAPro-Community/IAPro-SDK/remoteconnect/wsadapter"
@@ -77,6 +78,9 @@ func ComposeRemoteConnect(
 		return nil, nil, err
 	}
 	queue := remoteconnect.NewOwnerApprovalQueue()
+	if onRevoke != nil && ledger != nil {
+		ledger = notifyingLedger{ledger, onRevoke}
+	}
 	host, err := remoteconnect.NewHostRuntime(identity, ledger, registry, sequence, origin, upgrade, router, queue.Request)
 	if err != nil {
 		return nil, nil, err
@@ -85,14 +89,7 @@ func ComposeRemoteConnect(
 	if err != nil {
 		return nil, nil, err
 	}
-	ownerHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if onRevoke != nil && r.Method == http.MethodPost {
-			// Hook point for host web-session teardown on revoke.
-			defer onRevoke("")
-		}
-		innerOwner.ServeHTTP(w, r)
-	})
-	return host, ownerHandler, nil
+	return host, innerOwner, nil
 }
 
 func (h *handler) handleRemoteConnectStream(w http.ResponseWriter, r *http.Request) {
@@ -106,9 +103,45 @@ func (h *handler) handleRemoteConnectStream(w http.ResponseWriter, r *http.Reque
 
 func (h *handler) handleRemoteConnectOwner(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	p, sess := principalOf(r.Context()), webSessionOf(r.Context())
+	desktop := p.isLocal && directLoopback(r) && (r.Header.Get("Origin") == "" || r.Header.Get("Origin") == "app://calango")
+	if !desktop && !h.ownerWebRequest(r, sess) {
+		writeError(w, 403, codeForbidden, "local owner required")
+		return
+	}
+	if r.URL.RawPath != "" || r.URL.RawQuery != "" || r.URL.ForceQuery {
+		http.Error(w, "invalid request", 400)
+		return
+	}
 	if h.remoteConnectOwner == nil {
 		http.Error(w, "remote connection unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	h.remoteConnectOwner.ServeHTTP(w, r)
+	op := strings.TrimPrefix(r.URL.Path, ownerPrefix)
+	switch op {
+	case "challenge":
+		if desktop || r.Method != "POST" {
+			http.Error(w, "not allowed", 403)
+			return
+		}
+		h.challengeOwner(w, r, sess)
+		return
+	case "authorize":
+		if !desktop || r.Method != "POST" {
+			http.Error(w, "not allowed", 403)
+			return
+		}
+		h.authorizeOwner(w, r)
+		return
+	case "config":
+		if r.Method != "GET" || h.remoteAccess == nil {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, 200, map[string]string{"origin": h.remoteAccess.origin})
+		return
+	}
+	req := r.Clone(r.Context())
+	req.URL.Path = remoteconnect.OwnerAPIPath + op
+	h.remoteConnectOwner.ServeHTTP(w, req)
 }

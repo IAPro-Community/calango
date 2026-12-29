@@ -114,6 +114,12 @@ func (s *Service) audit(ctx context.Context, action, name string) error {
 
 // Set seals value under name, replacing any existing secret with that name.
 func (s *Service) Set(ctx context.Context, name, value string) (Item, error) {
+	if name == RemoteConnectIdentityKey {
+		return Item{}, ErrInvalidName
+	}
+	return s.set(ctx, name, value)
+}
+func (s *Service) set(ctx context.Context, name, value string) (Item, error) {
 	if !namePattern.MatchString(name) {
 		return Item{}, ErrInvalidName
 	}
@@ -143,6 +149,12 @@ func (s *Service) Set(ctx context.Context, name, value string) (Item, error) {
 // Reveal returns the plain value. Only in-process callers that need the credential
 // may use it; the value must never reach an API response, a log or a run step.
 func (s *Service) Reveal(ctx context.Context, name string) (string, error) {
+	if name == RemoteConnectIdentityKey {
+		return "", ErrInvalidName
+	}
+	return s.reveal(ctx, name)
+}
+func (s *Service) reveal(ctx context.Context, name string) (string, error) {
 	if !namePattern.MatchString(name) {
 		return "", ErrInvalidName
 	}
@@ -168,6 +180,9 @@ func (s *Service) List(ctx context.Context) ([]Item, error) {
 // Delete removes the named secret. A name outside the naming rule is refused before the
 // audit write, so the trail never records arbitrary strings.
 func (s *Service) Delete(ctx context.Context, name string) error {
+	if name == RemoteConnectIdentityKey {
+		return ErrInvalidName
+	}
 	if !namePattern.MatchString(name) {
 		return ErrInvalidName
 	}

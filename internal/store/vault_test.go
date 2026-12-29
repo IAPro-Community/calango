@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IAPro-Community/IAPro-SDK/remoteconnect"
+
 	"calango/internal/core"
 	"calango/internal/vault"
 )
@@ -119,5 +121,26 @@ func TestVaultItemRejectsPlainKeyVersionZero(t *testing.T) {
 	at := time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)
 	if _, err := s.PutItem(ctx, "owner-1", vault.Stored{Item: vault.Item{Name: "token"}, Ciphertext: "x", KeyVersion: 0}, at); err == nil {
 		t.Fatal("PutItem accepted key version 0")
+	}
+}
+
+func TestRemoteIdentityInsertCannotOverwriteExistingItem(t *testing.T) {
+	ctx := context.Background()
+	database, err := OpenMemory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	item := vault.Stored{Item: vault.Item{Name: vault.RemoteConnectIdentityKey}, Ciphertext: "first", KeyVersion: 1}
+	if _, err = database.PutItem(ctx, "owner", item, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	item.Ciphertext = "replacement"
+	if _, err = database.PutItem(ctx, "owner", item, time.Now()); !errors.Is(err, remoteconnect.ErrIdentityExists) {
+		t.Fatalf("unexpected duplicate result %v", err)
+	}
+	got, err := database.GetItem(ctx, "owner", item.Name)
+	if err != nil || got.Ciphertext != "first" {
+		t.Fatal("overwrote existing identity")
 	}
 }

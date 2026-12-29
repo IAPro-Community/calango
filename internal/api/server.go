@@ -92,6 +92,7 @@ type Config struct {
 	// owner approval endpoints. Nil fails closed with HTTP 503.
 	RemoteConnect      http.Handler
 	RemoteConnectOwner http.Handler
+	RemoteAccess       *RemoteAccess
 	// Timezone is the node's location, reported to the web client so a routine schedule is
 	// explicit. Nil means time.Local.
 	Timezone *time.Location
@@ -122,6 +123,7 @@ type handler struct {
 	ade                adeService
 	remoteConnect      http.Handler
 	remoteConnectOwner http.Handler
+	remoteAccess       *RemoteAccess
 	localToken         *auth.LocalToken
 	ownerID            string
 	deviceID           string
@@ -154,6 +156,12 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		webLoginLimit: newFailureLimiter(webLoginFailureLimit, webLoginFailureWindow, time.Now),
 	}
 	h.webSessions.onEnd = h.revokeWebDevice
+	h.remoteAccess = cfg.RemoteAccess
+	if cfg.RemoteAccess != nil {
+		cfg.RemoteAccess.mu.Lock()
+		cfg.RemoteAccess.sessions = h.webSessions
+		cfg.RemoteAccess.mu.Unlock()
+	}
 	v1 := http.NewServeMux()
 	h.registerAgents(v1)
 	h.registerMemories(v1)
@@ -247,6 +255,16 @@ func (h *handler) authenticate(next http.Handler) http.Handler {
 		if token == "" {
 			if s, ok := h.webSessionFromRequest(r); ok {
 				if !h.authorizeWebSession(w, r, s) {
+					return
+				}
+				if s.remoteID != "" {
+					if !h.remoteOrigin(r) || !h.remoteAccess.valid(r.Context(), s.remoteID, s.scope) {
+						h.webSessions.removeByKey(s.digest)
+						unauthorized(w)
+						return
+					}
+					ctx := withWebSession(r.Context(), s)
+					next.ServeHTTP(w, r.WithContext(withPrincipal(ctx, principal{deviceID: s.deviceID, scope: s.scope})))
 					return
 				}
 				sess, token = s, s.token

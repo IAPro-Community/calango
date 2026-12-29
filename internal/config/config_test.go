@@ -148,3 +148,26 @@ func TestLoadRejectsNonLoopbackAnthropicBaseURL(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteConfigRequiresTwoSeparateOrigins(t *testing.T) {
+	t.Setenv("CALANGO_REMOTE_CONNECT_ENABLED", "false")
+	t.Setenv("CALANGO_REMOTE_CONNECT_ENDPOINT", "")
+	t.Setenv("CALANGO_REMOTE_CONNECT_ORIGIN", "")
+	cfg, err := Load()
+	if err != nil || cfg.RemoteConnectEnabled {
+		t.Fatalf("defaults: %v", err)
+	}
+	t.Setenv("CALANGO_REMOTE_CONNECT_ENABLED", "true")
+	t.Setenv("CALANGO_REMOTE_CONNECT_ORIGIN", "https://registry.example.org")
+	if _, err = Load(); err == nil {
+		t.Fatal("no endpoint")
+	}
+	t.Setenv("CALANGO_REMOTE_CONNECT_ENDPOINT", "https://test-calango.trycloudflare.com")
+	if _, err = Load(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CALANGO_REMOTE_CONNECT_ORIGIN", "https://test-calango.trycloudflare.com")
+	if _, err = Load(); err == nil {
+		t.Fatal("temporary registry accepted")
+	}
+}

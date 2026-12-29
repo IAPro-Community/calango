@@ -9,7 +9,7 @@ import (
 	"github.com/IAPro-Community/IAPro-SDK/remoteconnect"
 )
 
-const remoteConnectIdentityKey = "remote_connect_identity_v1"
+const RemoteConnectIdentityKey = "remote_connect_identity_v1"
 
 // RemoteConnectVault adapts Calango's encrypted envelope Vault to the
 // create-only remoteconnect.IdentityVault port. The identity key never leaves
@@ -33,7 +33,7 @@ func NewRemoteConnectVault(svc *Service) (*RemoteConnectVault, error) {
 func (v *RemoteConnectVault) Load(ctx context.Context) ([]byte, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	encoded, err := v.svc.Reveal(ctx, remoteConnectIdentityKey)
+	encoded, err := v.svc.reveal(ctx, RemoteConnectIdentityKey)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return nil, remoteconnect.ErrIdentityMissing
@@ -55,11 +55,11 @@ func (v *RemoteConnectVault) Create(ctx context.Context, payload []byte) error {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if _, err := v.svc.repo.GetItem(ctx, v.svc.owner, remoteConnectIdentityKey); err == nil {
+	if _, err := v.svc.repo.GetItem(ctx, v.svc.owner, RemoteConnectIdentityKey); err == nil {
 		return remoteconnect.ErrIdentityExists
 	} else if !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	_, err := v.svc.Set(ctx, remoteConnectIdentityKey, base64.StdEncoding.EncodeToString(payload))
+	_, err := v.svc.set(ctx, RemoteConnectIdentityKey, base64.StdEncoding.EncodeToString(payload))
 	return err
 }

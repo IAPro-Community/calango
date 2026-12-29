@@ -70,6 +70,9 @@ func (h *handler) streamEvents(w http.ResponseWriter, r *http.Request) {
 			if !h.webSessions.active(sess) {
 				return false
 			}
+			if sess.remoteID != "" {
+				return h.remoteAccess.valid(r.Context(), sess.remoteID, sess.scope)
+			}
 			device, err := h.devices.CheckTokenForOwner(r.Context(), h.ownerID, sess.token)
 			if err != nil || device.ID != sess.deviceID || !device.Scope.Allows(core.PermRead) {
 				h.webSessions.removeByKey(sess.digest)
