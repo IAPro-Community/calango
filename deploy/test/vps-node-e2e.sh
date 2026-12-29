@@ -33,7 +33,7 @@ trap 'exit 130' INT TERM
 lab() { docker exec -i -e CALANGO_TEST_LOOPBACK=1 "$LAB" "$@"; }
 node() { lab docker compose -f /opt/calango/docker-compose.yml "$@" </dev/null; }
 
-docker run -d --name "$LAB" --privileged -e DOCKER_TLS_CERTDIR= -v "$REPO/deploy:/deploy:ro" docker:29-dind >/dev/null
+docker run -d --name "$LAB" --privileged -e DOCKER_TLS_CERTDIR= -v "$REPO/deploy:/deploy:ro" docker:29-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c >/dev/null
 i=0
 until lab docker info >/dev/null 2>&1 </dev/null; do
 	i=$((i + 1))
@@ -41,7 +41,7 @@ until lab docker info >/dev/null 2>&1 </dev/null; do
 	sleep 1
 done
 lab apk add --quiet --no-progress curl </dev/null
-for image in "$IMAGE" caddy:2.10 busybox:1.37; do
+for image in "$IMAGE" caddy:2.10@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028; do
 	docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
 	docker save "$image" | lab docker load -q >/dev/null
 done

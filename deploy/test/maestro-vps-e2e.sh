@@ -18,7 +18,7 @@
 set -eu
 
 IMAGE=${1:?uso: maestro-vps-e2e.sh IMAGEM}
-CLI_IMAGE=${CLI_IMAGE:-docker:29-dind}
+CLI_IMAGE=${CLI_IMAGE:-docker:29-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c}
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 # Projeto do Compose só deste teste, único por execução. O instalador de produção usa "calango" e o
 # cleanup roda --purge, que apaga os volumes do projeto: esse nome nunca pode ser reaproveitado aqui.

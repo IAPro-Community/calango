@@ -20,7 +20,7 @@ import { isUntrustedCA, logsContainNoSecrets } from './gate-web-tls-checks.mjs';
 
 const run = promisify(execFile);
 const { values } = parseArgs({ options: { binary: { type: 'string' }, summary: { type: 'string' } } });
-const CADDY = 'caddy:2.10';
+const CADDY = 'caddy:2.10@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb';
 const results = [];
 const secrets = [];
 let logs = '';
