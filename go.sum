@@ -1,5 +1,5 @@
-github.com/IAPro-Community/IAPro-SDK v0.2.0 h1:5e8KQV6800n/aMrQc70Ry5jynRRXbOOkdO+bdYT/b+U=
-github.com/IAPro-Community/IAPro-SDK v0.2.0/go.mod h1:SDXuN4DAcEalv/nIHiGW+Tsno2CD5WOwf36njGqRMBc=
+github.com/IAPro-Community/IAPro-SDK v0.3.0 h1:CXXmNmP8ZSqg8KAdhWXIg7Lm2PmbehW0rO2/QjE8Wr4=
+github.com/IAPro-Community/IAPro-SDK v0.3.0/go.mod h1:SDXuN4DAcEalv/nIHiGW+Tsno2CD5WOwf36njGqRMBc=
 github.com/coder/websocket v1.8.14 h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=
 github.com/coder/websocket v1.8.14/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
