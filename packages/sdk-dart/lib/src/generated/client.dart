@@ -645,13 +645,17 @@ final class CalangoClient {
 
   /// List conversations with organization state
   ///
-  /// Returns the owner's conversations with pinned/archived flags, the agent partner, unread agent message count and last_read_at. q filters by title or agent name (case-insensitive substring); archived conversations are included.
-  Future<List<Conversation>> listConversations({String? q}) async {
+  /// Returns the owner's conversations with pinned/archived flags, the agent partner, unread agent message count and last_read_at. q filters by title or agent name (case-insensitive substring); archived conversations are included. Without limit and cursor the whole list comes back, as before. With limit (1..200, default 50 when only cursor is sent) one page comes back, newest first; when more remain, the X-Next-Cursor header carries the cursor for the next page. The body is always a plain list.
+  ///
+  /// [cursor]: Opaque value from the X-Next-Cursor header of the previous page.
+  Future<List<Conversation>> listConversations({String? q, int? limit, String? cursor}) async {
     final response = await _transport.sendJson(
       'GET',
       '/v1/conversations',
       query: <String, String?>{
         'q': q,
+        'limit': limit?.toString(),
+        'cursor': cursor,
       },
     );
     return (response as List<Object?>).map((e) => Conversation.fromJson(e as Map<String, Object?>)).toList();

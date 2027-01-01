@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"calango/internal/conversations"
@@ -137,8 +138,33 @@ func (h *handler) registerConversations(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/runs/{id}/steer", h.need(core.PermWrite, h.steerRun))
 }
 
+// nextCursorHeader carries the cursor of the next page; the body stays a plain list.
+const nextCursorHeader = "X-Next-Cursor"
+
+// listConversations answers the whole list when neither limit nor cursor is sent, as it
+// always did. With limit (1..200) or cursor it answers one page and, when more remain,
+// the cursor of the next one in X-Next-Cursor (#431).
 func (h *handler) listConversations(w http.ResponseWriter, r *http.Request) {
-	list, err := h.conversations.ListConversationViews(r.Context(), h.ownerID, r.URL.Query().Get("q"))
+	q := r.URL.Query()
+	var (
+		list []core.ConversationView
+		next string
+		err  error
+	)
+	if q.Get("limit") == "" && q.Get("cursor") == "" {
+		list, err = h.conversations.ListConversationViews(r.Context(), h.ownerID, q.Get("q"))
+	} else {
+		limit := conversations.DefaultConversationPage
+		if raw := q.Get("limit"); raw != "" {
+			n, convErr := strconv.Atoi(raw)
+			if convErr != nil {
+				writeServiceError(w, fmt.Errorf("%w: limit must be an integer", core.ErrInvalidInput))
+				return
+			}
+			limit = n
+		}
+		list, next, err = h.conversations.ListConversationPage(r.Context(), h.ownerID, q.Get("q"), limit, q.Get("cursor"))
+	}
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -146,6 +172,9 @@ func (h *handler) listConversations(w http.ResponseWriter, r *http.Request) {
 	out := make([]conversationResponse, 0, len(list))
 	for _, v := range list {
 		out = append(out, conversationViewResponseOf(v))
+	}
+	if next != "" {
+		w.Header().Set(nextCursorHeader, next)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

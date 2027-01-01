@@ -943,7 +943,7 @@ export interface paths {
         };
         /**
          * List conversations with organization state
-         * @description Returns the owner's conversations with pinned/archived flags, the agent partner, unread agent message count and last_read_at. q filters by title or agent name (case-insensitive substring); archived conversations are included.
+         * @description Returns the owner's conversations with pinned/archived flags, the agent partner, unread agent message count and last_read_at. q filters by title or agent name (case-insensitive substring); archived conversations are included. Without limit and cursor the whole list comes back, as before. With limit (1..200, default 50 when only cursor is sent) one page comes back, newest first; when more remain, the X-Next-Cursor header carries the cursor for the next page. The body is always a plain list.
          */
         get: operations["listConversations"];
         put?: never;
@@ -4214,6 +4214,9 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                limit?: number;
+                /** @description Opaque value from the X-Next-Cursor header of the previous page. */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -4224,12 +4227,15 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description Cursor of the next page; absent on the last page and on the unpaged list. */
+                    "X-Next-Cursor"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Conversation"][];
                 };
             };
+            400: components["responses"]["Error"];
         };
     };
     createConversation: {

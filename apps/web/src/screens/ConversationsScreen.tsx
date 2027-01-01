@@ -58,15 +58,41 @@ const RUN_ERROR_KEY: Record<string, MessageKey> = {
   maestro_unavailable: 'webRunErrorMaestroUnavailable',
 };
 
+// A lista vem do daemon em páginas e já filtrada pela busca (título ou nome do agente, #431).
+const CONVERSATION_PAGE_SIZE = 50;
+const SEARCH_DEBOUNCE_MS = 300;
+
 export function ConversationsScreen() {
   const { t } = useI18n();
   const { epoch } = useConnection();
   const client = useMemo(() => webClient(), []);
+  // `search` é o texto já enviado ao daemon (depois de uma pausa na digitação) e `pages`
+  // quantas páginas o usuário já pediu; a atualização periódica recarrega todas elas.
+  const [view, setView] = useState({ search: '', pages: 1 });
   const load = useCallback(async () => {
-    const [conversations, agents] = await Promise.all([client.listConversations(), client.listAgents()]);
-    return { conversations: conversations ?? [], agents: agents ?? [] };
-  }, [client]);
-  const { data, loading, error, refresh, setData } = useResource(load, [client, epoch], 15_000);
+    const loadPages = async () => {
+      const items: Conversation[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < view.pages; page += 1) {
+        const result = await client.listConversationPage({
+          query: view.search,
+          limit: CONVERSATION_PAGE_SIZE,
+          cursor,
+        });
+        items.push(...(result.items ?? []));
+        cursor = result.nextCursor;
+        if (cursor === undefined) break;
+      }
+      return { items, nextCursor: cursor };
+    };
+    const [conversationPages, agents] = await Promise.all([loadPages(), client.listAgents()]);
+    return {
+      conversations: conversationPages.items,
+      nextCursor: conversationPages.nextCursor,
+      agents: agents ?? [],
+    };
+  }, [client, view]);
+  const { data, loading, error, refresh, setData } = useResource(load, [client, epoch, view], 15_000);
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const createPanelId = useId();
@@ -75,18 +101,26 @@ export function ConversationsScreen() {
   const [organizeError, setOrganizeError] = useState<string | null>(null);
   const searchId = useId();
 
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      const next = query.trim();
+      setView((current) => (current.search === next ? current : { search: next, pages: 1 }));
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(id);
+  }, [query]);
+
   const conversations: Conversation[] = data?.conversations ?? [];
   const agents = data?.agents ?? [];
   const selectedConversation = conversations.find((conversation) => conversation.id === selected);
   // A organização vem do daemon (pinned/archived por owner); o filtro local só
-  // aplica busca, ordenação e o botão "mostrar arquivadas".
+  // aplica ordenação e o botão "mostrar arquivadas"; a busca já foi feita pelo daemon.
   const prefs: ConversationPrefs = {
     pinned: conversations.filter((conversation) => conversation.pinned === true).map((conversation) => conversation.id),
     archived: conversations
       .filter((conversation) => conversation.archived === true)
       .map((conversation) => conversation.id),
   };
-  const visibleConversations = organizeConversations(conversations, prefs, { query, showArchived });
+  const visibleConversations = organizeConversations(conversations, prefs, { query: '', showArchived });
 
   // Uma tentativa por abertura da tela; o que falhar continua no navegador para a próxima.
   const migrated = useRef(false);
@@ -201,7 +235,7 @@ export function ConversationsScreen() {
               <p className="m-0 font-body text-[13px] text-ink-soft" aria-live="polite">
                 {t('commonLoading')}
               </p>
-            ) : conversations.length === 0 ? (
+            ) : conversations.length === 0 && view.search === '' && query.trim() === '' ? (
               <p className="m-0 font-body text-[13px] leading-[19px] text-ink-soft">{t('conversationEmptyList')}</p>
             ) : (
               <>
@@ -212,6 +246,7 @@ export function ConversationsScreen() {
                   <input
                     id={searchId}
                     type="search"
+                    maxLength={200}
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     className="rounded-md border border-line bg-paper px-sm py-xs font-body text-[14px] text-ink"
@@ -281,6 +316,15 @@ export function ConversationsScreen() {
                       );
                     })}
                   </ul>
+                )}
+                {data?.nextCursor !== undefined && (
+                  <Button
+                    variant="ghost"
+                    disabled={loading}
+                    onClick={() => setView((c) => ({ ...c, pages: c.pages + 1 }))}
+                  >
+                    {t('conversationLoadMore')}
+                  </Button>
                 )}
               </>
             )}

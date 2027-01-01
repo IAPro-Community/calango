@@ -228,7 +228,50 @@ export function createFakeApi(overrides: Partial<FakeState> = {}): FakeApi {
     }
 
     if (path === '/v1/agents' && method === 'GET') return json(200, state.agents);
-    if (path === '/v1/conversations' && method === 'GET') return json(200, state.conversations);
+    if (path === '/v1/conversations' && method === 'GET') {
+      // Like the daemon: q matches title or agent name; limit/cursor page the list and the
+      // next cursor travels in X-Next-Cursor. Without limit and cursor the whole list comes back.
+      // Same fold as the daemon: lowercase and the accents of pt-BR/es/fr dropped.
+      const fold = (value: string) =>
+        value
+          .toLowerCase()
+          .replace(/[áàâãä]/g, 'a')
+          .replace(/[éèêë]/g, 'e')
+          .replace(/[íìîï]/g, 'i')
+          .replace(/[óòôõö]/g, 'o')
+          .replace(/[úùûü]/g, 'u')
+          .replace(/ç/g, 'c')
+          .replace(/ñ/g, 'n');
+      const needle = fold((url.searchParams.get('q') ?? '').trim());
+      const matching = state.conversations.filter(
+        (c) => needle === '' || fold(c.title).includes(needle) || fold(c.agent_name ?? '').includes(needle),
+      );
+      const rawLimit = url.searchParams.get('limit');
+      const cursor = url.searchParams.get('cursor');
+      if (rawLimit === null && cursor === null) return json(200, matching);
+      const limit = rawLimit === null ? 50 : Number(rawLimit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+        return json(400, { error: { code: 'invalid_input', message: 'invalid limit' } });
+      }
+      let start = 0;
+      if (cursor !== null && cursor !== '') {
+        const afterId = cursor.startsWith('after:') ? cursor.slice('after:'.length) : null;
+        const at = matching.findIndex((c) => c.id === afterId);
+        if (afterId === null || at === -1) {
+          return json(400, { error: { code: 'invalid_input', message: 'invalid cursor' } });
+        }
+        start = at + 1;
+      }
+      const page = matching.slice(start, start + limit);
+      const more = start + limit < matching.length;
+      return new Response(JSON.stringify(page), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(more && page.length > 0 ? { 'X-Next-Cursor': `after:${page[page.length - 1]?.id}` } : {}),
+        },
+      });
+    }
     const organizeMatch = /^\/v1\/conversations\/([^/]+)$/.exec(path);
     if (organizeMatch && method === 'PATCH') {
       const id = organizeMatch[1];

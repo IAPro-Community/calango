@@ -9,6 +9,15 @@ export type AgentInput = Schemas['AgentInput'];
 export type AgentDraft = Schemas['AgentDraft'];
 export type Conversation = Schemas['Conversation'];
 export type ConversationOrganization = Schemas['ConversationOrganization'];
+export interface ConversationPageOptions {
+  query?: string;
+  limit?: number;
+  cursor?: string;
+}
+export interface ConversationPage {
+  items: Conversation[];
+  nextCursor?: string;
+}
 export type Message = Schemas['Message'];
 export type Run = Schemas['Run'];
 export type RunDetail = Schemas['RunDetail'];
@@ -112,6 +121,11 @@ export interface CalangoClient {
   /** Deletes a secret; the daemon protects its API-token item. */
   deleteVaultSecret(name: string): Promise<void>;
   listConversations(query?: string): Promise<Conversation[]>;
+  /**
+   * One page of the conversation list (#431). nextCursor is set while more pages remain;
+   * pass it back as cursor. limit is 1..200 (the daemon's default is 50).
+   */
+  listConversationPage(options?: ConversationPageOptions): Promise<ConversationPage>;
   createConversation(agentId: string, title?: string): Promise<Conversation>;
   organizeConversation(conversationId: string, patch: ConversationOrganization): Promise<Conversation>;
   listMessages(conversationId: string): Promise<Message[]>;
@@ -202,12 +216,12 @@ export function createClient(options: ClientOptions): CalangoClient {
   const fetchImpl = options.fetch ?? fetch;
   const base = options.baseUrl.replace(/\/$/, '');
 
-  async function request<T>(
+  async function requestRaw<T>(
     method: string,
     path: string,
     body?: unknown,
     headers: Record<string, string> = {},
-  ): Promise<T> {
+  ): Promise<{ data: T; headers: Headers }> {
     const response = await fetchImpl(base + path, {
       method,
       credentials: options.credentials,
@@ -232,9 +246,18 @@ export function createClient(options: ClientOptions): CalangoClient {
       throw new ApiError(response.status, code, message);
     }
     if (response.status === 204) {
-      return undefined as T;
+      return { data: undefined as T, headers: response.headers };
     }
-    return (await response.json()) as T;
+    return { data: (await response.json()) as T, headers: response.headers };
+  }
+
+  async function request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ): Promise<T> {
+    return (await requestRaw<T>(method, path, body, headers)).data;
   }
 
   async function requestText(path: string): Promise<string> {
@@ -286,6 +309,15 @@ export function createClient(options: ClientOptions): CalangoClient {
 
     listConversations: (query) =>
       request<Conversation[]>('GET', `/v1/conversations${query ? `?q=${encodeURIComponent(query)}` : ''}`),
+    listConversationPage: async (options = {}) => {
+      const params = new URLSearchParams();
+      if (options.query) params.set('q', options.query);
+      params.set('limit', String(options.limit ?? 50));
+      if (options.cursor) params.set('cursor', options.cursor);
+      const { data, headers } = await requestRaw<Conversation[]>('GET', `/v1/conversations?${params.toString()}`);
+      const nextCursor = headers.get('X-Next-Cursor');
+      return { items: data, nextCursor: nextCursor === null || nextCursor === '' ? undefined : nextCursor };
+    },
     createConversation: (agentId, title) =>
       request<Conversation>('POST', '/v1/conversations', { agent_id: agentId, title }),
     organizeConversation: (conversationId, patch) =>
