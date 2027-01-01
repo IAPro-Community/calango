@@ -35,13 +35,15 @@ Rules:
 - The payload never carries the local API token, a device token, a vault value or any other long-lived secret. The only secret is the code, which is single-use and lasts 5 minutes; anyone who photographs the QR in that window can pair once, so the screen shows it only on request and hides it on expiry or once a new device appears.
 - Readers ignore unknown parameters within `v=1`; a change that readers must understand needs `v=2`.
 - The QR is generated on the desktop (`qrcode-generator`, error correction M, quiet zone of 4 modules). No external service sees the code.
-- Issuing a new code does not cancel the previous one: it stays valid until used or expired. A route that cancels a code would need an API and storage change (not in #64).
+- Issuing a new code does not cancel the previous one: it stays valid until used or expired, unless ten consecutive wrong codes are received or the daemon restarts. A route that cancels one code would need an API and storage change (not in #64).
 
 ## Rules
 - Every route requires `Authorization: Bearer <token>`, except `/healthz` and `/v1/pair`.
 - `/v1/pair` has an attempt limit (5 per minute per origin).
+- `POST /v1/pairing-codes` requires an explicit device scope.
+- `/v1/pair` requires HTTPS outside direct loopback. A trusted proxy may report HTTPS with `X-Forwarded-Proto`; untrusted proxy headers are ignored.
 - Token scopes: `full`, `approve_only` (for a watch, for example), `read`.
-- Ten consecutive wrong codes, from any origin, revoke every pending code (ADR 0029).
+- Ten consecutive wrong codes, from any origin, revoke every pending code (ADR 0029). On daemon restart, all still-pending codes are revoked and the audit records `daemon_restart`.
 - The VPS node has no administrator password and no default credential: the first access is a code issued on the server with `calango pairing-code` (ADR 0029).
 
 ## Acceptance
