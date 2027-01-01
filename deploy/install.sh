@@ -72,7 +72,7 @@ name: calango
 services:
   # Ajusta o dono do volume de dados para o usuário não root do nó (uid 65532) e termina.
   data-init:
-    image: busybox:1.37
+    image: busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
     user: "0:0"
     command: ["chown", "65532:65532", "/data"]
     network_mode: none
@@ -113,7 +113,7 @@ services:
       retries: 3
 
   proxy:
-    image: caddy:2.10
+    image: caddy:2.10@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb
     restart: unless-stopped
     depends_on:
       calango:

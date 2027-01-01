@@ -37,6 +37,8 @@ jobs:
         run: node scripts/generate-i18n.mjs --check
       - name: Test generated asset contracts
         run: node --test scripts/generate-assets.test.mjs scripts/design-contracts.test.mjs
+      - name: Check image bases are pinned by digest
+        run: node --test scripts/image-pins.test.mjs
 
   dart-packages:
     runs-on: ubuntu-latest

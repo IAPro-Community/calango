@@ -2,7 +2,8 @@
 #   docker build -f deploy/Dockerfile.node -t calango/calango .                        # mínima (padrão)
 #   docker build -f deploy/Dockerfile.node --target maestro -t calango/calango:maestro .  # com Node.js, npm e Codex CLI
 # The host and bridge-network smoke tests are recorded in `DEV/VERIFY.md`.
-FROM golang:1.26-alpine AS build
+# Bases pinned by digest of the multi-arch index (amd64 + arm64); the tag stays for reading. To update, see scripts/image-pins.mjs.
+FROM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
 WORKDIR /src
 COPY go.mod ./
 COPY . .
@@ -27,7 +28,7 @@ RUN set -eu; \
 RUN mkdir -p /out/data && chown 65532:65532 /out/data
 
 # Codex CLI na versão e nos SHA-512 de deploy/codex/package-lock.json (ADR 0030). Sem scripts de instalação.
-FROM node:24-bookworm-slim AS codex
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS codex
 WORKDIR /opt/codex
 COPY deploy/codex/package.json deploy/codex/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
@@ -38,7 +39,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 # wc), o CLI usa #!/usr/bin/env node e o npm roda scripts de instalação com /bin/sh. Por isso a base é
 # Debian slim; yarn e corepack saem para reduzir a superfície. Roda como o mesmo uid 65532 da
 # imagem mínima, então volume e chave do instalador servem às duas. Detalhes em DEV/DEPLOYMENT.md.
-FROM node:24-bookworm-slim AS maestro
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS maestro
 RUN rm -rf /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg \
 		/usr/local/bin/corepack /usr/local/lib/node_modules/corepack \
 	&& groupadd --gid 65532 nonroot \
@@ -66,7 +67,7 @@ ENTRYPOINT ["/usr/local/bin/calango"]
 
 # Variante mínima (padrão, último estágio): só o binário estático, sem shell nem Node.js.
 # O Maestro não instala aqui; a atualização automática registra uma falha por dia no log.
-FROM gcr.io/distroless/static-debian12:nonroot AS minimal
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS minimal
 LABEL calango.variant=minimal calango.pairing-code=1
 COPY --from=build /out/calango /usr/local/bin/calango
 COPY --from=build /src/LICENSE /usr/share/licenses/calango/LICENSE

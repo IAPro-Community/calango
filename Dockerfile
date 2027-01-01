@@ -5,8 +5,9 @@
 #   open http://localhost:8080
 #
 # Final image: non-root nginx, ~20 MB, no build tools.
+# Base pinned by digest of the multi-arch index (amd64 + arm64); to update, see scripts/image-pins.mjs.
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
 
 LABEL org.opencontainers.image.title="Calango — site" \
       org.opencontainers.image.description="Calango presentation site" \

@@ -130,7 +130,7 @@ replace() { volume rw sh -c 'find /data -mindepth 1 -delete && tar -C /data -xpf
 
 main() {
 	PROJECT=${CALANGO_PROJECT:-calango}
-	TOOLS=busybox:1.37
+	TOOLS=busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
 	DIR=/opt/calango
 	ACTION="" FILE="" YES=0 STOPPED=0 PARTIAL="" LIST="" UNDO=""
 	while [ $# -gt 0 ]; do
