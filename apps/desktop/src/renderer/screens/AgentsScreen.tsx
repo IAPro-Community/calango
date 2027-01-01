@@ -9,6 +9,7 @@ import type {
 } from '@calango/sdk-ts';
 import { useOperationKey } from '../useOperationKey';
 import { usePoll } from '../usePoll';
+import type { MessageKey } from '../i18n';
 import type { ScreenProps } from './props';
 import { Button, Card, Field, Input, PageHeader, Select, Textarea } from '@';
 
@@ -339,6 +340,38 @@ function AgentRoutingEditor({
         </button>
       </div>
     </form>
+  );
+}
+
+const DRAFT_NEED_KEYS = {
+  name: 'agentName',
+  budget: 'agentTokenLimit',
+  model: 'agentModel',
+} as const satisfies Record<string, MessageKey>;
+
+const DRAFT_NOTE_KEYS = {
+  trusted_not_granted: 'agentDraftNoteTrustedNotGranted',
+  grants_explicit: 'agentDraftNoteGrantsExplicit',
+} as const satisfies Record<string, MessageKey>;
+
+// Os códigos vêm da API em inglês técnico (name, budget, model): a tela nunca mostra o identificador.
+function draftNeedLabel(code: string, t: ScreenProps['t']): string {
+  return Object.hasOwn(DRAFT_NEED_KEYS, code)
+    ? t(DRAFT_NEED_KEYS[code as keyof typeof DRAFT_NEED_KEYS])
+    : t('agentDraftNeedUnknown');
+}
+
+// `note_codes` é o contrato estável; sem ele (API antiga) há avisos em `notes` mas nenhum código, e o texto
+// genérico traduzido ocupa o lugar do texto em inglês.
+function draftNoteTexts(draft: AgentDraft, t: ScreenProps['t']): string[] {
+  const codes = draft.note_codes ?? [];
+  if (codes.length === 0) {
+    return draft.notes !== undefined && draft.notes.length > 0 ? [t('agentDraftNoteUnknown')] : [];
+  }
+  return codes.map((code) =>
+    Object.hasOwn(DRAFT_NOTE_KEYS, code)
+      ? t(DRAFT_NOTE_KEYS[code as keyof typeof DRAFT_NOTE_KEYS])
+      : t('agentDraftNoteUnknown'),
   );
 }
 
@@ -704,10 +737,15 @@ function AgentForm({
           <p className="m-0 font-body text-[13px] text-ink">{t('agentDraftPreview')}</p>
           {draft.needs !== undefined && draft.needs.length > 0 && (
             <p className="muted">
-              {t('agentDraftNeeds')}: {draft.needs.join(', ')}
+              {t('agentDraftNeeds')}: {[...new Set(draft.needs.map((code) => draftNeedLabel(code, t)))].join(', ')}
             </p>
           )}
-          {draft.notes !== undefined && draft.notes.length > 0 && <p className="muted">{draft.notes.join(' ')}</p>}
+          {draftNoteTexts(draft, t).map((text, index) => (
+            // O texto cru de `notes` vem em inglês: a tela mostra só o texto traduzido do código.
+            <p className="muted" key={`${index}-${text}`}>
+              {text}
+            </p>
+          ))}
         </output>
       )}
       <Field label={t('agentName')}>

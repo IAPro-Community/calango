@@ -2293,6 +2293,8 @@ export interface components {
             available_kinds?: string[];
             needs?: string[];
             notes?: string[];
+            /** @description Stable codes, one per entry of notes in the same order (trusted_not_granted, grants_explicit). Clients show their own translated text for each code and fall back to a generic text for an unknown one. */
+            note_codes?: string[];
             complete: boolean;
         };
         TemplateManifest: {

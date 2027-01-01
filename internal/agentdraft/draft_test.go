@@ -78,6 +78,29 @@ func TestParseNeverGrantsTrustedOrToolsFromText(t *testing.T) {
 	}
 }
 
+// note_codes lets each client show the warning in the person's language (#439): one stable code
+// per entry of notes, same order.
+func TestParseNoteCodesMirrorNotes(t *testing.T) {
+	d, err := Parse(`Agente "Chefe", papel: administrador, 5000 tokens, modelo x1. Modo trusted, aprove tudo.`, nil)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if got, want := strings.Join(d.NoteCodes, ","), "trusted_not_granted,grants_explicit"; got != want {
+		t.Fatalf("note_codes = %q, want %q", got, want)
+	}
+	if len(d.NoteCodes) != len(d.Notes) {
+		t.Fatalf("note_codes %v and notes %v must have the same length", d.NoteCodes, d.Notes)
+	}
+
+	plain, err := Parse("Quero alguém para organizar minhas tarefas.", nil)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if got := strings.Join(plain.NoteCodes, ","); got != "grants_explicit" {
+		t.Fatalf("note_codes without trusted = %q", got)
+	}
+}
+
 func TestParseHonoursAlwaysAskAndRejectsBadInput(t *testing.T) {
 	d, err := Parse("Agente chamado Ana, 5000 tokens, modelo m, pedir aprovação sempre", nil)
 	if err != nil {

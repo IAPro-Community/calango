@@ -2600,6 +2600,7 @@ final class AgentDraft {
     this.availableKinds,
     this.needs,
     this.notes,
+    this.noteCodes,
     required this.complete,
   });
 
@@ -2615,6 +2616,7 @@ final class AgentDraft {
       availableKinds: json['available_kinds'] == null ? null : (json['available_kinds'] as List<Object?>).map((e) => e as String).toList(),
       needs: json['needs'] == null ? null : (json['needs'] as List<Object?>).map((e) => e as String).toList(),
       notes: json['notes'] == null ? null : (json['notes'] as List<Object?>).map((e) => e as String).toList(),
+      noteCodes: json['note_codes'] == null ? null : (json['note_codes'] as List<Object?>).map((e) => e as String).toList(),
       complete: json['complete'] as bool,
     );
   }
@@ -2639,6 +2641,9 @@ final class AgentDraft {
 
   final List<String>? notes;
 
+  /// Stable codes, one per entry of notes in the same order (trusted_not_granted, grants_explicit). Clients show their own translated text for each code and fall back to a generic text for an unknown one.
+  final List<String>? noteCodes;
+
   final bool complete;
 
   Map<String, Object?> toJson() {
@@ -2653,6 +2658,7 @@ final class AgentDraft {
       'available_kinds': ?availableKinds,
       'needs': ?needs,
       'notes': ?notes,
+      'note_codes': ?noteCodes,
       'complete': complete,
     };
   }

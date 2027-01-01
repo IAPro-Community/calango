@@ -2660,6 +2660,10 @@ components:
         available_kinds: { type: array, items: { type: string } }
         needs: { type: array, items: { type: string } }
         notes: { type: array, items: { type: string } }
+        note_codes:
+          type: array
+          description: Stable codes, one per entry of notes in the same order (trusted_not_granted, grants_explicit). Clients show their own translated text for each code and fall back to a generic text for an unknown one.
+          items: { type: string }
         complete: { type: boolean }
     TemplateManifest:
       type: object
