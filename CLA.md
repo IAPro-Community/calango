@@ -9,7 +9,7 @@ By submitting a contribution to the Calango project (the "Project"), you ("Contr
 ## 1. Definitions
 
 - **Contribution:** any code, documentation, tests, design, translation or other material you submit to the Project, directly or indirectly, including PRs, issues with attached code, and review comments.
-- **Maintainer:** [legal name of the Project holder — to be filled in before publication], and anyone they designate as legally responsible for the Project.
+- **Maintainer:** IAPro Community (ecosystem maintainer of Calango, IAPro-SDK and Nexus; contact: legal@iapro.club), and anyone they designate as legally responsible for the Project.
 
 ## 2. Copyright license
 

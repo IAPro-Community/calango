@@ -47,6 +47,7 @@ func TestOnlyABareCallStartsTheDaemon(t *testing.T) {
 		{"short help flag", []string{"-h"}, exitOK, "uso: calango", ""},
 		{"unknown command", []string{"agentes"}, exitError, "", `comando desconhecido: "agentes"`},
 		{"unknown flag", []string{"--porta", "1"}, exitError, "", `comando desconhecido: "--porta"`},
+		{"extra remote argument", []string{"remote-provision", "extra"}, exitError, "", "remote-provision"},
 		{"empty argument", []string{""}, exitError, "", `comando desconhecido: ""`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -108,5 +109,36 @@ func TestHelpListsEveryCommand(t *testing.T) {
 		if _, done := answerWithoutDaemon(args, &out, &errOut); done {
 			t.Errorf("%v was refused: %s", args, errOut.String())
 		}
+	}
+}
+
+func TestRemoteProvisionOnlyReturnsStablePublicEnrollment(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	var first []byte
+	for i := 0; i < 2; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		cmd := exec.CommandContext(ctx, executable, "-test.run=^TestCommandFixture$")
+		cmd.Env = []string{
+			`CALANGO_COMMAND_FIXTURE=["remote-provision"]`, "PATH=/nonexistent",
+			"HOME=" + root, "CALANGO_DATA_DIR=" + filepath.Join(root, "profile"),
+			"CALANGO_VAULT_KEY=" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x89}, 32)),
+		}
+		result, err := cmd.Output()
+		cancel()
+		if err != nil {
+			t.Fatalf("provisioning failed: %v", err)
+		}
+		var fields map[string]string
+		if json.Unmarshal(result, &fields) != nil || len(fields) != 3 || fields["host_id"] == "" || fields["public_key"] == "" || fields["publisher_hash"] == "" {
+			t.Fatal("expected only public enrollment data")
+		}
+		if first != nil && !bytes.Equal(first, result) {
+			t.Fatal("existing identity was replaced")
+		}
+		first = result
 	}
 }

@@ -11,6 +11,7 @@
       "packages/sdk-ts/src/**",
       "packages/ui/src/**",
       "apps/web/src/**",
+      "apps/shared/**",
       "apps/web/vite.config.ts",
       "apps/web/vitest.config.ts",
       "scripts/*.mjs",

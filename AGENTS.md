@@ -36,7 +36,7 @@ npm run test:main -w apps/desktop
 
 ## Qualidade obrigatória
 
-Após integração do PR #114 (issue #51), executar na raiz `npm ci`, `npm run format`, `npm run lint` e `npm run quality` antes de solicitar revisão; CI não corrige fontes. `npm run lint:fix` apenas para correções seguras, com revisão do diff. Não editar arquivos gerados nem suprimir regras globalmente. Consulte DEV/QUALIDADE.md; enquanto PR #114 estiver aberto, execute os checks existentes e relate limitações.
+Execute na raiz `npm run format:check`, `npm run lint` e `npm run quality` antes de solicitar revisão; o CI não corrige fontes. `npm run lint:fix` apenas para correções seguras, com revisão do diff. Não editar arquivos gerados nem suprimir regras globalmente. Consulte `DEV/QUALIDADE.md`.
 
 ## Após trabalhar
 

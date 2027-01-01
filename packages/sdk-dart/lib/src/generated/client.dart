@@ -8,6 +8,8 @@ import 'models.dart';
 /// Client for every REST operation of the Calango node API.
 ///
 /// Not generated (WebSocket upgrades, outside this REST client):
+/// - `attachPty` (GET /v1/pty/{id}).
+/// - `remoteConnectStream` (GET /remote-connect/v1/stream).
 /// - `streamEvents` (GET /v1/events).
 final class CalangoClient {
   const CalangoClient(this._transport);
@@ -138,6 +140,133 @@ final class CalangoClient {
       body: body.toJson(),
     );
     return MaestroStatus.fromJson(response as Map<String, Object?>);
+  }
+
+  Future<void> closePty(String id) async {
+    await _transport.sendJson(
+      'DELETE',
+      '/v1/pty/${Uri.encodeComponent(id)}',
+    );
+  }
+
+  /// Troca de uso único pela sessão HttpOnly na mesma origem. O código remoto vem do fragmento e nunca da query.
+  Future<WebSession> createWebSession({String? pairingCode, String? deviceName, String? remoteBoot}) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/web/session',
+      body: <String, Object?>{
+        'pairing_code': ?pairingCode,
+        'device_name': ?deviceName,
+        'remote_boot': ?remoteBoot,
+      },
+      authenticated: false,
+    );
+    return WebSession.fromJson(response as Map<String, Object?>);
+  }
+
+  Future<WebSession> getWebSession() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/web/session',
+    );
+    return WebSession.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Sessões ativas exigem CSRF. Um cookie expirado pode ser descartado sem autenticação.
+  Future<void> deleteWebSession() async {
+    await _transport.sendJson(
+      'DELETE',
+      '/v1/web/session',
+    );
+  }
+
+  /// Origem HTTPS do lançador para validação local do QR.
+  Future<RemoteOwnerConfigResponse> remoteOwnerConfig() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/remote-connect/owner/config',
+    );
+    return RemoteOwnerConfigResponse.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Titular local ou sessão em loopback autorizada pelo desktop por até cinco minutos.
+  Future<RemoteOwnerState> remoteOwnerState() async {
+    final response = await _transport.sendJson(
+      'GET',
+      '/v1/remote-connect/owner/state',
+    );
+    return RemoteOwnerState.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Titular local ou sessão em loopback autorizada pelo desktop por até cinco minutos.
+  Future<RemoteOwnerOfferResponse> remoteOwnerOffer({required WebSessionScope scope}) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/remote-connect/owner/offer',
+      body: <String, Object?>{
+        'scope': scope.toJson(),
+      },
+    );
+    return RemoteOwnerOfferResponse.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Titular local ou sessão em loopback autorizada pelo desktop por até cinco minutos.
+  Future<void> remoteOwnerCancel({required String id}) async {
+    await _transport.sendJson(
+      'POST',
+      '/v1/remote-connect/owner/cancel',
+      body: <String, Object?>{
+        'id': id,
+      },
+    );
+  }
+
+  /// Titular local ou sessão em loopback autorizada pelo desktop por até cinco minutos.
+  Future<RemoteOwnerDecisionResponse> remoteOwnerDecision({required String id, required String deviceId, required WebSessionScope scope, required String comparedCode, required String label, required bool approve}) async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/remote-connect/owner/decision',
+      body: <String, Object?>{
+        'id': id,
+        'device_id': deviceId,
+        'scope': scope.toJson(),
+        'compared_code': comparedCode,
+        'label': label,
+        'approve': approve,
+      },
+    );
+    return RemoteOwnerDecisionResponse.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Titular local ou sessão em loopback autorizada pelo desktop por até cinco minutos.
+  Future<void> remoteOwnerRevoke({required String deviceId}) async {
+    await _transport.sendJson(
+      'POST',
+      '/v1/remote-connect/owner/revoke',
+      body: <String, Object?>{
+        'device_id': deviceId,
+      },
+    );
+  }
+
+  /// Sessão web local com escopo full solicita autorização temporária.
+  Future<RemoteOwnerChallengeResponse> remoteOwnerChallenge() async {
+    final response = await _transport.sendJson(
+      'POST',
+      '/v1/remote-connect/owner/challenge',
+    );
+    return RemoteOwnerChallengeResponse.fromJson(response as Map<String, Object?>);
+  }
+
+  /// Somente o titular no aplicativo desktop confirma o desafio da sessão local.
+  Future<void> remoteOwnerAuthorize({required String challenge}) async {
+    await _transport.sendJson(
+      'POST',
+      '/v1/remote-connect/owner/authorize',
+      body: <String, Object?>{
+        'challenge': challenge,
+      },
+    );
   }
 
   /// Start a shell on a pseudo-terminal

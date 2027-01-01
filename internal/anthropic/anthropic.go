@@ -247,7 +247,12 @@ func readStream(body io.Reader, req gateway.Request, stream func(gateway.Chunk))
 			sawStop = true
 		case "error":
 			if ev.Error != nil {
-				return result(false), fmt.Errorf("%w: anthropic: stream error %s: %s", gateway.ErrUnavailable, ev.Error.Type, ev.Error.Message)
+				switch ev.Error.Type {
+				case "overloaded_error", "rate_limit_error", "api_error":
+					return result(false), fmt.Errorf("%w: anthropic: stream error %s: %s", gateway.ErrUnavailable, ev.Error.Type, ev.Error.Message)
+				default:
+					return result(false), fmt.Errorf("anthropic: stream error %s: %s", ev.Error.Type, ev.Error.Message)
+				}
 			}
 			return result(false), fmt.Errorf("%w: anthropic: stream error", gateway.ErrUnavailable)
 		}

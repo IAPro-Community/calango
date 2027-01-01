@@ -136,24 +136,47 @@ func (s *Service) authorizeDir(path string) (string, error) {
 // requireRepo checks that dir is the top level of a Git working tree.
 func (s *Service) requireRepo(ctx context.Context, dir string) error {
 	client := gitClient()
-	top, err := runGit(ctx, client, dir, "rev-parse", "--show-toplevel")
+	top, err := client.RevParse(ctx, dir, "--show-toplevel")
 	if err != nil {
 		return fmt.Errorf("%w: directory is not a git repository", core.ErrInvalidInput)
 	}
-	resolved, err := filepath.EvalSymlinks(strings.TrimSpace(string(top)))
+	resolved, err := filepath.EvalSymlinks(strings.TrimSpace(top))
 	if err != nil || resolved != dir {
 		return fmt.Errorf("%w: directory is not the repository root", core.ErrInvalidInput)
 	}
 	return nil
 }
 
+// hardenedADEGitArgs mirrors IAPro-SDK/gitops default hardening so direct
+// merge/config/diff invocations inside ADE cannot execute untrusted repo
+// hooks, fsmonitor daemons, external diff helpers, or ext:: transports.
+func hardenedADEGitArgs() []string {
+	return []string{
+		"-c", "core.fsmonitor=",
+		"-c", "core.hooksPath=" + os.DevNull,
+		"-c", "core.alternateRefsCommand=",
+		"-c", "core.sshCommand=",
+		"-c", "core.gitProxy=",
+		"-c", "core.pager=cat",
+		"-c", "diff.external=",
+		"-c", "protocol.ext.allow=never",
+		"-c", "credential.helper=",
+		"-c", "commit.gpgsign=false",
+		"-c", "tag.gpgSign=false",
+	}
+}
+
 func runGit(ctx context.Context, client gitops.Client, dir string, args ...string) ([]byte, error) {
-	cmd := client.Command(ctx, "git", append([]string{"-C", dir}, args...)...)
+	full := append(hardenedADEGitArgs(), "-C", dir)
+	full = append(full, args...)
+	cmd := client.Command(ctx, "git", full...)
 	return cmd.Output()
 }
 
 func runGitCombined(ctx context.Context, client gitops.Client, dir string, args ...string) ([]byte, error) {
-	cmd := client.Command(ctx, "git", append([]string{"-C", dir}, args...)...)
+	full := append(hardenedADEGitArgs(), "-C", dir)
+	full = append(full, args...)
+	cmd := client.Command(ctx, "git", full...)
 	return cmd.CombinedOutput()
 }
 
@@ -363,16 +386,6 @@ func (s *Service) Diff(ctx context.Context, ownerID, id string) ([]gitops.Change
 	return gitClient().Status(ctx, w.Path)
 }
 
-// Keep marks a worktree as kept/mergeable and returns the branch info. The
-// branch stays in the repository; a merge happens only through Merge.
-func (s *Service) Keep(ctx context.Context, ownerID, id string) (core.ADEWorktree, error) {
-	w, _, err := s.lookup(ctx, ownerID, id)
-	if err != nil {
-		return core.ADEWorktree{}, err
-	}
-	return w, nil
-}
-
 // Merge merges the worktree branch into the project's default branch using the
 // SDK merge preview; it refuses on conflicts and never force-merges. Git merges into the
 // branch open in the project checkout, so it also refuses when that is not the default
@@ -481,7 +494,7 @@ func (s *Service) Discard(ctx context.Context, ownerID, id string, confirm bool)
 	client := gitClient()
 	if _, err := os.Lstat(w.Path); errors.Is(err, os.ErrNotExist) {
 		// The checkout is already gone: drop Git's registration and close the record.
-		if _, err := runGit(ctx, client, project.RepoPath, "worktree", "prune"); err != nil {
+		if err := client.WorktreePrune(ctx, project.RepoPath); err != nil {
 			return fmt.Errorf("prune worktrees: %w", err)
 		}
 	} else {
@@ -838,7 +851,7 @@ func (s *Service) FileDiff(ctx context.Context, ownerID, id, path string) (strin
 		return "", err
 	}
 	defer func() { _ = root.Close() }()
-	out, err := runGitCombined(ctx, gitClient(), root.Name(), "diff", "HEAD", "--", filepath.ToSlash(rel))
+	out, err := runGitCombined(ctx, gitClient(), root.Name(), "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", filepath.ToSlash(rel))
 	if err != nil {
 		return "", fmt.Errorf("diff file: %w %s", err, strings.TrimSpace(string(out)))
 	}

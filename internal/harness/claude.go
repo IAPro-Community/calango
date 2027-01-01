@@ -103,7 +103,7 @@ func (c *Claude) credentialsDir() string {
 // does not prove the remote session is still valid, so the turn itself can
 // still fail with ErrAuthAfterDispatch.
 func (c *Claude) Available(_ context.Context) (Status, error) {
-	if _, err := exec.LookPath(c.bin); err != nil {
+	if _, err := sdkruntime.LookPath(c.bin); err != nil {
 		return Status{}, nil
 	}
 	dir := c.credentialsDir()

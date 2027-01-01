@@ -48,6 +48,9 @@ func (h *handler) registerVault(mux *http.ServeMux) {
 // deleting it here would change or lock out the token without a rotation; the only
 // route that changes it is POST /v1/auth/rotate-token.
 func reservedVaultName(name string) error {
+	if name == vault.RemoteConnectIdentityKey {
+		return fmt.Errorf("%w: reserved remote identity", core.ErrConflict)
+	}
 	if name == auth.VaultTokenName {
 		return fmt.Errorf("%w: %q is reserved for the local API token", core.ErrConflict, name)
 	}

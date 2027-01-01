@@ -2,9 +2,10 @@ module calango
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
-	github.com/IAPro-Community/IAPro-SDK v0.0.0-20261220044606-acdcf596f235
-	github.com/creack/pty v1.1.24
+	github.com/IAPro-Community/IAPro-SDK v0.3.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/zalando/go-keyring v0.2.8
@@ -13,6 +14,8 @@ require (
 )
 
 require (
+	github.com/coder/websocket v1.8.14 // indirect
+	github.com/creack/pty v1.1.24 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect

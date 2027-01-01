@@ -128,16 +128,18 @@ func (l *failureLimiter) recentLocked(origin string) []time.Time {
 // webSession is one browser login. Token is the paired device's bearer token and stays in
 // this process only: it is never written to a response, a log or a cookie.
 type webSession struct {
-	id         string
-	digest     string
-	deviceID   string
-	deviceName string
-	scope      core.DeviceScope
-	token      string
-	csrf       string
-	createdAt  time.Time
-	expiresAt  time.Time
-	lastSeen   time.Time
+	remoteID, challengeHash    string
+	ownerUntil, challengeUntil time.Time
+	id                         string
+	digest                     string
+	deviceID                   string
+	deviceName                 string
+	scope                      core.DeviceScope
+	token                      string
+	csrf                       string
+	createdAt                  time.Time
+	expiresAt                  time.Time
+	lastSeen                   time.Time
 }
 
 // webSessionStore keeps the sessions in memory. A daemon restart drops them, so a browser
@@ -164,7 +166,9 @@ func (s *webSessionStore) notify(deviceIDs []string) {
 		return
 	}
 	for _, id := range deviceIDs {
-		s.onEnd(id)
+		if !strings.HasPrefix(id, remoteDevicePrefix) {
+			s.onEnd(id)
+		}
 	}
 }
 
@@ -204,6 +208,9 @@ func (s *webSessionStore) create(deviceID, deviceName string, scope core.DeviceS
 		s.notify(ended)
 		// The reservation is not consumed here: the caller releases it.
 		return "", nil, errors.New("api: too many web sessions; pair again after signing out")
+	}
+	if token == "" && strings.HasPrefix(deviceID, remoteDevicePrefix) {
+		sess.remoteID = strings.TrimPrefix(deviceID, remoteDevicePrefix)
 	}
 	s.sessions[sess.digest] = sess
 	if s.reserved > 0 {
@@ -358,6 +365,7 @@ func digestSecret(secret string) string {
 // createWebSessionBody is the only public input of the flow: a pairing code and the name
 // the browser shows in the device list.
 type createWebSessionBody struct {
+	RemoteBoot  string `json:"remote_boot"`
 	PairingCode string `json:"pairing_code"`
 	DeviceName  string `json:"device_name"`
 }
@@ -365,11 +373,12 @@ type createWebSessionBody struct {
 // webSessionResponse describes the session without any credential: the browser keeps the
 // cookie and the CSRF token, which is the only secret in the body.
 type webSessionResponse struct {
-	DeviceName string `json:"device_name"`
-	DeviceID   string `json:"device_id"`
-	Scope      string `json:"scope"`
-	CSRFToken  string `json:"csrf_token,omitempty"`
-	ExpiresAt  string `json:"expires_at"`
+	LocalOwnerAvailable bool   `json:"local_owner_available,omitempty"`
+	DeviceName          string `json:"device_name"`
+	DeviceID            string `json:"device_id"`
+	Scope               string `json:"scope"`
+	CSRFToken           string `json:"csrf_token,omitempty"`
+	ExpiresAt           string `json:"expires_at"`
 	// Timezone is the node's IANA time zone, so the routine schedule is explicit in the UI.
 	Timezone string `json:"timezone"`
 }
@@ -406,6 +415,15 @@ func (h *handler) createWebSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, codeRateLimited, "too many open sessions; sign out of another browser")
 		return
 	}
+	if body.RemoteBoot != "" {
+		if body.PairingCode != "" || body.DeviceName != "" {
+			h.webSessions.releaseReservation()
+			unauthorized(w)
+			return
+		}
+		h.exchangeRemote(w, r, body.RemoteBoot)
+		return
+	}
 	name := strings.TrimSpace(body.DeviceName)
 	if name == "" {
 		name = "Navegador"
@@ -430,7 +448,7 @@ func (h *handler) createWebSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setSessionCookie(w, r, sid, sess.expiresAt)
-	writeJSON(w, http.StatusCreated, h.sessionResponse(sess, paired.Scope))
+	writeJSON(w, http.StatusCreated, h.sessionResponse(r, sess, paired.Scope))
 }
 
 // currentWebSession returns the session of the caller. The request already passed
@@ -441,7 +459,7 @@ func (h *handler) currentWebSession(w http.ResponseWriter, r *http.Request) {
 		unauthorized(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, h.sessionResponse(sess, sess.scope))
+	writeJSON(w, http.StatusOK, h.sessionResponse(r, sess, sess.scope))
 }
 
 // deleteWebSession ends the session and clears the cookie. With a live session it is a
@@ -481,18 +499,18 @@ func (h *handler) revokeWebDevice(deviceID string) {
 	}
 }
 
-func (h *handler) sessionResponse(sess *webSession, scope core.DeviceScope) webSessionResponse {
+func (h *handler) sessionResponse(r *http.Request, sess *webSession, scope core.DeviceScope) webSessionResponse {
 	zone := time.Local
 	if h.loc != nil {
 		zone = h.loc
 	}
 	return webSessionResponse{
-		DeviceName: sess.deviceName,
-		DeviceID:   sess.deviceID,
-		Scope:      string(scope),
-		CSRFToken:  sess.csrf,
-		ExpiresAt:  sess.expiresAt.UTC().Format(time.RFC3339),
-		Timezone:   zone.String(),
+		LocalOwnerAvailable: h.localBrowser(r, sess), DeviceName: sess.deviceName,
+		DeviceID:  sess.deviceID,
+		Scope:     string(scope),
+		CSRFToken: sess.csrf,
+		ExpiresAt: sess.expiresAt.UTC().Format(time.RFC3339),
+		Timezone:  zone.String(),
 	}
 }
 
@@ -656,7 +674,7 @@ func (h *handler) authorizeWebSession(w http.ResponseWriter, r *http.Request, se
 		writeError(w, http.StatusForbidden, codeForbidden, "cross-origin request refused")
 		return false
 	}
-	if !webRouteAllowed(r.Method, r.URL.Path) {
+	if !webRouteAllowed(r.Method, r.URL.Path) && !h.ownerWebRequest(r, sess) {
 		writeError(w, http.StatusForbidden, codeForbidden, "this route is not available to the web client")
 		return false
 	}

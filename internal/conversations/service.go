@@ -844,6 +844,12 @@ func (s *Service) call(ctx context.Context, run core.Run) (core.RunStatus, strin
 			prompt = block + "\n\n" + prompt
 		}
 	}
+	if hist := s.recentHistoryBlock(context.Background(), run.ConversationID, msg.ID); hist != "" {
+		prompt = hist + "\n\n" + prompt
+	}
+	if sys := agentSystemBlock(agent); sys != "" {
+		prompt = sys + "\n\n" + prompt
+	}
 
 	var (
 		stepErr error
@@ -957,6 +963,71 @@ func (s *Service) call(ctx context.Context, run core.Run) (core.RunStatus, strin
 		}
 	}
 	return core.RunFailed, code, total
+}
+
+const (
+	maxHistoryMessages = 10
+	maxHistoryChars    = 6000
+)
+
+// agentSystemBlock formats the agent's configured role and instructions so
+// every turn honors the persona defined by the owner.
+func agentSystemBlock(agent core.Agent) string {
+	var parts []string
+	if r := strings.TrimSpace(agent.Role); r != "" {
+		parts = append(parts, "Role: "+r)
+	}
+	if ins := strings.TrimSpace(agent.Instructions); ins != "" {
+		parts = append(parts, ins)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Agent instructions:\n" + strings.Join(parts, "\n")
+}
+
+// recentHistoryBlock renders a bounded window of prior messages in the
+// conversation, excluding the current trigger message.
+func (s *Service) recentHistoryBlock(ctx context.Context, conversationID, currentMsgID string) string {
+	msgs, err := s.cfg.Repo.ListMessages(ctx, conversationID)
+	if err != nil || len(msgs) == 0 {
+		return ""
+	}
+	filtered := make([]core.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m.ID == currentMsgID || strings.TrimSpace(m.Body) == "" {
+			continue
+		}
+		filtered = append(filtered, m)
+	}
+	if len(filtered) == 0 {
+		return ""
+	}
+	if len(filtered) > maxHistoryMessages {
+		filtered = filtered[len(filtered)-maxHistoryMessages:]
+	}
+	lines := make([]string, 0, len(filtered))
+	used := 0
+	for i := len(filtered) - 1; i >= 0; i-- {
+		m := filtered[i]
+		author := string(m.AuthorKind)
+		if author == "" {
+			author = "user"
+		}
+		line := author + ": " + strings.TrimSpace(m.Body)
+		if used+len(line) > maxHistoryChars {
+			break
+		}
+		used += len(line)
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
+		lines[i], lines[j] = lines[j], lines[i]
+	}
+	return "Recent conversation history:\n" + strings.Join(lines, "\n")
 }
 
 // partialOutput returns the text a run streamed before it ended.

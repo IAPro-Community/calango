@@ -28,20 +28,15 @@ Qualquer tentativa de implementar no host (Calango) uma lógica que já mora ou 
 5. **Credenciais**: nunca copiar provider credentials ou usar account switching para burlar limites do provider (regra de `DEV/CAPACITY_ACCEPTANCE.md`).
 6. **Qualquer agent** que forçar duplicação de lógica do SDK/Nexus no host deve ser interrompido e o código revertido.
 
-## Estado atual do host (o que está temporário e deve migrar)
+## Estado atual do host (pós-migração `IAPro-SDK`)
 
-| Arquivo no host | O que faz | Deve ir para | Status |
-|-----------------|-----------|--------------|--------|
-| `internal/harness/process_group_unix.go` | Cancelamento de comando que não é turno de modelo (POSIX) | SDK `providers/process` | Restante: o SDK só expõe `ProcessGroup` para o runner de turno (`process.RunWithOptions`). As **linhas de modelo** já consomem o SDK; este caminho cobre `codex login status` |
-| `internal/harness/process_group_windows.go` | Cancelamento de comando que não é turno de modelo (Windows) | SDK `providers/process` | Restante pelo mesmo motivo: o job object do SDK é armado dentro do runner de turno. Proposta de integração no `DEV/SDK_PATCH_PROPOSALS.md` |
+Os arquivos temporários `internal/harness/process_group_{unix,windows}.go` já foram
+removidos após a adoção integral de `IAPro-SDK/providers/process` (`Start` e
+`RunWithOptions` com `ProcessGroup: true`) para turnos de modelo, probes de quota
+e `login status`.
 
-O turno de modelo (`internal/harness/codex.go`, `Complete`) já usa
-`process.RunWithOptions(..., process.Options{ProcessGroup: true})`: o SDK
-mata o grupo de processos no POSIX e o job object no Windows, e o host não
-mantém uma segunda implementação para esse caminho. A prova de que a
-descendência morre está em `internal/harness/codex_descendants_test.go` e
-`internal/harness/process_group_windows_test.go`, e roda nas três
-plataformas da matriz nativa (#120).
+A prova de que a descendência morre está em `internal/harness/codex_descendants_test.go`
+e no próprio `IAPro-SDK/providers/process` nas três plataformas da matriz nativa.
 
 ## Consequência de descumprimento
 
